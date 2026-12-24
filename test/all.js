@@ -1,0 +1,10 @@
+// Composite suite: the single entry point every adapter registers.
+// Individual suites remain importable on their own (e.g. ./suites/vectors.js).
+export * as 'RFC 8949 Appendix A' from './suites/vectors.js'
+export * as 'encode atoms' from './suites/atoms.js'
+export * as 'encode()' from './suites/encode.js'
+export * as 'encode() with tags' from './suites/encode_with_tags.js'
+export * as 'decode ops' from './suites/decode.js'
+export * as 'decode()' from './suites/decode_value.js'
+export * as 'flatten and concat' from './suites/flatten.js'
+export * as 'package' from './suites/package.js'

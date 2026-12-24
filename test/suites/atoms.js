@@ -1,0 +1,265 @@
+// Atom-level checks beyond Appendix A: boundaries, BigInt, constants, floats.
+import * as assert from '../assert.js'
+import * as encode from '../../src/encoder_core.js'
+const { mval, int, bigint, float, f16, f32, f64, neg_zero } = encode
+
+const MAJORS = [0x00, 0x20, 0x40, 0x60, 0x80, 0xa0, 0xc0, 0xe0]
+const h2 = n => n.toString(16).padStart(2, '0')
+
+// [argument, additional-info byte, big-endian argument bytes]
+const ARGUMENT_BOUNDARIES = [
+  [0, 0, ''],
+  [23, 23, ''],
+  [24, 24, '18'],
+  [255, 24, 'ff'],
+  [256, 25, '0100'],
+  [65535, 25, 'ffff'],
+  [65536, 26, '00010000'],
+  [0x7fffffff, 26, '7fffffff'],
+  [0x80000000, 26, '80000000'],
+  [0xffffffff, 26, 'ffffffff'],
+  [2 ** 32, 27, '0000000100000000'],
+  [Number.MAX_SAFE_INTEGER, 27, '001fffffffffffff'],
+  [2 ** 64 - 2048, 27, 'fffffffffffff800'], // largest double below 2**64
+]
+
+export const mval_arguments = Object.fromEntries(
+  ARGUMENT_BOUNDARIES.map(([v, ai, tail]) => [
+    `mval(m, ${v}) for all 8 major types`,
+    () => {
+      for (const m of MAJORS)
+        assert.bytes(mval(m, v), h2(m | ai) + tail, `major ${m >> 5}`)
+    },
+  ]))
+
+export const int_negative = Object.fromEntries([
+  [-1, '20'],
+  [-24, '37'],
+  [-25, '3818'],
+  [-256, '38ff'],
+  [-257, '390100'],
+  [-65536, '39ffff'],
+  [-65537, '3a00010000'],
+  [-(2 ** 32), '3affffffff'],
+  [-(2 ** 32) - 1, '3b0000000100000000'],
+  [-(2 ** 53), '3b001fffffffffffff'],
+].map(([v, expect]) => [`int(${v})`, () => assert.bytes(int(v), expect)]))
+
+// int() and mval() take Numbers: the domain is safe integers, unchecked by
+// design to keep the common path fast. BigInt goes through bigint(), or
+// bignum() in encoder.js.
+
+// bigint(): any BigInt in the 64-bit CBOR argument range, major type 0/1.
+export const bigint_encoding = Object.fromEntries([
+  [0n, '00'],
+  [23n, '17'],
+  [24n, '1818'],
+  [1000n, '1903e8'],
+  [2n ** 32n - 1n, '1affffffff'],
+  [2n ** 32n, '1b0000000100000000'],
+  [2n ** 53n + 1n, '1b0020000000000001'], // beyond Number precision
+  [2n ** 64n - 1n, '1bffffffffffffffff'],
+  [-1n, '20'],
+  [-24n, '37'],
+  [-25n, '3818'],
+  [-1000n, '3903e7'],
+  [-(2n ** 32n), '3affffffff'],
+  [-(2n ** 32n) - 1n, '3b0000000100000000'],
+  [-(2n ** 64n), '3bffffffffffffffff'],
+].map(([v, expect]) => [`bigint(${v}n)`, () => assert.bytes(bigint(v), expect)]))
+
+export const bigint_range = {
+  'bigint(2n**64n) throws RangeError': () =>
+    assert.throws(() => bigint(2n ** 64n), RangeError),
+  'bigint(-(2n**64n)-1n) throws RangeError': () =>
+    assert.throws(() => bigint(-(2n ** 64n) - 1n), RangeError),
+}
+
+export const float_selection = {
+  'float() picks f32 when exactly representable'() {
+    for (const v of [0, 1, -4, 0.5, 100000, 3.4028234663852886e+38])
+      assert.bytes(float(v), [...f32(v)].map(h2).join(''), `float(${v})`)
+  },
+  'float() picks f64 when f32 would lose precision'() {
+    for (const v of [1.1, -4.1, 1e300, Number.MAX_SAFE_INTEGER, 5e-324])
+      assert.bytes(float(v), [...f64(v)].map(h2).join(''), `float(${v})`)
+  },
+  'float(-0) preserves the sign, matching neg_zero()': () => assert.bytes(float(-0), 'fa80000000'),
+  'neg_zero() is f32 -0.0': () => assert.bytes(neg_zero(), 'fa80000000'),
+  'f16 rounds to nearest half-precision': () => assert.bytes(f16(1.0009765625), 'f93c01'),
+  'f16 overflow encodes Infinity': () => assert.bytes(f16(65520), 'f97c00'),
+}
+
+// Exported numeric constants are complete single-byte items, except the
+// `h_*` headers: indefinite-length starts and the break that ends them.
+const well_formed_single_byte = b =>
+  ((b >> 5) <= 1 && (b & 31) < 24) // inline unsigned/negative integer
+  || ((b >> 5) === 7 && (b & 31) < 24) // inline simple value
+
+const indefinite_header = b =>
+  b === 0xff // break code: terminates an indefinite-length item
+  || ((b >> 5) >= 2 && (b >> 5) <= 5 && (b & 31) === 31) // bstr, tstr, array, map start
+
+export const single_byte_constants = Object.fromEntries(
+  Object.entries(encode)
+    .filter(([, v]) => typeof v === 'number')
+    .map(([name, b]) => name.startsWith('h_')
+      ? [`${name} = 0x${h2(b)} is an indefinite-length header or break`,
+        () => assert.ok(indefinite_header(b),
+          `0x${h2(b)} is not an indefinite-length start (major 2..5, info 31) or break`)]
+      : [`${name} = 0x${h2(b)} is a well-formed single-byte item`,
+        () => assert.ok(well_formed_single_byte(b),
+          `0x${h2(b)} has additional info ${b & 31}; values >= 24 need following bytes`)]))
+
+export const constants_match_int = Object.fromEntries(
+  Object.entries(encode)
+    .filter(([name, v]) => typeof v === 'number' && /^[pn]\d+$/.test(name))
+    .map(([name, b]) => {
+      const v = (name[0] === 'n' ? -1 : 1) * Number(name.slice(1))
+      return [`${name} === int(${v})`, () => assert.equal(int(v), b)]
+    }))
+
+// Small arguments return plain bytes rather than allocating Uint8Arrays:
+// inline (0..23) is a single byte; 1- and 2-byte arguments are byte lists.
+const has_u8 = atom => atom instanceof Uint8Array || (Array.isArray(atom) && atom.some(has_u8))
+export const mval_shape = {
+  'inline arguments (0..23) return a single byte'() {
+    for (const m of MAJORS) for (const v of [0, 1, 23]) {
+      const r = mval(m, v)
+      assert.equal(typeof r, 'number', `mval(0x${h2(m)}, ${v}) returned ${typeof r}`)
+      assert.equal(r, m | v)
+    }
+  },
+  'int() inline values return a single byte'() {
+    for (const v of [0, 23, -1, -24]) assert.equal(typeof int(v), 'number', `int(${v})`)
+  },
+  '1- and 2-byte arguments allocate no Uint8Array'() {
+    for (const m of MAJORS) for (const v of [24, 255, 256, 65535])
+      assert.ok(!has_u8(mval(m, v)), `mval(0x${h2(m)}, ${v}) contains a Uint8Array`)
+  },
+  'bigint() small values share the same shape': () =>
+    assert.equal(bigint(23n), 0x17),
+}
+
+// simple(): 0..23 inline, 32..255 in two bytes; everything else is rejected.
+export const simple_encoding = {
+  ...Object.fromEntries([
+    [0, 'e0'], [19, 'f3'], [23, 'f7'], [32, 'f820'], [255, 'f8ff'],
+  ].map(([n, expect]) => [`simple(${n})`, () => assert.bytes(encode.simple(n), expect)])),
+
+  'simple(20..23) equal the named constants'() {
+    const { v_false, v_true, v_null, v_undefined } = encode
+    for (const [i, b] of [v_false, v_true, v_null, v_undefined].entries())
+      assert.equal(encode.simple(20 + i), b)
+  },
+  'simple(24..31) throws RangeError'() {
+    for (let n = 24; n < 32; n++)
+      assert.throws(() => encode.simple(n), RangeError)
+  },
+  'simple(16n) throws TypeError (takes a Number)': () =>
+    assert.throws(() => encode.simple(16n), TypeError),
+  ...Object.fromEntries([-1, 256, 1.5, NaN, Infinity, 2 ** 32, '16', null, undefined]
+    .map(v => [`simple(${typeof v} ${v}) throws RangeError`,
+      () => assert.throws(() => encode.simple(v), RangeError)])),
+}
+
+// map2(): separate key and value encoders, entries in iteration order.
+export const map2_encoding = {
+  'empty map': () => assert.bytes(encode.map2(new Map(), int, encode.tstr), 'a0'),
+  'Map with int keys, tstr values': () =>
+    assert.bytes(encode.map2(new Map([[1, 'a']]), int, encode.tstr), 'a1016161'),
+  'object entries with tstr keys, int values': () =>
+    assert.bytes(encode.map2(Object.entries({ a: 1 }), encode.tstr, int), 'a1616101'),
+  'entries keep iteration order, unsorted': () =>
+    assert.bytes(encode.map2([[2, 'b'], [1, 'a']], int, encode.tstr), 'a2026162016161'),
+}
+
+export const runtime = {
+  'DataView.prototype.setFloat16 is available (required by f16)': () =>
+    assert.ok(typeof DataView.prototype.setFloat16 === 'function',
+      'this runtime lacks DataView#setFloat16 (ES2025); f16() cannot work here'),
+}
+
+// bstr(): Uint8Array, ArrayBuffer or DataView only, referenced without copying.
+const seq = n => Uint8Array.from({ length: n }, (_, i) => i & 0xff)
+const seq_hex = n => [...seq(n)].map(h2).join('')
+export const bstr_encoding = {
+  ...Object.fromEntries([
+    [23, '57'], [24, '5818'], [255, '58ff'], [256, '590100'], [65536, '5a00010000'],
+  ].map(([n, head]) => [`bstr() of length ${n} has header 0x${head}`,
+    () => assert.bytes(encode.bstr(seq(n)), head + seq_hex(n))])),
+
+  'Uint8Array subarray encodes only the viewed bytes': () =>
+    assert.bytes(encode.bstr(seq(8).subarray(2, 5)), '43020304'),
+  'ArrayBuffer encodes all of its bytes': () =>
+    assert.bytes(encode.bstr(seq(4).buffer), '4400010203'),
+  'DataView encodes only the viewed bytes': () =>
+    assert.bytes(encode.bstr(new DataView(seq(8).buffer, 2, 3)), '43020304'),
+}
+
+const payload = atom => atom.find(p => p instanceof Uint8Array)
+export const bstr_references = {
+  'a Uint8Array is used as-is, not copied'() {
+    const src = seq(4)
+    assert.equal(payload(encode.bstr(src)), src)
+  },
+  'an ArrayBuffer is viewed, not copied'() {
+    const src = seq(4), z = payload(encode.bstr(src.buffer))
+    assert.equal(z.buffer, src.buffer)
+    assert.equal(z.byteOffset, 0)
+    assert.equal(z.byteLength, 4)
+  },
+  'a DataView is viewed over the same memory, not copied'() {
+    const src = seq(8), z = payload(encode.bstr(new DataView(src.buffer, 2, 3)))
+    assert.equal(z.buffer, src.buffer)
+    assert.equal(z.byteOffset, 2)
+    assert.equal(z.byteLength, 3)
+  },
+  'changes to the input before serializing appear in the output'() {
+    const src = seq(4), atom = encode.bstr(src)
+    src.fill(0xee)
+    assert.bytes(atom, '44eeeeeeee')
+  },
+  'callers can snapshot by passing a copy'() {
+    const src = seq(4), atom = encode.bstr(src.slice())
+    src.fill(0xee)
+    assert.bytes(atom, '4400010203')
+  },
+}
+
+export const bstr_rejects = Object.fromEntries([
+  ['Uint8ClampedArray', () => new Uint8ClampedArray(4)],
+  ['Int8Array', () => new Int8Array(4)],
+  ['Uint16Array', () => new Uint16Array(4)],
+  ['Float64Array', () => new Float64Array(4)],
+  ['Array', () => [1, 2, 3, 4]],
+  ['string', () => '01020304'],
+  ['null', () => null],
+  ['undefined', () => undefined],
+  ['number', () => 4],
+].map(([name, make]) => [`bstr(${name}) throws TypeError`,
+  () => assert.throws(() => encode.bstr(make()), TypeError)]))
+
+// tstr(): UTF-8 text; strings that are not well-formed UTF-16 are rejected
+// rather than silently replaced with U+FFFD.
+export const tstr_encoding = {
+  ...Object.fromEntries([
+    [23, '77'], [24, '7818'], [255, '78ff'], [256, '790100'],
+  ].map(([n, head]) => [`tstr() of ${n} ASCII chars has header 0x${head}`,
+    () => assert.bytes(encode.tstr('a'.repeat(n)), head + '61'.repeat(n))])),
+  'length counts UTF-8 bytes, not UTF-16 units': () =>
+    assert.bytes(encode.tstr('ü水𐅑'), '69c3bce6b0b4f0908591'),
+  'surrogate pair encodes as one 4-byte character': () =>
+    assert.bytes(encode.tstr('\ud800\udd51'), '64f0908591'),
+  'U+FFFD itself is allowed': () => assert.bytes(encode.tstr('\ufffd'), '63efbfbd'),
+  'NUL is allowed': () => assert.bytes(encode.tstr('\0'), '6100'),
+}
+
+export const tstr_rejects = Object.fromEntries([
+  ['lone high surrogate', '\ud800'],
+  ['lone low surrogate', '\udc00'],
+  ['high surrogate mid-string', 'a\ud800b'],
+  ['reversed pair', '\udd51\ud800'],
+  ['high surrogate at end', 'abc\udbff'],
+].map(([name, s]) => [`tstr(${name}) throws TypeError`,
+  () => assert.throws(() => encode.tstr(s), TypeError)]))

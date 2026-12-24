@@ -1,0 +1,71 @@
+{
+  "name": "cbor-atoms",
+  "version": "0.0.1",
+  "description": "CBOR tree-shakable atoms",
+  "license": "BSD-2-Clause",
+  "author": "Shane Holloway <shane.holloway@ieee.org>",
+  "homepage": "https://github.com/shanewholloway/js-cbor-atoms#readme",
+  "bugs": {
+    "url": "https://github.com/shanewholloway/js-cbor-atoms/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+ssh://git@github.com/shanewholloway/js-cbor-atoms.git"
+  },
+  "engines": {
+    "node": ">=26",
+    "deno": ">=2.9",
+    "bun": ">=1.5"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "module": "./src/index.js",
+  "types": "./types/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./types/index.d.ts",
+      "default": "./src/index.js"
+    },
+    "./encoder_core.js": {
+      "types": "./types/encoder_core.d.ts",
+      "default": "./src/encoder_core.js"
+    },
+    "./encoder.js": {
+      "types": "./types/encoder.d.ts",
+      "default": "./src/encoder.js"
+    },
+    "./decoder_core.js": {
+      "types": "./types/decoder_core.d.ts",
+      "default": "./src/decoder_core.js"
+    },
+    "./decoder_coll.js": {
+      "types": "./types/decoder_coll.d.ts",
+      "default": "./src/decoder_coll.js"
+    },
+    "./decoder.js": {
+      "types": "./types/decoder.d.ts",
+      "default": "./src/decoder.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "./docs/",
+    "./src/",
+    "./types/"
+  ],
+  "dependencies": {},
+  "devDependencies": {
+    "fast-check": "^5.0.1"
+  },
+  "scripts": {
+    "test": "node scripts/test-plain.mjs",
+    "test:watch": "node --watch scripts/test-node.mjs",
+    "test:props": "node scripts/test-props.mjs",
+    "test:shake": "bun scripts/test-shake.mjs",
+    "test:all": "mise run test:all",
+    "vectors": "mise run vectors",
+    "build:min": "mise run build:min",
+    "types": "bun scripts/build-types.mjs",
+    "prepack": "bun scripts/build-types.mjs"
+  }
+}

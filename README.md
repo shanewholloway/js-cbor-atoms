@@ -1,0 +1,98 @@
+# CBOR Atoms
+
+This library is meant to provide a zero-dependency, small, tree-shakeable
+library of atomic CBOR primitives. This allows for minimal footprint when
+creating CBOR encoders and decoders for specific data structures.
+
+```sh
+npm install cbor-atoms
+```
+
+## Encode and decode
+
+Start with `encode` and `decode`, much like `JSON.stringify` and `JSON.parse`:
+
+```js
+import { encode } from 'cbor-atoms/encoder.js'
+import decode from 'cbor-atoms/decoder.js'
+
+let u8 = encode({a: [1, true]})   // a1 61 61 82 01 f5
+decode(u8)                        // Map {'a' => [1, true]}
+```
+
+Maps decode to `Map` by default; [Decoding](./docs/decoding.md) shows how to get
+objects instead.
+
+## Atoms
+
+When you know the shape of your data, compose just the pieces it needs. Each atom
+encodes one thing, `u8_flat` joins them into bytes, and a bundler drops the rest:
+
+```js
+import { u8_flat, map2, int, tstr } from 'cbor-atoms/encoder_core.js'
+
+u8_flat(map2([[1, 'a'], [2, 'b']], int, tstr))   // a2 01 61 61 02 61 62
+```
+
+## Modules
+
+| import | for |
+|---|---|
+| `cbor-atoms/encoder.js` | `encode` for any value, with dates, URLs, typed arrays and large BigInts |
+| `cbor-atoms/encoder_core.js` | atoms, and a smaller `encode` without specific tags |
+| `cbor-atoms/decoder.js` | `decode` and everything else for reading |
+| `cbor-atoms/decoder_core.js` | reading one entry at a time, without building values |
+
+Sizes are listed in [Module Size](./docs/compressed.md). TypeScript declarations
+are included.
+
+## Runtime support
+
+| runtime | version |
+|---|---|
+| Node.js | 26 |
+| Deno | 2.9 |
+| Bun | 1.5 |
+| Chrome, Edge and other Chromium browsers | 140 |
+| Firefox | 133 |
+| Safari, on macOS and iOS | 18.2 |
+
+Or later. Node.js, Deno and Bun are tested at these versions. Browser versions are
+the first with every built-in the library uses; the newest are
+`Uint8Array.fromHex`, for BigInts beyond 64 bits, and `getFloat16` and `setFloat16`
+of `DataView`, for 16-bit floats.
+
+## Documentation
+
+- [Atoms](./docs/atoms.md): compose an encoder for your own data structure
+- [Encoding](./docs/encoding.md): `encode` any value, use tags, support your own types
+- [Decoding](./docs/decoding.md): decode documents, sequences and streams
+- [Custom readers](./docs/custom_readers.md): choose what decoding builds, or read
+  entry by entry
+
+For complete programs, see the COSE examples:
+[`cose_sign1.js`](./examples/cose_sign1.js) for signatures and
+[`cose_mac0.js`](./examples/cose_mac0.js) for MACs.
+
+## Testing
+
+Encodings are validated against the [RFC 8949][] [Appendix A][] test vectors. The
+suite is portable across Node, Deno, Bun and browsers; see
+[test/README.md](./test/README.md).
+
+```sh
+mise install && mise run test:all
+```
+
+## License and Attribution
+
+[BSD-2 License](./LICENSE)
+
+Test vectors are downloaded from [cbor/test-vectors][Appendix A], maintained by
+the CBOR community (Carsten Bormann et al.), and derive from Appendix A of
+[RFC 8949][], *Concise Binary Object Representation (CBOR)*, by C. Bormann and
+P. Hoffman. They are fetched on demand by `scripts/fetch-test-vectors.mjs` and
+are not redistributed with this library.
+
+ [RFC 8949]: https://www.rfc-editor.org/info/rfc8949/
+ [Appendix A]: https://github.com/cbor/test-vectors/

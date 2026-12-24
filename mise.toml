@@ -1,0 +1,73 @@
+# Tooling versions are pinned here; `mise install` provisions everything.
+# Library itself remains zero-dependency -- test tooling lives in mise, except
+# fast-check (a devDependency) for the property tests.
+[settings]
+
+[tools]
+node = "26.15.1"
+deno = "2.9.9"
+bun = "1.5.0"
+pnpm = "12.30.1"
+
+[tasks.vectors]
+description = "Download CBOR test vectors (RFC 8949 Appendix A) from cbor/test-vectors"
+run = "node scripts/fetch-test-vectors.mjs"
+# skipped when the output exists and is newer than the script;
+# `mise run vectors --force` to re-download
+sources = ["scripts/fetch-test-vectors.mjs"]
+outputs = ["test/vectors/appendix_a.json"]
+
+[tasks.types]
+description = "Generate types/*.d.ts from JSDoc (and type-check it)"
+run = "bun scripts/build-types.mjs"
+
+[tasks."build:min"]
+description = "Report minified and compressed module sizes (writes docs/compressed.md)"
+run = "bun scripts/build-min.mjs"
+
+[tasks.test]
+description = "Run unit tests with the zero-dependency runner (node)"
+depends = ["vectors"]
+run = "node scripts/test-plain.mjs"
+
+[tasks."test:node"]
+description = "Run unit tests with node:test"
+depends = ["vectors"]
+run = "node --test scripts/test-node.mjs"
+
+[tasks."test:deno"]
+description = "Run unit tests with deno test (via node:test compat)"
+depends = ["vectors"]
+run = "deno test --no-check --allow-read scripts/test-node.mjs"
+
+[tasks."test:bun"]
+description = "Run unit tests with bun test (via node:test compat)"
+depends = ["vectors"]
+run = "bun test ./scripts/test-node.mjs"
+
+[tasks.deps]
+description = "Install devDependencies (fast-check, for the property tests)"
+run = "pnpm install --frozen-lockfile"
+sources = ["package.json", "pnpm-lock.yaml"]
+outputs = ["node_modules/.modules.yaml"]
+
+[tasks."test:props"]
+description = "Run property-based tests (fast-check) on node, deno and bun"
+depends = ["deps"]
+run = [
+  "node scripts/test-props.mjs",
+  "deno run --no-check --allow-read --allow-env scripts/test-props.mjs",
+  "bun scripts/test-props.mjs",
+]
+
+[tasks."test:shake"]
+description = "Check what tree-shaking leaves of pointed imports, and its size (bun)"
+run = "bun scripts/test-shake.mjs"
+
+[tasks."test:types"]
+description = "Type-check the JSDoc without writing types/"
+run = "bun check"
+
+[tasks."test:all"]
+description = "Run unit tests across every runtime, and check types"
+depends = ["test", "test:node", "test:deno", "test:bun", "test:props", "test:shake", "test:types"]

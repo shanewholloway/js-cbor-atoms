@@ -1,0 +1,202 @@
+// encoder.js: tag helpers, and encode() for values that need tags.
+// What it shares with encoder_core.js is covered by encode.js, which runs its
+// tables against both modules.
+import * as assert from '../assert.js'
+import * as lean from '../../src/encoder_core.js'
+import * as tagged from '../../src/encoder.js'
+import {
+  encode, bind_encoder, by_typenames, bignum, bigtag, int, tstr, v_null,
+  tag_dt_str, tag_dt_epoch, tag_cbor, tag_uri, tag_self_describe, tag_typed_array,
+} from '../../src/encoder.js'
+
+// [label, () => value, expected hex] -> { 'label -> hex': test }
+const table = rows => Object.fromEntries(rows.map(([label, value, hex]) =>
+  [`${label} -> ${hex}`, () => assert.bytes(encode(value()), hex)]))
+
+
+//////////////////////////////////////////////////////
+// Superset of encoder_core.js
+
+const REPLACED = ['obj_types', 'by_typenames', 'encode', 'default']
+export const superset = {
+  'every other export of encoder_core.js is re-exported as-is'() {
+    for (const name of Object.keys(lean))
+      if (!REPLACED.includes(name)) assert.equal(tagged[name], lean[name], name)
+  },
+  'obj_types, by_typenames, encode and default are its own'() {
+    for (const name of REPLACED)
+      assert.ok(tagged[name] && tagged[name] !== lean[name], name)
+  },
+  'encode, encode_tagged and default are the same function'() {
+    assert.equal(tagged.encode_tagged, encode)
+    assert.equal(tagged.default, encode)
+  },
+  'encoder_core.js exports no specific tags': () =>
+    assert.equal(Object.keys(lean).filter(k => /^tag_|^big(num|tag)$/.test(k)).join(), ''),
+  'by_typenames has only typeof kinds, and obj_types'() {
+    const kinds = ['boolean', 'number', 'bigint', 'string', 'object', 'function', 'symbol', 'undefined']
+    for (const m of [lean, tagged]) {
+      const names = []
+      for (const k in m.by_typenames) names.push(k) // also inherited
+      assert.equal(names.sort().join(), [...kinds, 'obj_types'].sort().join())
+      assert.equal(m.by_typenames.obj_types, m.obj_types)
+    }
+  },
+}
+
+
+//////////////////////////////////////////////////////
+// Tag helpers
+
+const hex_of = s => assert.hex(new TextEncoder().encode(s))
+export const tag_helpers = {
+  'tag_dt_str(string) is written as-is': () =>
+    assert.bytes(tag_dt_str('2013-03-21T20:04:00Z'), 'c074' + hex_of('2013-03-21T20:04:00Z')),
+  'tag_dt_epoch(1363896240)': () => assert.bytes(tag_dt_epoch(1363896240), 'c11a514b67b0'),
+  'tag_dt_epoch(1363896240.5)': () => assert.bytes(tag_dt_epoch(1363896240.5), 'c1fb41d452d9ec200000'),
+  'tag_dt_epoch(Date)': () => assert.bytes(tag_dt_epoch(new Date(1363896240500)), 'c1fb41d452d9ec200000'),
+  'tag_dt_epoch() of a non-finite time throws RangeError'() {
+    for (const v of [NaN, Infinity, new Date(NaN)])
+      assert.throws(() => tag_dt_epoch(v), RangeError)
+  },
+  "tag_cbor(tstr('IETF'))": () => assert.bytes(tag_cbor(tstr('IETF')), 'd818456449455446'),
+  'tag_cbor(null or undefined) throws TypeError'() {
+    for (const v of [null, undefined]) assert.throws(() => tag_cbor(v), TypeError)
+  },
+  'tag_uri(string or URL)'() {
+    assert.bytes(tag_uri('http://www.example.com'), 'd82076' + hex_of('http://www.example.com'))
+    assert.bytes(tag_uri(new URL('http://a.example/b')), 'd82072' + hex_of('http://a.example/b'))
+  },
+  'tag_self_describe(int(1))': () => assert.bytes(tag_self_describe(int(1)), 'd9d9f701'),
+  'tag_typed_array() of anything else throws TypeError'() {
+    for (const v of [new DataView(new ArrayBuffer(1)), new ArrayBuffer(1), [1], null, undefined])
+      assert.throws(() => tag_typed_array(v), TypeError)
+  },
+  'bigtag(1n) and bigtag(2n**64n-1n)'() {
+    assert.bytes(bigtag(1n), 'c1')
+    assert.bytes(bigtag(2n ** 64n - 1n), 'dbffffffffffffffff')
+  },
+  'bigtag(2n**64n) throws RangeError': () => assert.throws(() => bigtag(2n ** 64n), RangeError),
+}
+
+// bignum(): preferred serialization -- major type 0/1 when the value fits a
+// 64-bit argument, otherwise tag 2/3 + minimal big-endian byte string.
+const zeros = n => '00'.repeat(n)
+export const bignum_encoding = Object.fromEntries([
+  [0n, '00'],
+  [-1n, '20'],
+  [2n ** 64n - 1n, '1bffffffffffffffff'],
+  [-(2n ** 64n), '3bffffffffffffffff'],
+  [2n ** 64n, 'c249' + '01' + zeros(8)],
+  [-(2n ** 64n) - 1n, 'c349' + '01' + zeros(8)],
+  [2n ** 64n + 0xffn, 'c249' + '01' + zeros(7) + 'ff'],
+  [2n ** 72n - 1n, 'c249' + 'ff'.repeat(9)],
+  [2n ** 128n, 'c251' + '01' + zeros(16)],
+  [-(2n ** 128n) - 1n, 'c351' + '01' + zeros(16)],
+  [2n ** 184n, 'c25818' + '01' + zeros(23)], // 24-byte string: 1-byte length
+].map(([v, expect]) => [`bignum(${v < 0n ? '-' : ''}0x${(v < 0n ? -v : v).toString(16)}n)`,
+  () => assert.bytes(bignum(v), expect)]))
+
+
+//////////////////////////////////////////////////////
+// encode()
+
+export const bigints = table([
+  ['2n**64n (tag 2)', () => 2n ** 64n, 'c249010000000000000000'],
+  ['-(2n**64n)-1n (tag 3)', () => -(2n ** 64n) - 1n, 'c349010000000000000000'],
+  ['[Object(2n**64n)] (boxed, nested)', () => [Object(2n ** 64n)], '81c249010000000000000000'],
+])
+
+// Tag 0: RFC 3339 string via Date#toISOString (millisecond precision, UTC)
+export const dates = table([
+  ['Date 2013-03-21T20:04:00Z', () => new Date('2013-03-21T20:04:00Z'),
+    'c07818' + '323031332d30332d32315432303a30343a30302e3030305a'],
+  ['Date 0 (epoch)', () => new Date(0),
+    'c07818' + '313937302d30312d30315430303a30303a30302e3030305a'],
+  ['[Date 0] (nested)', () => [new Date(0)],
+    '81c07818' + '313937302d30312d30315430303a30303a30302e3030305a'],
+  ['shared Date', () => { const d = new Date(0); return [d, d] },
+    '82' + ('c07818' + '313937302d30312d30315430303a30303a30302e3030305a').repeat(2)],
+])
+
+export const urls = table([
+  ['URL', () => new URL('http://a.example/b'), 'd82072' + hex_of('http://a.example/b')],
+  ['{u: URL} (nested)', () => ({ u: new URL('http://a.example/b') }),
+    'a16175d82072' + hex_of('http://a.example/b')],
+])
+
+export const date_rejects = {
+  'a Date outside the years 0000..9999 throws RangeError'() {
+    for (const t of ['-000001-12-31T23:59:59.999Z', '+010000-01-01T00:00:00.000Z'])
+      assert.throws(() => encode(new Date(t)), RangeError, `${t} should throw RangeError`)
+  },
+  'the first and last RFC 3339 dates encode'() {
+    for (const t of ['0000-01-01T00:00:00.000Z', '9999-12-31T23:59:59.999Z'])
+      assert.bytes(encode(new Date(t)), 'c07818' + assert.hex(new TextEncoder().encode(t)))
+  },
+  'an invalid Date throws RangeError': () => assert.throws(() => encode(new Date(NaN)), RangeError),
+  'an invalid Date nested in an object throws RangeError': () =>
+    assert.throws(() => encode({ d: new Date('nope') }), RangeError),
+}
+
+// RFC 8746: elements in host byte order; tag sets the little-endian bit (4)
+// for multi-byte elements on a little-endian host.
+const LE = new Uint8Array(Uint16Array.of(1).buffer)[0] === 1
+const h2 = n => n.toString(16).padStart(2, '0')
+const typed = (tag, arr) => {
+  const t = arr.BYTES_PER_ELEMENT > 1 && LE ? tag | 4 : tag
+  const b = new Uint8Array(arr.buffer, arr.byteOffset, arr.byteLength)
+  return 'd8' + h2(t) + h2(0x40 | b.length) + Array.from(b, h2).join('')
+}
+export const typed_arrays = table([
+  ['Int8Array [1,-2]', () => Int8Array.of(1, -2), typed(72, Int8Array.of(1, -2))],
+  ['Uint8ClampedArray [1,255]', () => Uint8ClampedArray.of(1, 255), 'd8444201ff'],
+  ['Uint16Array [1,255]', () => Uint16Array.of(1, 255), typed(65, Uint16Array.of(1, 255))],
+  ['Int32Array [-1]', () => Int32Array.of(-1), typed(74, Int32Array.of(-1))],
+  ['BigUint64Array [1n]', () => BigUint64Array.of(1n), typed(67, BigUint64Array.of(1n))],
+  ['Float32Array [1]', () => Float32Array.of(1), typed(81, Float32Array.of(1))],
+  ['Float64Array [1.5]', () => Float64Array.of(1.5), typed(82, Float64Array.of(1.5))],
+  ['Uint16Array subarray keeps its offset', () => Uint16Array.of(9, 1, 2, 9).subarray(1, 3),
+    typed(65, Uint16Array.of(1, 2))],
+])
+export const typed_array_tags = {
+  'little-endian hosts use the LE tags (69, 85)': () => {
+    if (!LE) return
+    assert.bytes(encode(Uint16Array.of(1)), 'd845420100')
+    assert.bytes(encode(Float32Array.of(1)), 'd855440000803f')
+  },
+}
+
+
+//////////////////////////////////////////////////////
+// Context and overrides
+
+class Point { constructor(x) { this.x = x } }
+const epoch_dates = bind_encoder({
+  __proto__: by_typenames,
+  object(o, fn) {
+    return o instanceof Point ? [tagged.tag(100), fn(o.x)]
+      : o instanceof Date ? tag_dt_epoch(o)
+      : super.object(o, fn)
+  },
+})
+export const proto_overrides = {
+  'overrides take precedence, and super.object keeps the tags': () =>
+    assert.bytes(epoch_dates([new Point(1), new Date(1000), Int8Array.of(1)]),
+      '83d86401c101d8484101'),
+  'super.object keeps cycle detection'() {
+    const cyc = [new Date(0)]; cyc.push({ cyc })
+    assert.throws(() => epoch_dates(cyc), TypeError)
+  },
+  'overriding another kind keeps the tags': () =>
+    assert.bytes(bind_encoder({ __proto__: by_typenames, number: () => v_null })([1, Int8Array.of(1), 2n ** 64n]),
+      '83f6d8484101c249010000000000000000'),
+  'obj_types extends the tagged types'() {
+    const encode = bind_encoder({
+      __proto__: by_typenames, obj_types: [...tagged.obj_types, [Date, tag_dt_epoch]],
+    })
+    assert.bytes(encode([new Date(1000), Int8Array.of(1)]), '82c101d8484101')
+  },
+  'encode.enc gives the atoms of encode': () =>
+    assert.bytes(encode.enc([Int8Array.of(1)]), '81d8484101'),
+}

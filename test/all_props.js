@@ -1,0 +1,5 @@
+// Composite suite of the property-based tests. Separate from all.js because
+// these need fast-check from node_modules.
+export * as 'encode properties' from './props/encode.js'
+export * as 'decode properties' from './props/decode.js'
+export * as 'roundtrip properties' from './props/roundtrip.js'

@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>cbor-atoms tests</title>
+<style>
+  body { font: 13px/1.4 ui-monospace, monospace; margin: 1rem; }
+  .fail { color: #b00; } .skip { color: #888; } .pass { color: #070; }
+</style>
+<h1 id="status">running…</h1>
+<pre id="out"></pre>
+<script type="module">
+  // Serve the repository root over HTTP (ES modules don't load from file://),
+  // e.g. `deno run -A jsr:@std/http/file-server` and open /test/browser.html
+  import { run } from './harness.js'
+  import * as suite from './all.js'
+
+  const out = document.getElementById('out')
+  const log = line => {
+    const el = document.createElement('div')
+    el.className = line.startsWith('✗') ? 'fail' : line.startsWith('-') ? 'skip' : 'pass'
+    el.textContent = line
+    out.append(el)
+  }
+  const filter = new URLSearchParams(location.search).get('filter') ?? undefined
+  const res = await run(suite, { log, filter })
+  document.getElementById('status').textContent =
+    `${res.pass} passed, ${res.fail} failed, ${res.skip} skipped`
+  window.__results = res
+</script>

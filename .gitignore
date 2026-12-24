@@ -1,0 +1,17 @@
+# Dependencies (tooling is provisioned by mise; see mise.toml)
+node_modules/
+.mise/
+
+# Generated type declarations (`mise run types`; regenerated on prepack)
+types/
+
+# Downloaded test vectors (`mise run vectors`); fetched on demand, not
+# redistributed -- see README "Attribution"
+test/vectors/
+
+# npm pack output
+*.tgz
+
+# Local mise overrides
+mise.local.toml
+.mise.local.toml

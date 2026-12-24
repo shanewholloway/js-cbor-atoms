@@ -1,0 +1,8 @@
+{
+  // Used by `bun check` (mise run test:types) and scripts/build-types.mjs
+  "compilerOptions": {
+    "checkJs": true,
+    "module": "nodenext"  // require file extensions on imports, as browsers do
+  },
+  "include": ["src/*.js"]
+}

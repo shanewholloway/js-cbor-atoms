@@ -1,0 +1,76 @@
+# Tests
+
+Portable, zero-dependency test suite, plus property-based tests that use
+[fast-check](https://fast-check.dev) (see below). Tests are plain ES modules that run on
+Node, Deno, Bun and browsers, either with no framework at all or under
+node:test or bun:test.
+
+```sh
+mise install          # pinned node, deno, bun
+mise run vectors      # download RFC 8949 Appendix A vectors (test tasks do this automatically)
+mise run test         # framework-free runner on node
+mise run test:props   # property-based tests (fast-check) on node, deno, bun
+mise run test:shake   # tree-shaking: contents and size of pointed imports, on bun
+mise run test:all     # plain, node:test, deno, bun, properties, tree-shaking, type check
+```
+
+Browser: serve the repo root over HTTP and open `/test/browser.html`
+(`?filter=text` narrows the run; results are also exposed on `window.__results`).
+
+## Layout
+
+| Path | Purpose |
+|---|---|
+| `harness.js` | suite contract, `register()` for describe/it frameworks, `run()` standalone runner, `skip()` |
+| `assert.js` | tiny portable assertions (`bytes`, `equal`, `expect`, `ok`, `throws`) |
+| `cbor.js` | composes library atoms into full items (`tstr`, `arr`, `map`, `tag`, indefinite `arr_` …) |
+| `suites/*.js` | individual suites; each module's exports are its tests |
+| `all.js` | composite suite re-exporting every suite module |
+| `props/*.js` | property-based suites; `arbitraries.js` holds their generators and oracles |
+| `all_props.js` | composite suite of the property-based suites |
+| `all_shake.js` | tree-shaking tests; needs bun as the bundler |
+| `../scripts/test-*.mjs` | short runners binding the suite to each runtime |
+| `vectors/` | downloaded by `scripts/fetch-test-vectors.mjs` (`mise run vectors`); do not edit |
+
+## Suite contract
+
+A suite is any object; each own enumerable entry is a test (a zero-argument,
+sync or async function) or a nested suite (an object). Module namespaces are
+suites, so `import * as suite from './all.js'` is the whole test tree. Because
+every exported function is a test, keep helpers unexported in suite modules.
+
+Adding a framework is one call:
+
+```js
+import { register } from '../harness.js'
+import * as suite from '../all.js'
+register(suite, { describe, it })   // `it.skip` is used for skipped tests
+```
+
+## Property-based tests
+
+`props/` follows the same suite contract but imports fast-check from
+`node_modules`, so it stays out of `all.js`, which must load in a browser
+without a bundler. Expected values come from the oracles in
+`props/arbitraries.js`, which do not call the library.
+
+Every run uses a new random seed. A failure prints the shrunk counterexample
+and its seed; use that to replay it, or raise the number of runs per property:
+
+```sh
+FC_SEED=-1234567 node scripts/test-props.mjs 'filter text'
+FC_RUNS=10000 node scripts/test-props.mjs
+```
+
+## Tree-shaking tests
+
+`all_shake.js` bundles and minifies small programs with `Bun.build`, in memory,
+to check that importing one atom does not bring in the rest:
+
+- importing a module without using it leaves nothing at all;
+- every export has a byte budget, when imported on its own;
+- features such as typed array tags are only in the exports that need them;
+- the bundles still work.
+
+When the first fails, a new top-level expression looks like it has side effects;
+mark it with `/* @__PURE__ */`. A new export needs a budget in `BUDGETS`.

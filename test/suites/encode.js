@@ -1,0 +1,396 @@
+// encode(): JavaScript values -> CBOR bytes, as a JSON.stringify stand-in.
+// Expected bytes come from RFC 8949 (Appendix A where a vector exists), not
+// from the implementation. Values that need tags are in encode_with_tags.js.
+import * as assert from '../assert.js'
+import * as atoms from '../../src/encoder_core.js'
+import * as tagged from '../../src/encoder.js'
+import { encode, bind_encoder, obj, by_typenames, obj_types } from '../../src/encoder_core.js'
+
+// Both modules must write the same bytes for everything encoder_core.js supports
+const BOTH = { 'encoder_core.js': encode, 'encoder.js': tagged.encode }
+const both = check => () => {
+  for (const [name, encode] of Object.entries(BOTH)) check(encode, name)
+}
+
+// [label, () => value, expected hex] -> { 'label -> hex': test }
+const table = rows => Object.fromEntries(rows.map(([label, value, hex]) =>
+  [`${label} -> ${hex || '(empty)'}`,
+    both((encode, name) => assert.bytes(encode(value()), hex, name))]))
+
+export const returns = {
+  'a Uint8Array'() {
+    assert.ok(encode(1) instanceof Uint8Array, 'expected a Uint8Array')
+  },
+  'a fresh buffer that does not alias a Uint8Array input'() {
+    const u = Uint8Array.of(1, 2)
+    const z = encode(u)
+    u[0] = 9
+    assert.bytes(z, '420102')
+  },
+  'the default export is encode': async () => {
+    const m = await import('../../src/encoder_core.js')
+    assert.equal(m.default, encode)
+  },
+}
+
+export const simple_values = table([
+  ['null', () => null, 'f6'],
+  ['true', () => true, 'f5'],
+  ['false', () => false, 'f4'],
+  ['undefined', () => undefined, 'f7'],
+])
+
+export const integers = table([
+  ['0', () => 0, '00'],
+  ['1', () => 1, '01'],
+  ['23', () => 23, '17'],
+  ['24', () => 24, '1818'],
+  ['100', () => 100, '1864'],
+  ['1000', () => 1000, '1903e8'],
+  ['1000000', () => 1000000, '1a000f4240'],
+  ['1000000000000', () => 1000000000000, '1b000000e8d4a51000'],
+  ['MAX_SAFE_INTEGER', () => Number.MAX_SAFE_INTEGER, '1b001fffffffffffff'],
+  ['-1', () => -1, '20'],
+  ['-10', () => -10, '29'],
+  ['-24', () => -24, '37'],
+  ['-25', () => -25, '3818'],
+  ['-100', () => -100, '3863'],
+  ['-1000', () => -1000, '3903e7'],
+  ['MIN_SAFE_INTEGER', () => Number.MIN_SAFE_INTEGER, '3b001ffffffffffffe'],
+])
+
+// Non-integers and integers beyond the safe range go through float():
+// f32 when exact, else f64. f16 is never chosen automatically.
+export const floats = table([
+  ['1.1', () => 1.1, 'fb3ff199999999999a'],
+  ['-4.1', () => -4.1, 'fbc010666666666666'],
+  ['1e300', () => 1e300, 'fb7e37e43c8800759c'],
+  ['100000.5 (exact in f32)', () => 100000.5, 'fa47c35040'],
+  ['1.5 (exact in f16, still f32)', () => 1.5, 'fa3fc00000'],
+  ['-0 keeps its sign', () => -0, 'fa80000000'],
+  ['NaN', () => NaN, 'fa7fc00000'],
+  ['Infinity', () => Infinity, 'fa7f800000'],
+  ['-Infinity', () => -Infinity, 'faff800000'],
+  ['2**53 (beyond safe range)', () => 2 ** 53, 'fa5a000000'],
+  ['2**64', () => 2 ** 64, 'fa5f800000'],
+])
+
+export const strings = table([
+  ["''", () => '', '60'],
+  ["'a'", () => 'a', '6161'],
+  ["'IETF'", () => 'IETF', '6449455446'],
+  ["'\"\\\\'", () => '"\\', '62225c'],
+  ["'ü'", () => 'ü', '62c3bc'],
+  ["'水'", () => '水', '63e6b0b4'],
+  ["'𐅑'", () => '𐅑', '64f0908591'],
+  ['24-char string (1-byte length)', () => 'x'.repeat(24), '7818' + '78'.repeat(24)],
+])
+
+export const string_rejects = {
+  'a lone high surrogate throws TypeError': () => assert.throws(() => encode('\ud800'), TypeError),
+  'a lone low surrogate throws TypeError': () => assert.throws(() => encode('a\udc00'), TypeError),
+}
+
+export const boxed_primitives = table([
+  ['new Number(1)', () => new Number(1), '01'],
+  ['new Number(1.1)', () => new Number(1.1), 'fb3ff199999999999a'],
+  ["new String('a')", () => new String('a'), '6161'],
+  ['new Boolean(true)', () => new Boolean(true), 'f5'],
+  ['new Boolean(false) (an object, but false)', () => new Boolean(false), 'f4'],
+])
+
+export const byte_strings = table([
+  ['Uint8Array []', () => new Uint8Array(0), '40'],
+  ['Uint8Array [1,2,3,4]', () => Uint8Array.of(1, 2, 3, 4), '4401020304'],
+  ['ArrayBuffer [1,2,3,4]', () => Uint8Array.of(1, 2, 3, 4).buffer, '4401020304'],
+  ['DataView over bytes 1..2 of [0,1,2,3]', () => new DataView(Uint8Array.of(0, 1, 2, 3).buffer, 1, 2), '420102'],
+  ['Uint8Array subarray keeps its offset', () => Uint8Array.of(0, 1, 2, 3).subarray(1, 3), '420102'],
+])
+
+export const arrays = table([
+  ['[]', () => [], '80'],
+  ['[1,2,3]', () => [1, 2, 3], '83010203'],
+  ['[1,[2,3],[4,5]]', () => [1, [2, 3], [4, 5]], '8301820203820405'],
+  ['[1..25] (1-byte length)', () => Array.from({ length: 25 }, (_, i) => i + 1),
+    '98190102030405060708090a0b0c0d0e0f101112131415161718181819'],
+  ["['a',{b:'c'}]", () => ['a', { b: 'c' }], '826161a161626163'],
+  ['mixed scalars', () => [null, true, 'a', 1.5], '84f6f56161fa3fc00000'],
+  ['[undefined]', () => [undefined], '81f7'],
+])
+
+export const sets = table([
+  ['new Set()', () => new Set(), '80'],
+  ['new Set([1,2,3])', () => new Set([1, 2, 3]), '83010203'],
+  ["new Set(['a',[1]])", () => new Set(['a', [1]]), '8261618101'],
+])
+
+export const maps = table([
+  ['new Map()', () => new Map(), 'a0'],
+  ['new Map([[1,2],[3,4]])', () => new Map([[1, 2], [3, 4]]), 'a201020304'],
+  ["new Map([['a',1],['b',[2,3]]])", () => new Map([['a', 1], ['b', [2, 3]]]), 'a26161016162820203'],
+  ['non-string keys: true, null, [1]', () => new Map([[true, 1], [null, 2], [[1], 3]]), 'a3f501f6028101' + '03'],
+  ['keeps insertion order', () => new Map([[2, 0], [1, 0]]), 'a202000100'],
+])
+
+export const objects = table([
+  ['{}', () => ({}), 'a0'],
+  ['{a:1,b:[2,3]}', () => ({ a: 1, b: [2, 3] }), 'a26161016162820203'],
+  ["{a:'A',...,e:'E'}", () => ({ a: 'A', b: 'B', c: 'C', d: 'D', e: 'E' }),
+    'a56161614161626142616361436164614461656145'],
+  ['keeps insertion order', () => ({ b: 1, a: 2 }), 'a2616201616102'],
+  ['nested object', () => ({ a: { b: null } }), 'a16161a16162f6'],
+  ['only own enumerable string keys', () => {
+    const o = Object.create({ inherited: 1 })
+    o.own = 2
+    Object.defineProperty(o, 'hidden', { value: 3, enumerable: false })
+    o[Symbol('s')] = 4
+    return o
+  }, 'a1636f776e02'],
+])
+
+export const bigints = table([
+  ['0n', () => 0n, '00'],
+  ['1n', () => 1n, '01'],
+  ['-1n', () => -1n, '20'],
+  ['1000000n', () => 1000000n, '1a000f4240'],
+  ['2n**64n-1n (largest 64-bit argument)', () => 2n ** 64n - 1n, '1bffffffffffffffff'],
+  ['-(2n**64n) (smallest 64-bit argument)', () => -(2n ** 64n), '3bffffffffffffffff'],
+  ['Object(1n) (boxed)', () => Object(1n), '01'],
+])
+
+// Values that need a tag throw rather than being written as something else, such
+// as a map of a typed array's indexes. encoder.js supports them.
+const unsupported = [
+  ['Date', () => new Date(0), TypeError],
+  ['invalid Date', () => new Date(NaN), TypeError],
+  ['URL', () => new URL('http://a.example/'), TypeError],
+  ['Int8Array', () => Int8Array.of(1), TypeError],
+  ['Uint8ClampedArray', () => Uint8ClampedArray.of(1), TypeError],
+  ['Uint16Array', () => Uint16Array.of(1), TypeError],
+  ['BigInt64Array', () => BigInt64Array.of(1n), TypeError],
+  ['Float64Array', () => Float64Array.of(1), TypeError],
+  ['empty Float32Array', () => new Float32Array(0), TypeError],
+  ['2n**64n', () => 2n ** 64n, RangeError],
+  ['-(2n**64n)-1n', () => -(2n ** 64n) - 1n, RangeError],
+]
+export const needs_tags = Object.fromEntries(unsupported.map(([label, value, Err]) =>
+  [`${label} throws ${Err.name}, also when nested`, () => {
+    assert.throws(() => encode(value()), Err)
+    assert.throws(() => encode([value()]), Err)
+    assert.throws(() => encode({ a: value() }), Err)
+    assert.throws(() => encode(new Map([[value(), 1]])), Err)
+  }]))
+export const needs_tags_overrides = {
+  'a Date can be supported by overriding object'() {
+    const encode = bind_encoder({
+      __proto__: by_typenames,
+      object(o, fn) {
+        return o instanceof Date ? [atoms.tag(1), fn(o.getTime() / 1000)] : super.object(o, fn)
+      },
+    })
+    assert.bytes(encode([new Date(1000)]), '81c101')
+  },
+}
+
+// Functions and symbols have no CBOR form: they encode as undefined (f7),
+// wherever they appear, so arrays keep positions and objects keep keys.
+// Symbol-keyed object properties are not enumerated (as Object.entries).
+const f = () => 1, sym = Symbol('s')
+export const functions_and_symbols = table([
+  ['f (root)', () => f, 'f7'],
+  ['sym (root)', () => sym, 'f7'],
+  ['[1, f, sym, 2]', () => [1, f, sym, 2], '8401f7f702'],
+  ['[f]', () => [f], '81f7'],
+  ['new Set([1, f, sym])', () => new Set([1, f, sym]), '8301f7f7'],
+  ['{a:1, f, s:sym, b:2}', () => ({ a: 1, f, s: sym, b: 2 }), 'a46161016166f76173f7616202'],
+  ['{ m() {} } (method)', () => ({ m() {} }), 'a1616df7'],
+  ['{[sym]: 1} (symbol key not enumerated)', () => ({ [sym]: 1 }), 'a0'],
+  ['Map with function / symbol values', () => new Map([[1, f], [2, sym], [3, 4]]), 'a301f702f70304'],
+  ['Map with function / symbol keys', () => new Map([[f, 1], [3, 4]]), 'a2f7010304'],
+  ['nested: [{f}, [sym]]', () => [{ f }, [sym]], '82a16166f781f7'],
+])
+
+// undefined encodes as f7 wherever it appears. Unlike JSON.stringify, object
+// properties keep their key (JSON omits them) and arrays keep positions
+// (JSON writes null), including array holes.
+export const undefined_values = table([
+  ['{a: undefined}', () => ({ a: undefined }), 'a16161f7'],
+  ['{a: 1, b: undefined, c: 2}', () => ({ a: 1, b: undefined, c: 2 }), 'a36161016162f7616302'],
+  ['{a: {b: undefined}} (nested)', () => ({ a: { b: undefined } }), 'a16161a16162f7'],
+  ['[undefined, 1]', () => [undefined, 1], '82f701'],
+  ['[, 1] (hole)', () => [, 1], '82f701'],
+  ['new Array(2) (all holes)', () => new Array(2), '82f7f7'],
+  ['new Set([undefined])', () => new Set([undefined]), '81f7'],
+  ['Map with undefined value', () => new Map([[1, undefined]]), 'a101f7'],
+  ['Map with undefined key', () => new Map([[undefined, 1]]), 'a1f701'],
+])
+
+// Cycles throw TypeError, as JSON.stringify. Only the current path counts:
+// an object reached twice without looping back is encoded each time.
+const cyclic = build => both((encode, name) =>
+  assert.throws(() => encode(build()), TypeError, `${name} should throw TypeError`))
+export const cycles = {
+  'object referencing itself': cyclic(() => { const o = {}; o.self = o; return o }),
+  'array containing itself': cyclic(() => { const a = [1]; a.push(a); return a }),
+  'Set containing itself': cyclic(() => { const s = new Set(); s.add(s); return s }),
+  'Map with itself as a value': cyclic(() => { const m = new Map(); m.set('m', m); return m }),
+  'Map with itself as a key': cyclic(() => { const m = new Map(); m.set(m, 1); return m }),
+  'mutual references (a.b = b, b.a = a)': cyclic(() => { const a = {}, b = { a }; a.b = b; return a }),
+  'cycle three levels deep': cyclic(() => { const r = { a: { b: { c: null } } }; r.a.b.c = r; return r }),
+  'cycle through mixed containers': cyclic(() => { const r = []; r.push(new Map([['s', new Set([{ r }])]])); return r }),
+  'cycle nested inside acyclic data': cyclic(() => { const c = {}; c.c = c; return [1, { x: [c] }] }),
+  'is a TypeError, not a stack overflow (RangeError)'() {
+    const o = {}; o.self = o
+    const err = assert.throws(() => encode(o), TypeError)
+    assert.ok(!(err instanceof RangeError), 'expected TypeError')
+  },
+}
+
+const s = { x: 1 } // a1 6178 01
+export const shared_references = table([
+  ['[s, s]', () => [s, s], '82a1617801a1617801'],
+  ['{l: s, r: s} (diamond)', () => ({ l: s, r: s }), 'a2616ca16178016172a1617801'],
+  ['new Map([[s, s]]) (key and value)', () => new Map([[s, s]]), 'a1a1617801a1617801'],
+  ['[[s], [s]] (siblings)', () => [[s], [s]], '8281a161780181a1617801'],
+  ['shared Uint8Array', () => { const u = Uint8Array.of(1); return [u, u] }, '8241014101'],
+])
+
+export const cycle_state = {
+  'each encode() call starts clean after a cycle throws'() {
+    const o = {}; o.self = o
+    assert.throws(() => encode(o), TypeError)
+    delete o.self
+    assert.bytes(encode([o, o]), '82a0a0')
+  },
+  'each encode() call starts clean after an unsupported value throws'() {
+    const o = { d: new Date(0) }
+    assert.throws(() => encode(o), TypeError)
+    o.d = 1
+    assert.bytes(encode(o), 'a1616401')
+  },
+  'the same object can be encoded by successive calls'() {
+    assert.bytes(encode(s), 'a1617801')
+    assert.bytes(encode(s), 'a1617801')
+  },
+}
+
+// Classes are found along the prototype chain, but never as far as Object
+class Bytes extends Uint8Array {}
+class List extends Array {}
+class Plain { constructor() { this.a = 1 } }
+export const subclasses = table([
+  ['Uint8Array subclass', () => Bytes.of(1, 2), '420102'],
+  ['Array subclass', () => List.of(1, 2), '820102'],
+  ['Map subclass', () => new (class extends Map {})([[1, 2]]), 'a10102'],
+  ['subclass of a subclass', () => new (class extends Bytes {})(1), '4100'],
+])
+export const plain_objects = table([
+  ['null prototype', () => Object.assign(Object.create(null), { a: 1 }), 'a1616101'],
+  ['Object.create(plain object)', () => Object.assign(Object.create({ b: 2 }), { a: 1 }), 'a1616101'],
+  ['a key named constructor', () => ({ constructor: 1 }), 'a16b636f6e7374727563746f7201'],
+  ['a key named constructor, with a class', () => ({ constructor: Date }), 'a16b636f6e7374727563746f72f7'],
+])
+export const unknown_classes = Object.fromEntries(Object.entries({
+  'class instance': () => new Plain(),
+  'class instance with a constructor property': () => Object.assign(new Plain(), { constructor: Object }),
+  Promise: () => Promise.resolve(1),
+  WeakMap: () => new WeakMap(),
+  RegExp: () => /a/,
+}).map(([label, value]) => [`${label} throws TypeError, also when nested`, both((encode, name) => {
+  assert.throws(() => encode(value()), TypeError, name)
+  assert.throws(() => encode([value()]), TypeError, name)
+})]))
+
+// No custom encoding hooks: toJSON and toCBOR are never called. An own method
+// is just a function-valued property (f7).
+const never = () => { throw new Error('hook must not be called') }
+class WithHooks extends Array { toJSON() { return never() } toCBOR() { return never() } }
+export const no_hooks = table([
+  ['{toJSON} (own method)', () => ({ toJSON: never }), 'a166746f4a534f4ef7'],
+  ['{toCBOR} (own method)', () => ({ toCBOR: never }), 'a166746f43424f52f7'],
+  ['Array subclass with prototype toJSON / toCBOR', () => WithHooks.of(1), '8101'],
+  ['Map value with toJSON', () => new Map([[1, { toJSON: never }]]), 'a101a166746f4a534f4ef7'],
+])
+
+// bind_encoder: encoders by typeof kind, normally inheriting by_typenames.
+class Point { constructor(x) { this.x = x } }
+const point = (o, fn) => [atoms.tag(100), fn(o.x)]
+const with_super = {
+  __proto__: by_typenames,
+  object(o, fn) { return o instanceof Point ? point(o, fn) : super.object(o, fn) },
+}
+const PROTOS = {
+  'super.object': with_super,
+  'obj(o, fn)': {
+    __proto__: by_typenames,
+    object(o, fn) { return o instanceof Point ? point(o, fn) : obj(o, fn) },
+  },
+  'obj_types': { __proto__: by_typenames, obj_types: [...obj_types, [Point, point]] },
+  'inherited from other overrides': { __proto__: with_super, boolean: () => atoms.v_null },
+}
+const null_numbers = { __proto__: by_typenames, number: () => atoms.v_null }
+const encode_with = (value, proto) => bind_encoder(proto)(value)
+export const proto_overrides = {
+  ...Object.fromEntries(Object.entries(PROTOS).flatMap(([name, proto]) => [
+    [`${name}: applies to nested values`, () =>
+      assert.bytes(encode_with({ a: [new Point(1)] }, proto), 'a1616181d86401')],
+    [`${name}: keeps cycle detection`, () => {
+      const cyc = []; cyc.push(cyc)
+      assert.throws(() => encode_with(cyc, proto), TypeError)
+    }],
+  ])),
+  'overrides combine through the prototype chain': () =>
+    assert.bytes(encode_with([new Point(1), true], PROTOS['inherited from other overrides']), '82d86401f6'),
+  'encode.enc gives the atoms of the same encoder'() {
+    const nulls = bind_encoder(null_numbers)
+    assert.ok(Array.isArray(nulls.enc([1])), 'expected atoms')
+    assert.bytes(nulls.enc([1]), '81f6')
+    assert.bytes(nulls([1]), '81f6')
+    assert.bytes(encode.enc([1]), '8101')
+  },
+  'encoders are independent of each other and of encode'() {
+    const nulls = bind_encoder(null_numbers), same = bind_encoder(by_typenames)
+    assert.bytes(nulls(1), 'f6')
+    assert.bytes(same(1), '01')
+    assert.bytes(encode(1), '01')
+  },
+  'encoders can be nested, and used again after a cycle throws'() {
+    const outer = bind_encoder({
+      __proto__: by_typenames, obj_types: [...obj_types, [Point, o => atoms.bstr(outer([o.x]))]],
+    })
+    const cyc = []; cyc.push(cyc)
+    assert.bytes(outer([new Point(1), 2]), '8242810102')
+    assert.throws(() => outer(cyc), TypeError)
+    cyc.pop()
+    assert.bytes(outer(cyc), '80')
+  },
+  'encode takes only a value, so it can be a callback': () =>
+    assert.bytes([[1], [2]].map(encode), '81018102'),
+  'without by_typenames, only the defined kinds are supported'() {
+    const proto = { object: obj, obj_types, number: atoms.int }
+    assert.bytes(encode_with([1, null], proto), '8201f6')
+    assert.throws(() => encode_with([1, 'a'], proto), TypeError)
+  },
+  'without obj_types, obj supports only plain objects'() {
+    const proto = { object: obj, number: atoms.int }
+    assert.bytes(encode_with({ a: { b: 1 } }, proto), 'a16161a1616201')
+    assert.throws(() => encode_with([1], proto), TypeError)
+  },
+  'the nearest class in obj_types wins, and 0 is unsupported'() {
+    class Point2 extends Point {}
+    const using = (...more) => ({ __proto__: by_typenames, obj_types: [...obj_types, [Point, point], ...more] })
+    assert.bytes(encode_with(new Point2(1), using()), 'd86401')
+    assert.bytes(encode_with(new Point2(1), using([Point2, () => atoms.v_null])), 'f6')
+    assert.throws(() => encode_with(new Point2(1), using([Point2, 0])), TypeError)
+  },
+  'later pairs in obj_types replace earlier ones': () =>
+    assert.bytes(encode_with([1], {
+      __proto__: by_typenames, obj_types: [...obj_types, [Array, () => atoms.v_null]],
+    }), 'f6'),
+  'obj_entries encodes instances of a class as a map': () =>
+    assert.bytes(encode_with([new Plain()], {
+      __proto__: by_typenames, obj_types: [...obj_types, [Plain, atoms.obj_entries]],
+    }), '81a1616101'),
+  'atoms work as handlers': () =>
+    assert.bytes(encode_with(['a', 1], { number: atoms.int, string: atoms.tstr, object: atoms.array }), '82616101'),
+}
