@@ -1,0 +1,35 @@
+# One job per kind of test, so each reports its own check.
+# Tasks and tool versions come from mise.toml.
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false # let every check report, even when one fails
+      matrix:
+        include:
+          - { name: Unit (plain runner), task: 'test' }
+          - { name: Unit (Node.js), task: 'test:node' }
+          - { name: Unit (Deno), task: 'test:deno' }
+          - { name: Unit (Bun), task: 'test:bun' }
+          - { name: Properties (Node.js), task: 'test:props:node' }
+          - { name: Properties (Deno), task: 'test:props:deno' }
+          - { name: Properties (Bun), task: 'test:props:bun' }
+          - { name: Tree-shaking, task: 'test:shake' }
+          - { name: Types, task: 'test:types' }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+      - run: mise run ${{ matrix.task }}

@@ -53,12 +53,22 @@ outputs = ["node_modules/.modules.yaml"]
 
 [tasks."test:props"]
 description = "Run property-based tests (fast-check) on node, deno and bun"
+depends = ["test:props:node", "test:props:deno", "test:props:bun"]
+
+[tasks."test:props:node"]
+description = "Run property-based tests on node"
 depends = ["deps"]
-run = [
-  "node scripts/test-props.mjs",
-  "deno run --no-check --allow-read --allow-env scripts/test-props.mjs",
-  "bun scripts/test-props.mjs",
-]
+run = "node scripts/test-props.mjs"
+
+[tasks."test:props:deno"]
+description = "Run property-based tests on deno"
+depends = ["deps"]
+run = "deno run --no-check --allow-read --allow-env scripts/test-props.mjs"
+
+[tasks."test:props:bun"]
+description = "Run property-based tests on bun"
+depends = ["deps"]
+run = "bun scripts/test-props.mjs"
 
 [tasks."test:shake"]
 description = "Check what tree-shaking leaves of pointed imports, and its size (bun)"
