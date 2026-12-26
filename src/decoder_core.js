@@ -1,3 +1,5 @@
+import { _dv } from './codec_common.js'
+
 // Reads CBOR one entry at a time, one per header, without building values.
 // decoder.js is a superset that assembles them into documents.
 
@@ -110,9 +112,6 @@ const bind_rval = operations =>
     return e
   };
 
-
-/** @type {(u8: Uint8Array) => DataView} */
-const _dv = u8 => new DataView(u8.buffer, u8.byteOffset)
 
 /**
  * Converts the argument `e.v` to the negative integer.

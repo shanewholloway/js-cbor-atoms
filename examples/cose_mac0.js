@@ -5,7 +5,7 @@
 //     node examples/cose_mac0.js       # or: deno run, bun
 //
 //     COSE_Mac0 = 17([ protected: bstr, unprotected: map, payload: bstr, tag: bstr ])
-import { u8_flat, h_arr, bstr, tstr, int, map, map2, tag } from 'cbor-atoms/encoder_core.js'
+import { u8_flat, h_arr4, bstr, tstr, int, map, tag } from 'cbor-atoms/encoder_core.js'
 import decode from 'cbor-atoms/decoder.js'
 
 const { subtle } = globalThis.crypto
@@ -74,7 +74,7 @@ export const
 
 // The bytes actually MACed. Never transmitted: the verifier rebuilds them.
 const mac_structure = (protected_hdr, aad, payload) =>
-  u8_flat(h_arr({length: 4}),
+  u8_flat(h_arr4,
     tstr('MAC0'), bstr(protected_hdr), bstr(aad), bstr(payload))
 
 export async function cose_mac0(alg, key, kid, payload, aad=NO_AAD) {
@@ -82,9 +82,9 @@ export async function cose_mac0(alg, key, kid, payload, aad=NO_AAD) {
   let protected_hdr = u8_flat(map([[HDR_ALG, alg.id]], int))
   let mac = await alg.mac(key, mac_structure(protected_hdr, aad, payload))
 
-  return u8_flat(tag(TAG_MAC0), h_arr({length: 4}),
+  return u8_flat(tag(TAG_MAC0), h_arr4,
     bstr(protected_hdr),
-    map2([[HDR_KID, kid]], int, bstr), // a lookup hint, not authenticated
+    map([[HDR_KID, kid]], int, bstr), // a lookup hint, not authenticated
     bstr(payload),
     bstr(mac))
 }

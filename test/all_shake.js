@@ -55,16 +55,16 @@ export const unused_imports = Object.fromEntries(
 // Byte budgets, for each export on its own
 
 const ENCODER = {
-  U8: 40, AB: 40, bool: 60, neg_zero: 75, inf: 75, pos_inf: 80, neg_inf: 75, nan: 75,
+  U8: 40, AB: 40, DV: 40, bool: 60, neg_zero: 75, inf: 75, pos_inf: 80, neg_inf: 75, nan: 75,
   f16: 130, f32: 135, f64: 135, float: 280, flat: 145,
   mval: 285, tag: 305, int: 320, h_arr: 325, h_map: 325, simple: 370,
-  array: 365, map: 385, map2: 395, tstr: 425, bstr: 500, u8_flat: 465,
+  array: 365, map: 410, tstr: 425, bstr: 500, u8_concat: 425, u8_flat: 535,
   mbig: 475, bigint: 515, number: 660,
   obj_entries: 575, obj: 900, obj_types: 765, by_typenames: 2000,
   bind_encoder: 840, encode: 2700, default: 2700,
 }
 const DECODER = {
-  _cbor_err: 65, und: 85, neg: 85, u32: 120, u64: 160, f16: 120, f32: 120, f64: 120,
+  _cbor_err: 65, und: 85, neg: 85, u32: 140, u64: 180, f16: 140, f32: 140, f64: 140,
   _rbuf: 265, buf: 290, str: 330, smp: 60, core_ops: 820, bind_rval: 670, rval_core: 1410,
 }
 const BUDGETS = {
@@ -80,7 +80,7 @@ const BUDGETS = {
   decoder: {
     ...DECODER,
     bldr: 120, bldr_arr: 250, bldr_map: 320,
-    tag: 80, arr: 285, set: 290, map: 370, obj: 375, rval_map: 1970, rval_obj: 1975,
+    tag: 80, arr: 285, set: 290, map: 370, obj: 375, rval: 1970, rval_map: 1970, rval_obj: 1975,
     decode_one: 420, iter_decode: 510, decode: 520, default: 2450,
   },
 }
@@ -146,8 +146,8 @@ export const comparisons = {
       under(await size_of(module, 'int'), await size_of(module, 'encode') / 5, `${module} int`)
   },
   async 'a hand-composed message is under half of encode'() {
-    const size = await size_of('encoder_core', 'int', 'tstr', 'bstr', 'map2', 'u8_flat')
-    under(size, await size_of('encoder_core', 'encode') / 2, 'int, tstr, bstr, map2 and u8_flat')
+    const size = await size_of('encoder_core', 'int', 'tstr', 'bstr', 'map', 'u8_flat')
+    under(size, await size_of('encoder_core', 'encode') / 2, 'int, tstr, bstr, map and u8_flat')
   },
   async 'shared atoms cost the same from either encoder'() {
     for (const name of Object.keys(encoder_core))

@@ -38,7 +38,16 @@ In TypeScript, the type is `CBOR_Atom`.
 | `simple(n)` | a simple value by number |
 
 `v_true`, `v_false`, `v_null` and `v_undefined` are constants, as are the small
-integers: `p1` to `p23`, `n1` to `n24` for -1 to -24, and `v0`.
+integers: `p1` to `p23`, `n1` to `n24` for -1 to -24, and `v0`. So are the empty
+strings, `v_bstr0` and `v_tstr0`, and the empty array and map, `h_arr0` and `h_map0`.
+
+`h_arr0` to `h_arr4` and `h_map0` to `h_map4` are headers, for tuples and small
+maps. Follow one with exactly that many items, or key/value pairs:
+
+```js
+u8_flat(h_arr2, int(1), tstr('a'))   // 82 01 61 61
+u8_flat(h_map1, int(1), tstr('a'))   // a1 01 61 61
+```
 
 16-bit floats are never chosen for you: call `f16` where you want one.
 
@@ -47,19 +56,18 @@ so pass `v.slice()` if you need a snapshot.
 
 ## Arrays and maps
 
-`array` and `map` take an encoder for their items. `map2` takes one for keys and
-one for values:
+`array` takes an encoder for its items. `map` takes one for both keys and values,
+or one for each:
 
 ```js
-import { u8_flat, array, map, map2, int, tstr } from 'cbor-atoms/encoder_core.js'
+import { u8_flat, array, map, int, tstr } from 'cbor-atoms/encoder_core.js'
 
 u8_flat(array([1, 2, 3], int))                  // 83 01 02 03
 u8_flat(map([[1, 2]], int))                     // a1 01 02
-u8_flat(map2(Object.entries({a: 1}), tstr, int)) // a1 61 61 01
+u8_flat(map(Object.entries({a: 1}), tstr, int))  // a1 61 61 01
 ```
 
-`array` accepts an array or `Set`; `map` and `map2` accept a `Map` or an array of
-entries.
+`array` accepts an array or `Set`; `map` accepts a `Map` or an array of entries.
 
 When items differ in type, write the header with `h_arr` or `h_map`, then exactly
 that many items (for a map, pairs):
@@ -68,7 +76,7 @@ that many items (for a map, pairs):
 import { u8_flat, h_arr, array, float, tstr } from 'cbor-atoms/encoder_core.js'
 
 const reading = ({id, temps}) => [
-  h_arr({length: 2}),
+  h_arr(2),
   tstr(id),
   array(temps, float),
 ]

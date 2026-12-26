@@ -166,6 +166,6 @@ export {
   map, obj,
   tag,
 
-  rval_map,
+  rval_map, rval_map as rval,
   rval_obj,
 }

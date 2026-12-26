@@ -91,7 +91,24 @@ export const float_selection = {
 }
 
 // Exported numeric constants are complete single-byte items, except the
-// `h_*` headers: indefinite-length starts and the break that ends them.
+// `h_*` headers: indefinite-length starts and the break that ends them, and
+// `h_arr#` and `h_map#`, which need # items or pairs after them. Those with a
+// length suffix are checked against `mval`.
+const SIZED = { bstr: 0x40, tstr: 0x60, arr: 0x80, map: 0xa0 }
+const sized = name => /^(?:v_(?=[bt]str)|h_(?=arr|map))(bstr|tstr|arr|map)(\d+)$/.exec(name)
+
+export const sized_constants = {
+  ...Object.fromEntries(Object.entries(encode).filter(([name]) => sized(name)).map(([name, b]) => {
+    const [, kind, n] = sized(name)
+    return [`${name} is the ${kind} header for length ${n}`, () => assert.equal(b, mval(SIZED[kind], Number(n)))]
+  })),
+  'h_arr2 and h_map1 start a tuple and a map'() {
+    const { h_arr2, h_map1, u8_flat } = encode
+    assert.bytes(u8_flat(h_arr2, int(1), int(2)), '820102')
+    assert.bytes(u8_flat(h_map1, int(1), int(2)), 'a10102')
+  },
+}
+
 const well_formed_single_byte = b =>
   ((b >> 5) <= 1 && (b & 31) < 24) // inline unsigned/negative integer
   || ((b >> 5) === 7 && (b & 31) < 24) // inline simple value
@@ -102,7 +119,7 @@ const indefinite_header = b =>
 
 export const single_byte_constants = Object.fromEntries(
   Object.entries(encode)
-    .filter(([, v]) => typeof v === 'number')
+    .filter(([name, v]) => typeof v === 'number' && !sized(name))
     .map(([name, b]) => name.startsWith('h_')
       ? [`${name} = 0x${h2(b)} is an indefinite-length header or break`,
         () => assert.ok(indefinite_header(b),
@@ -163,15 +180,17 @@ export const simple_encoding = {
       () => assert.throws(() => encode.simple(v), RangeError)])),
 }
 
-// map2(): separate key and value encoders, entries in iteration order.
-export const map2_encoding = {
-  'empty map': () => assert.bytes(encode.map2(new Map(), int, encode.tstr), 'a0'),
+// map(): one encoder, or separate key and value encoders; entries in iteration order.
+export const map_encoding = {
+  'empty map': () => assert.bytes(encode.map(new Map(), int, encode.tstr), 'a0'),
+  'one encoder for keys and values': () =>
+    assert.bytes(encode.map(new Map([[1, 2]]), int), 'a10102'),
   'Map with int keys, tstr values': () =>
-    assert.bytes(encode.map2(new Map([[1, 'a']]), int, encode.tstr), 'a1016161'),
+    assert.bytes(encode.map(new Map([[1, 'a']]), int, encode.tstr), 'a1016161'),
   'object entries with tstr keys, int values': () =>
-    assert.bytes(encode.map2(Object.entries({ a: 1 }), encode.tstr, int), 'a1616101'),
+    assert.bytes(encode.map(Object.entries({ a: 1 }), encode.tstr, int), 'a1616101'),
   'entries keep iteration order, unsorted': () =>
-    assert.bytes(encode.map2([[2, 'b'], [1, 'a']], int, encode.tstr), 'a2026162016161'),
+    assert.bytes(encode.map([[2, 'b'], [1, 'a']], int, encode.tstr), 'a2026162016161'),
 }
 
 export const runtime = {

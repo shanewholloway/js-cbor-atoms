@@ -8,6 +8,7 @@ import {
   U8, mval, int, bstr, tstr, bigint, float, f16, f32, f64,
   v0, v_zero, p1, p10, p23, n1, n10,
   simple, v_false, v_true, v_null, v_undefined,
+  v_bstr0, v_tstr0, h_arr0, h_map0,
   inf, pos_inf, neg_inf, nan,
 } from '../../src/encoder_core.js'
 import { bignum } from '../../src/encoder.js'
@@ -118,6 +119,7 @@ const ENCODINGS = {
     "hex_bstr('')": () => hex_bstr(''),
     'bstr(U8.of())': () => bstr(U8.of()),
     'bstr(new ArrayBuffer(0))': () => bstr(new ArrayBuffer(0)),
+    'v_bstr0': () => b(v_bstr0),
   },
   '4401020304': {
     "hex_bstr('01020304')": () => hex_bstr('01020304'),
@@ -125,7 +127,7 @@ const ENCODINGS = {
     'bstr(U8.of(1,2,3,4).buffer)': () => bstr(U8.of(1, 2, 3, 4).buffer),
     "bstr(from_hex('01020304'))": () => bstr(from_hex('01020304')),
   },
-  '60': { "utf8_tstr('')": () => utf8_tstr(''), "tstr('')": () => tstr('') },
+  '60': { "utf8_tstr('')": () => utf8_tstr(''), "tstr('')": () => tstr(''), 'v_tstr0': () => b(v_tstr0) },
   '6161': { "utf8_tstr('a')": () => utf8_tstr('a'), "tstr('a')": () => tstr('a') },
   '6449455446': { "utf8_tstr('IETF')": () => utf8_tstr('IETF'), "tstr('IETF')": () => tstr('IETF') },
   '62225c': { 'utf8_tstr(\'"\\\\\')': () => utf8_tstr('"\\'), 'tstr(\'"\\\\\')': () => tstr('"\\') },
@@ -134,7 +136,7 @@ const ENCODINGS = {
   '64f0908591': { "utf8_tstr('𐅑')": () => utf8_tstr('𐅑'), "tstr('𐅑')": () => tstr('𐅑') },
 
   // Arrays and maps (major types 4, 5)
-  '80': { 'arr()': () => arr() },
+  '80': { 'arr()': () => arr(), 'h_arr0': () => b(h_arr0) },
   '83010203': { 'arr(1,2,3)': () => arr(...ints(1, 2, 3)) },
   '8301820203820405': {
     'arr(1,arr(2,3),arr(4,5))': () => arr(int(1), arr(...ints(2, 3)), arr(...ints(4, 5))),
@@ -142,7 +144,7 @@ const ENCODINGS = {
   '98190102030405060708090a0b0c0d0e0f101112131415161718181819': {
     'arr(1..25)': () => arr(...one_to_25),
   },
-  'a0': { 'map()': () => map() },
+  'a0': { 'map()': () => map(), 'h_map0': () => b(h_map0) },
   'a201020304': { 'map(1:2,3:4)': () => map(...ints(1, 2, 3, 4)) },
   'a26161016162820203': {
     "map('a':1,'b':arr(2,3))": () => map(utf8_tstr('a'), int(1), utf8_tstr('b'), arr(...ints(2, 3))),

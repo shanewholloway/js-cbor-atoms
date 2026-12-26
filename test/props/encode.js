@@ -193,13 +193,13 @@ function chain(kinds, end) {
 const kinds = fc.array(fc.constantFrom(...Object.keys(KINDS)), { minLength: 1, maxLength: 12 })
 
 export const containers = {
-  'array, map and map2 agree with encode': prop(
+  'array and map agree with encode': prop(
     fc.array(js_value, { maxLength: 40 }), fc.array(fc.tuple(js_value, js_value)), (items, entries) => {
       const m = new Map(entries), item = v => enc(v)
       is_bytes(cbor.array(items, item), encode(items))
       is_bytes(cbor.array(new Set(items), item), encode(new Set(items)))
       is_bytes(cbor.map(m, item), encode(m))
-      is_bytes(cbor.map2(m, item, item), encode(m))
+      is_bytes(cbor.map(m, item, item), encode(m))
     }),
   'a cycle back to any ancestor throws TypeError': prop(kinds, fc.nat(), (kinds, i) => {
     assert.throws(() => encode(chain(kinds, nodes => nodes[i % nodes.length][0])), TypeError)

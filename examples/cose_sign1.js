@@ -3,7 +3,7 @@
 //     node examples/cose_sign1.js      # or: deno run, bun
 //
 //     COSE_Sign1 = 18([ protected: bstr, unprotected: map, payload: bstr, signature: bstr ])
-import { u8_flat, h_arr, bstr, tstr, int, map, map2, tag } from 'cbor-atoms/encoder_core.js'
+import { u8_flat, h_arr4, bstr, tstr, int, map, tag } from 'cbor-atoms/encoder_core.js'
 import decode from 'cbor-atoms/decoder.js'
 
 const { subtle } = globalThis.crypto
@@ -15,7 +15,7 @@ const NO_AAD = new Uint8Array(0)
 
 // The bytes actually signed. Never transmitted: the verifier rebuilds them.
 const sig_structure = (protected_hdr, aad, payload) =>
-  u8_flat(h_arr({length: 4}),
+  u8_flat(h_arr4,
     tstr('Signature1'), bstr(protected_hdr), bstr(aad), bstr(payload))
 
 export async function cose_sign1(privateKey, kid, payload, aad=NO_AAD) {
@@ -24,9 +24,9 @@ export async function cose_sign1(privateKey, kid, payload, aad=NO_AAD) {
   let signature = new Uint8Array(await subtle.sign('Ed25519', privateKey,
     sig_structure(protected_hdr, aad, payload)))
 
-  return u8_flat(tag(TAG_SIGN1), h_arr({length: 4}),
+  return u8_flat(tag(TAG_SIGN1), h_arr4,
     bstr(protected_hdr),
-    map2([[HDR_KID, kid]], int, bstr), // a lookup hint, not authenticated
+    map([[HDR_KID, kid]], int, bstr), // a lookup hint, not authenticated
     bstr(payload),
     bstr(signature))
 }

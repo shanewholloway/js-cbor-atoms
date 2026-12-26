@@ -29,9 +29,9 @@ When you know the shape of your data, compose just the pieces it needs. Each ato
 encodes one thing, `u8_flat` joins them into bytes, and a bundler drops the rest:
 
 ```js
-import { u8_flat, map2, int, tstr } from 'cbor-atoms/encoder_core.js'
+import { u8_flat, map, int, tstr } from 'cbor-atoms/encoder_core.js'
 
-u8_flat(map2([[1, 'a'], [2, 'b']], int, tstr))   // a2 01 61 61 02 61 62
+u8_flat(map([[1, 'a'], [2, 'b']], int, tstr))   // a2 01 61 61 02 61 62
 ```
 
 ## Modules
