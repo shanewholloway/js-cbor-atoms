@@ -8,7 +8,7 @@ import {
   prop, header, be_bytes, half, u64, safe_int, any_bigint, text, utf16, date,
   js_value, U64_MAX,
 } from './arbitraries.js'
-const { encode, u8_flat, flat } = cbor
+const { encode, u8_flat } = cbor
 const { enc } = encode
 
 const is_bytes = (atom, expected) => assert.bytes(atom, hex(expected))
@@ -137,7 +137,7 @@ export const tags = {
     is_bytes(cbor.tag_dt_epoch(d), atom_bytes(cbor.tag_dt_epoch(d.getTime() / 1000)))),
   'tag_cbor: byte string of exactly the item': prop(js_value, v => {
     const item = encode(v)
-    is_bytes(cbor.tag_cbor(enc(v)), [0xd8, 24, ...header(2, item.length), ...item])
+    is_bytes(cbor.tag_cbor(item), [0xd8, 24, ...header(2, item.length), ...item])
   }),
 }
 
@@ -167,11 +167,6 @@ export const flattening = {
     const want = hex(atom_bytes(atoms))
     assert.equal(hex(u8_flat(...atoms)), want)
     assert.equal(hex(u8_flat(atoms)), want)
-  }),
-  'flat leaves only bytes and non-empty Uint8Arrays': prop(fc.array(atom), atoms => {
-    const parts = flat(atoms)
-    assert.ok(parts.every(p => typeof p === 'number' || p instanceof Uint8Array && p.length > 0))
-    is_bytes(parts, atom_bytes(atoms))
   }),
   'u8_flat never aliases its input': prop(fc.uint8Array({ minLength: 1 }), u8 =>
     assert.ok(u8_flat(u8).buffer !== u8.buffer)),

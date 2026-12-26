@@ -1,5 +1,5 @@
 import {
-  U8, mval, mbig, int, float, bstr, tstr, flat, u8_flat,
+  U8, mval, mbig, int, float, bstr, tstr, u8_flat,
   by_typenames as base_by_typenames, obj_types as base_obj_types, bind_encoder,
 } from './encoder_core.js'
 
@@ -90,17 +90,14 @@ function tag_dt_epoch(v) {
 }
 
 /**
- * Tag 24: encoded CBOR data item, wrapped in a byte string. The atom is
- * flattened to size the byte string, but its bytes are not copied.
- * @param {CBOR_Atom} v the item to embed
+ * Tag 24: encoded CBOR data item, wrapped in a byte string. Takes the bytes of
+ * one serialized item, unchecked, e.g. `tag_cbor(encode(v))`; serialize atoms
+ * with `u8_flat` first. The bytes are not copied, as with `bstr`.
+ * @param {Uint8Array | ArrayBuffer} v the serialized item to embed
  * @returns {CBOR_Atom}
- * @throws {TypeError} for null or undefined, as `flat`
+ * @throws {TypeError} for anything else, such as other atoms
  */
-function tag_cbor(v) {
-  let parts = /** @type {any[]} */ ([v].flatMap(flat)), len=0, p
-  for (p of parts) len += p.byteLength ?? 1
-  return [0xd8, 24, mval(0x40, len), parts]
-}
+const tag_cbor = v => [0xd8, 24, bstr(v)]
 
 /**
  * Tag 32: URI (RFC 3986), as a text string. Accepts a URL or a string; the
@@ -182,7 +179,7 @@ const by_typenames = /** @type {any} */ ({
  * `encode`.
  *
  * `encode.enc` gives atoms, for composing into larger items, e.g.
- * `tag_cbor(encode.enc(v))`.
+ * `tag_self_describe(encode.enc(v))`.
  * @type {CBOR_Encoder}
  * @throws {TypeError} for a cyclic structure, a string with lone surrogates, or
  *   an unsupported class

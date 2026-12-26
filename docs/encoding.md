@@ -65,7 +65,7 @@ These come from `cbor-atoms/encoder.js`:
 | `tag_dt_str(v)` | 0 | `Date` or string, as a date/time string |
 | `tag_dt_epoch(v)` | 1 | `Date` or number, as seconds since 1970 |
 | `bignum(v)` | 2, 3 | `BigInt` of any size; untagged when it fits 64 bits |
-| `tag_cbor(atom)` | 24 | an encoded item, as a byte string |
+| `tag_cbor(u8)` | 24 | an encoded item, as a `Uint8Array` or `ArrayBuffer` |
 | `tag_uri(v)` | 32 | `URL` or string |
 | `tag_typed_array(v)` | 64 to 86 | typed array, in host byte order |
 | `tag_self_describe(atom)` | 55799 | any item, marked as CBOR |

@@ -18,7 +18,7 @@ export const values = {
     expect(decode_with(rval_obj, encode(v)), decoded(v, to_obj))),
   'tag_self_describe and tag_cbor keep the item': prop(js_value, v => {
     expect(decode(u8_flat(tag_self_describe(encode.enc(v)))), ['tag', 55799, decoded(v)])
-    const [, n, item] = decode(u8_flat(tag_cbor(encode.enc(v))))
+    const [, n, item] = decode(u8_flat(tag_cbor(encode(v))))
     equal(n, 24)
     expect(decode(item), decoded(v))
   }),

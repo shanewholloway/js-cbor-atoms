@@ -24,21 +24,23 @@ import { bind_rval, core_ops, _cbor_err } from './decoder_core.js'
 // Builders: called with each child value; return a builder until complete.
 
 /**
- * Create a handler for `arr` or `map` from what to do for each length form.
+ * Create a handler for `arr` or `map`, for both length forms.
  * @template T
  * @param {(_?: any) => T} create makes the empty container
  * @param {(z: T) => any} finish converts the filled container to the value
- * @param {(z: T, n: number | bigint) => CBOR_Builder} as_definite for a count above 0
- * @param {(z: T) => CBOR_Builder} as_indefinite completes at the break
+ * @param {(z: T, last: () => boolean) => CBOR_Builder} open makes the builder, for
+ *   a count above 0 or an indefinite length. It must call `last` once after each
+ *   item or pair, which returns true when that completes the count. For an
+ *   indefinite length it never does: the builder completes at the break
  * @returns {CBOR_ReadOp} replaces the count in `e.v` with the value when it is 0,
  *   else with its builder
  */
-const bldr = (create, finish, as_definite, as_indefinite) =>
+const bldr = (create, finish, open) =>
   e => {
-    let z = create(), count = e.v
-    e.v = 0===count ? finish(z)
-      : count ? as_definite(z, count)
-      : (e.indef=true, as_indefinite(z))
+    let z = create(), n = e.v
+    if (undefined === n) e.indef = true // and --n is NaN, never 0
+    e.v = 0===n ? finish(z)
+      : open(z, () => 0 == --n) // loose, as n may be a bigint
     return e
   }
 
@@ -51,23 +53,11 @@ const bldr = (create, finish, as_definite, as_indefinite) =>
  *   by default the container itself
  */
 const bldr_arr = (create, append, finish=(z=>z)) =>
-  bldr(create, finish,
-
-    // definite array closure
-    (z, count) =>
-      /** @type {CBOR_Builder} */
-      function arr_n(v) {
-        append(z, v)
-        return --count ? arr_n
-          : finish(z)
-      },
-
-    // indefinite array closure
-    (z) => /** @type {CBOR_Builder} */ function arr_all(v,brk) {
-        return brk ? finish(z)
-          : (append(z, v), arr_all)
-      },
-  );
+  bldr(create, finish, (z, last) =>
+    /** @type {CBOR_Builder} */
+    function arr_next(v, brk) {
+      return brk || (append(z,v), last()) ? finish(z) : arr_next
+    });
 
 /**
  * Create a `map` handler, which appends each pair to a new container.
@@ -78,30 +68,14 @@ const bldr_arr = (create, append, finish=(z=>z)) =>
  *   by default the container itself
  */
 const bldr_map = (create, append, finish=(z=>z)) =>
-  bldr(create, finish,
-
-    // definite map (pairs) closure
-    (z, count) =>
-      /** @type {CBOR_Builder} */
-      function map_n(k) {
-        return /** @type {CBOR_Builder} */ v => {
-          append(z,k,v)
-          return --count ? map_n
-            : finish(z)
-        }
-      },
-
-    // indefinite map (pairs) closure
-    (z) =>
-      /** @type {CBOR_Builder} */
-      function map_all(k,brk) {
-        return brk ? finish(z)
-          : /** @type {CBOR_Builder} */ (v,brk) => {
-              return brk ? _cbor_err() // mismatched
-                : (append(z,k,v), map_all)
-          }
-      },
-  );
+  bldr(create, finish, (z, last) =>
+    /** @type {CBOR_Builder} */
+    function map_next(k, brk) {
+      return brk ? finish(z)
+        : /** @type {CBOR_Builder} */ (v, brk) =>
+            brk ? _cbor_err() // mismatched
+            : (append(z,k,v), last()) ? finish(z) : map_next
+    });
 
 /**
  * Default `arr` handler: collects items into an Array.

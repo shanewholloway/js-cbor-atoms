@@ -56,9 +56,9 @@ export const unused_imports = Object.fromEntries(
 
 const ENCODER = {
   U8: 40, AB: 40, DV: 40, bool: 60, neg_zero: 75, inf: 75, pos_inf: 80, neg_inf: 75, nan: 75,
-  f16: 130, f32: 135, f64: 135, float: 280, flat: 145,
+  f16: 130, f32: 135, f64: 135, float: 280,
   mval: 285, tag: 305, int: 320, h_arr: 325, h_map: 325, simple: 370,
-  array: 365, map: 410, tstr: 425, bstr: 500, u8_concat: 425, u8_flat: 535,
+  array: 365, map: 410, tstr: 425, bstr: 500, u8_concat: 425, u8_flat: 460,
   mbig: 475, bigint: 515, number: 660,
   obj_entries: 575, obj: 900, obj_types: 765, by_typenames: 2000,
   bind_encoder: 840, encode: 2700, default: 2700,
@@ -79,9 +79,9 @@ const BUDGETS = {
   decoder_core: DECODER,
   decoder: {
     ...DECODER,
-    bldr: 120, bldr_arr: 250, bldr_map: 320,
-    tag: 80, arr: 285, set: 290, map: 370, obj: 375, rval: 1970, rval_map: 1970, rval_obj: 1975,
-    decode_one: 420, iter_decode: 510, decode: 520, default: 2450,
+    bldr: 135, bldr_arr: 220, bldr_map: 290,
+    tag: 80, arr: 255, set: 265, map: 335, obj: 340, rval: 1920, rval_map: 1920, rval_obj: 1925,
+    decode_one: 420, iter_decode: 510, decode: 520, default: 2400,
   },
 }
 const CONSTANT_BUDGET = 35 // p1, v_true, h_brk...

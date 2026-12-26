@@ -60,32 +60,6 @@ function u8_concat(parts) {
 }
 
 /**
- * Flatten a (nested) atom depth-first into parts; usable as a `.flatMap`
- * callback. Bytes stay numbers, Uint8Arrays pass through by reference (no
- * byte data is copied), and zero-width Uint8Arrays are dropped.
- *
- *     let parts = atoms.flatMap(flat)   // CBOR_Part[]
- *     let parts = flat([atom])          // CBOR_Part[]
- *
- * Called directly on a non-array atom it returns that part itself (or `[]`
- * when zero-width), so wrap a lone atom in an array to always get an array.
- *
- * null and undefined are not atoms and throw, wherever they are nested: they
- * usually mean an item encoder forgot its `return`, and dropping them would
- * leave a header counting items that are not there. Use `v_null` or
- * `v_undefined` to encode those values.
- *
- * @param {CBOR_Atom} v
- * @returns {CBOR_Part | CBOR_Part[]}
- * @throws {TypeError} for null or undefined
- */
-const flat = v =>
-  Array.isArray(v) ? v.flatMap(flat)
-    : null == v ? _type_error() // flat() expects an atom; did an encoder forget to return?
-    : 0 === /** @type {any} */ (v).byteLength ? []
-    : /** @type {CBOR_Part} */ (v);
-
-/**
  * Serialize atoms -- single bytes, Uint8Arrays, or nested arrays of atoms --
  * into one new Uint8Array, in argument order. Single bytes are written in
  * place, so no per-byte arrays are allocated; Uint8Array parts are copied in.
@@ -97,14 +71,16 @@ const flat = v =>
  *
  * @param {...CBOR_Atom} parts
  * @returns {Uint8Array}
- * @throws {TypeError} for null or undefined, as `flat`, and for parts that
- *   `u8_concat` rejects
+ * @throws {TypeError} for null or undefined, wherever they are nested, and any other
+ *   part that `u8_concat` rejects. They usually mean an item encoder forgot its
+ *   `return`; use `v_null` or `v_undefined` to encode those values
  */
 const u8_flat = (...parts) =>
-  u8_concat(/** @type {CBOR_Part[]} */ (parts.flatMap(flat)));
+  // cast: the type of a recursive atom, flattened to any depth, is circular
+  u8_concat(/** @type {any} */ (parts).flat(Infinity));
 
 
 export {
   U8, AB, DV, _u8, _dv,
-  flat, u8_flat, u8_concat,
+  u8_flat, u8_concat,
 }

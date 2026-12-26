@@ -1,5 +1,5 @@
 import { U8, AB, _u8, u8_flat } from './codec_common.js'
-export { U8, AB, DV, flat, u8_flat, u8_concat } from './codec_common.js'
+export { U8, AB, DV, u8_flat, u8_concat } from './codec_common.js'
 
 
 // Everything but specific tags: `tag(n)` writes any tag header, but nothing here
@@ -330,7 +330,7 @@ const number = v => Number.isSafeInteger(v)
  * `_enc.obj_type_map` (from `obj_types`), following the prototype chain, so a
  * subclass is encoded as its base class unless it has its own entry. Object itself is not
  * considered: a class without an entry is unsupported, and yields undefined,
- * which throws TypeError when flattened (see `flat`).
+ * which throws TypeError when flattened (see `u8_flat`).
  *
  * An object that is already being encoded, on the current path, is a cycle.
  * Shared (non-cyclic) references encode normally, once per occurrence.
@@ -351,7 +351,7 @@ function obj(o, _enc) {
       p = Object.getPrototypeOf(p)
   }
 
-  // cast: `flat` rejects undefined
+  // cast: `u8_flat` rejects undefined
   if (!use) return /** @type {any} */ (undefined)
 
   if (active.has(o)) throw new TypeError() // cycle detected
@@ -428,7 +428,7 @@ const by_typenames = /** @type {any} */ ({ // cast: TS reads `__proto__: null` a
  *
  * `proto` is the only source of encoders, so that bundles have just the ones
  * it names. Any other kind yields undefined, which throws TypeError when
- * flattened (see `flat`); null is always supported. Boxed primitives are
+ * flattened (see `u8_flat`); null is always supported. Boxed primitives are
  * unwrapped first.
  *
  *     let encode = bind_encoder({number: int, object: array})
@@ -474,7 +474,7 @@ function bind_encoder(proto) {
       if (null === v) return v_null
       if (v instanceof Number || v instanceof String || v instanceof Boolean || v instanceof BigInt)
         v = v.valueOf()
-      // cast: a kind missing from `proto` yields undefined, which `flat` rejects
+      // cast: a kind missing from `proto` yields undefined, which `u8_flat` rejects
       return /** @type {CBOR_Atom} */ (proto[typeof v]?.(v, _enc))
     }
   }

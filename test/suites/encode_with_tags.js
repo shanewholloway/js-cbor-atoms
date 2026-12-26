@@ -59,9 +59,14 @@ export const tag_helpers = {
     for (const v of [NaN, Infinity, new Date(NaN)])
       assert.throws(() => tag_dt_epoch(v), RangeError)
   },
-  "tag_cbor(tstr('IETF'))": () => assert.bytes(tag_cbor(tstr('IETF')), 'd818456449455446'),
-  'tag_cbor(null or undefined) throws TypeError'() {
-    for (const v of [null, undefined]) assert.throws(() => tag_cbor(v), TypeError)
+  'tag_cbor(Uint8Array or ArrayBuffer)'() {
+    const u8 = encode('IETF')
+    assert.bytes(tag_cbor(u8), 'd818456449455446')
+    assert.bytes(tag_cbor(u8.slice().buffer), 'd818456449455446')
+  },
+  'tag_cbor() of anything else throws TypeError'() {
+    for (const v of [null, undefined, int(1), tstr('IETF'), 'IETF', Uint16Array.of(1)])
+      assert.throws(() => tag_cbor(v), TypeError)
   },
   'tag_uri(string or URL)'() {
     assert.bytes(tag_uri('http://www.example.com'), 'd82076' + hex_of('http://www.example.com'))
