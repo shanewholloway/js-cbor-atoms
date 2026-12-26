@@ -81,6 +81,6 @@ const u8_flat = (...parts) =>
 
 
 export {
-  U8, AB, DV, _u8, _dv,
+  U8, AB, DV, _u8, _dv, _type_error,
   u8_flat, u8_concat,
 }

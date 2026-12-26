@@ -1,7 +1,8 @@
 # Decoding
 
 The default export decodes exactly one CBOR document. It throws `RangeError` if
-bytes follow it, and `SyntaxError` for malformed or truncated input.
+bytes follow it, and `SyntaxError` for malformed or truncated input. For data whose
+shape you know, [reading atoms](./reading_atoms.md) are much smaller.
 
 ```js
 import decode from 'cbor-atoms/decoder.js'
@@ -15,7 +16,7 @@ decode(Uint8Array.of(0x82, 1, 2))              // [1, 2]
 |---|---|
 | integer | number, or `BigInt` when its encoded argument is above 2^53 - 1 |
 | float | number |
-| byte string | `Uint8Array`, a copy |
+| byte string | `Uint8Array`, a view of the input |
 | text string | string |
 | array | array |
 | map | `Map` |
@@ -26,6 +27,12 @@ decode(Uint8Array.of(0x82, 1, 2))              // [1, 2]
 Tags are not interpreted, so what `encode` writes with a tag, such as a `Date`,
 does not come back as one: you get `['tag', 0, '1970-01-01T00:00:00.000Z']`. See
 [Custom readers](./custom_readers.md#tags) to convert them while decoding.
+
+Byte strings are not copied: they share the memory of the input. Do not change the
+input's bytes, or reuse its buffer, while you use what was decoded from it. Call
+`slice()` on a byte string to get a copy of your own, for example to keep a small one
+without keeping the whole input in memory. If you need its `buffer`, use its
+`byteOffset` and `byteLength` too.
 
 ## Maps as objects
 

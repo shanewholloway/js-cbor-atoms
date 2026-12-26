@@ -2,6 +2,10 @@ import { _dv } from './codec_common.js'
 
 // Reads CBOR one entry at a time, one per header, without building values.
 // decoder.js is a superset that assembles them into documents.
+//
+// Byte strings are not copied: they are views (`subarray`) of the input. Do NOT
+// change the input's bytes, or reuse its buffer, while decoded values are in use.
+// `slice()` a value to keep it apart, or to not keep the whole input in memory.
 
 /**
  * @typedef {'pos' | 'neg' | 'buf' | 'str' | 'arr' | 'map' | 'tag'
@@ -14,7 +18,7 @@ import { _dv } from './codec_common.js'
  *   `v` by `op`:
  *   - `pos`, `neg`: the integer, as a number, or as a bigint when its encoded
  *     argument is above 2**53 - 1
- *   - `buf`: byte string, as Uint8Array copy; `str`: text string
+ *   - `buf`: byte string, as a Uint8Array view of the input; `str`: text string
  *   - `arr`, `map`: count of items or pairs, `undefined` when indefinite-length
  *   - `tag`: the tag number
  *   - `smp`: `['simple', n]`, or just `n` without the `smp` operation
@@ -143,16 +147,18 @@ const f32 = (e,u8,i) => (e.v = _dv(u8).getFloat32(1+i), e)
 const f64 = (e,u8,i) => (e.v = _dv(u8).getFloat64(1+i), e)
 
 /**
- * Reads the body of the string with header `e`, as a copy. Bind `xform` to make
- * an operation for `bind_rval`.
- * @param {{decode: (u8: Uint8Array) => any} | null} xform converts the bytes, as TextDecoder does
+ * Reads the body of the string with header `e`, without copying it. Bind `xform` to
+ * make an operation for `bind_rval`.
+ * @param {{decode: (u8: Uint8Array) => any} | null} xform converts the bytes, as
+ *   TextDecoder does, from a view of the input; without it the body is skipped,
+ *   leaving `e.v` undefined
  * @param {CBOR_Entry} e the header, with the length as `v`; modified
  * @param {Uint8Array} u8
  * @param {number} i index the entry starts at
  * @returns {CBOR_Entry} `e`, or an `und` entry
  * @throws {Error} for strings that are indefinite-length, or longer than 2**53 - 1
  */
-function _rbuf(xform, e, u8, i) {
+function _rd(xform, e, u8, i) {
   let {w,v} = e
   // indefinite-length (undefined) and longer strings are not supported in this library
   if (!Number.isSafeInteger(v)) throw new Error()
@@ -161,23 +167,23 @@ function _rbuf(xform, e, u8, i) {
   let underflow = und(u8,i,e.w)
   if (underflow) return underflow
 
-  let z = u8.slice(i+w, i+e.w)
-  e.v = xform ? xform.decode(z) : z
+  e.v = xform?.decode(u8.subarray(i+w, i+e.w))
   return e
 }
 
 /**
- * Reads a byte string, as a Uint8Array copy.
+ * Reads a byte string, as a Uint8Array view of the input: do not change either.
  * @type {CBOR_ReadOp}
  */
-const buf = /* @__PURE__ */ _rbuf.bind(null,null)
+const buf = /* @__PURE__ */ _rd.bind(null, {decode: z=>z})
+
+const _utf8dec = /* @__PURE__ */ new TextDecoder('utf-8', {ignoreBOM: true})
 
 /**
  * Reads a text string. Invalid UTF-8 is replaced with U+FFFD.
  * @type {CBOR_ReadOp}
  */
-const str = /* @__PURE__ */ _rbuf.bind(null,
-  /* @__PURE__ */ new TextDecoder('utf-8', {ignoreBOM: true}))
+const str = /* @__PURE__ */ _rd.bind(null, _utf8dec)
 
 /**
  * Converts `e.v` to `['simple', v]`, for unassigned simple values.
@@ -214,7 +220,7 @@ export {
 
   u32,u64,
   f16,f32,f64,
-  neg,buf,str,_rbuf,
+  neg,buf,str,_rd,_utf8dec,
   smp,
 
   bind_rval,

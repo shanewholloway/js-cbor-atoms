@@ -7,7 +7,7 @@ import vectors from '../vectors/appendix_a.json' with {type: 'json'}
 import * as assert from '../assert.js'
 import { from_hex } from '../cbor.js'
 import {
-  rval_core, bind_rval, neg, u32, u64, buf, str,
+  rval_core, bind_rval, neg, u32, u64, buf, str, _rd,
   f16 as rd_f16, f32 as rd_f32, f64 as rd_f64,
 } from '../../src/decoder_core.js'
 
@@ -297,10 +297,16 @@ export const positions = {
       ['f93c00', f16(1)], ['fa3f800000', f32(1)], ['fb3ff0000000000000', f64(1)],
     ]) check(from_hex('ffffff' + h + 'ffff').subarray(1, -2), [op], 2)
   },
-  'byte strings are copies of the input'() {
+  'byte strings are views of the input, not copies'() {
     const u8 = from_hex('420102'), [t] = read_all(u8)
-    u8.fill(0)
     assert.equal(assert.hex(t.v), '0102')
+    assert.equal(t.v.buffer, u8.buffer)
+    assert.equal(t.v.byteOffset, u8.byteOffset + 1)
+  },
+  '_rd without xform skips the body'() {
+    const e = bind_rval({ str: _rd.bind(null, null) })(from_hex('626162'))
+    assert.equal(e.w, 3)
+    assert.equal(e.v, undefined)
   },
 }
 

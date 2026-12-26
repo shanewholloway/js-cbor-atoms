@@ -41,6 +41,7 @@ u8_flat(map([[1, 'a'], [2, 'b']], int, tstr))   // a2 01 61 61 02 61 62
 | `cbor-atoms/encoder.js` | `encode` for any value, with dates, URLs, typed arrays and large BigInts |
 | `cbor-atoms/encoder_core.js` | atoms, and a smaller `encode` without specific tags |
 | `cbor-atoms/decoder.js` | `decode` and everything else for reading |
+| `cbor-atoms/decoder_atoms.js` | atoms for reading data of a known shape |
 | `cbor-atoms/decoder_core.js` | reading one entry at a time, without building values |
 
 Sizes are listed in [Module Size](./docs/compressed.md). TypeScript declarations
@@ -67,6 +68,7 @@ of `DataView`, for 16-bit floats.
 - [Atoms](./docs/atoms.md): compose an encoder for your own data structure
 - [Encoding](./docs/encoding.md): `encode` any value, use tags, support your own types
 - [Decoding](./docs/decoding.md): decode documents, sequences and streams
+- [Reading atoms](./docs/reading_atoms.md): read your own data structure, item by item
 - [Custom readers](./docs/custom_readers.md): choose what decoding builds, or read
   entry by entry
 

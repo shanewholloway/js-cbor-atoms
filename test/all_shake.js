@@ -8,10 +8,11 @@ import { fileURLToPath } from 'node:url'
 import * as assert from './assert.js'
 import * as encoder_core from '../src/encoder_core.js'
 import * as encoder from '../src/encoder.js'
+import * as decoder_atoms from '../src/decoder_atoms.js'
 import * as decoder_core from '../src/decoder_core.js'
 import * as decoder from '../src/decoder.js'
 
-const MODULES = { encoder_core, encoder, decoder_core, decoder }
+const MODULES = { encoder_core, encoder, decoder_atoms, decoder_core, decoder }
 
 const path_of = module => `./src/${module}.js`
 
@@ -65,7 +66,7 @@ const ENCODER = {
 }
 const DECODER = {
   _cbor_err: 65, und: 85, neg: 85, u32: 140, u64: 180, f16: 140, f32: 140, f64: 140,
-  _rbuf: 265, buf: 290, str: 330, smp: 60, core_ops: 820, bind_rval: 670, rval_core: 1410,
+  _rd: 265, _utf8dec: 90, buf: 290, str: 330, smp: 60, core_ops: 820, bind_rval: 670, rval_core: 1410,
 }
 const BUDGETS = {
   encoder_core: ENCODER,
@@ -75,6 +76,12 @@ const BUDGETS = {
     tag_dt_epoch: 715, tag_typed_array: 735, bigtag: 495, bignum: 710,
     obj_types: 1590, by_typenames: 3050,
     encode: 3750, encode_tagged: 3750, default: 3750,
+  },
+  decoder_atoms: {
+    cbor_cursor: 50, r_end: 80, r_peek: 50,
+    r_head: 240, rh_arr: 360, rh_map: 365, r_tag: 365,
+    r_int: 365, r_bstr: 450, r_tstr: 520, r_bool: 235, r_float: 395,
+    r_array: 435, r_map: 460, r_pairs: 455, r_skip: 420, r_raw: 480,
   },
   decoder_core: DECODER,
   decoder: {
@@ -148,6 +155,10 @@ export const comparisons = {
   async 'a hand-composed message is under half of encode'() {
     const size = await size_of('encoder_core', 'int', 'tstr', 'bstr', 'map', 'u8_flat')
     under(size, await size_of('encoder_core', 'encode') / 2, 'int, tstr, bstr, map and u8_flat')
+  },
+  async 'reading a known shape is under half of decode'() {
+    const size = await size_of('decoder_atoms', 'cbor_cursor', 'r_tag', 'rh_arr', 'r_map', 'r_int', 'r_bstr', 'r_skip', 'r_end')
+    under(size, await size_of('decoder', 'default') / 2, 'reading atoms for a COSE message')
   },
   async 'shared atoms cost the same from either encoder'() {
     for (const name of Object.keys(encoder_core))

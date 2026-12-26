@@ -4,7 +4,9 @@
 //
 //     COSE_Sign1 = 18([ protected: bstr, unprotected: map, payload: bstr, signature: bstr ])
 import { u8_flat, h_arr4, bstr, tstr, int, map, tag } from 'cbor-atoms/encoder_core.js'
-import decode from 'cbor-atoms/decoder.js'
+import {
+  cbor_cursor, r_end, r_tag, rh_arr, r_map, r_int, r_bstr, r_skip,
+} from 'cbor-atoms/decoder_atoms.js'
 
 const { subtle } = globalThis.crypto
 const TAG_SIGN1 = 18
@@ -31,15 +33,21 @@ export async function cose_sign1(privateKey, kid, payload, aad=NO_AAD) {
     bstr(signature))
 }
 
-// Returns the payload, or throws if it is not authentic.
+// Returns the payload, as a view of `message`, or throws if it is not authentic.
 export async function cose_verify1(publicKey, message, aad=NO_AAD) {
-  let [kind, n, body] = decode(message)
-  if ('tag' !== kind || TAG_SIGN1 !== n || 4 !== body?.length)
-    throw new TypeError('not a tagged COSE_Sign1')
-  let [protected_hdr, , payload, signature] = body
+  // Each of these throws if the message has anything else there.
+  let c = cbor_cursor(message)
+  r_tag(c, TAG_SIGN1)
+  rh_arr(c, 4)
+  let protected_hdr = r_bstr(c)
+  r_skip(c) // unprotected headers
+  let payload = r_bstr(c), signature = r_bstr(c)
+  r_end(c)
 
   // The verifier chooses the algorithm; the message only gets to agree.
-  let hdr = decode(protected_hdr)
+  let h = cbor_cursor(protected_hdr)
+  let hdr = r_map(h, r_int, (c, label) => HDR_ALG === label ? r_int(c) : r_skip(c))
+  r_end(h)
   if (ALG_ED25519 !== hdr.get(HDR_ALG)) throw new Error('unexpected algorithm')
   if (hdr.has(HDR_CRIT)) throw new Error('unsupported critical headers')
 

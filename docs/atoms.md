@@ -140,6 +140,6 @@ not strings.
 
 [`cose_sign1.js`](../examples/cose_sign1.js) and
 [`cose_mac0.js`](../examples/cose_mac0.js) compose signed and authenticated
-messages from atoms, and decode them again.
+messages from atoms, and verify them with [reading atoms](./reading_atoms.md).
 
  [RFC 8949]: https://www.rfc-editor.org/info/rfc8949/

@@ -12,7 +12,7 @@ process.chdir(fileURLToPath(new URL('..', import.meta.url)))
 await rm('types', { recursive: true, force: true })
 
 const { outputs } = await Bun.build({
-  entrypoints: ['./src/index.js', './src/encoder_core.js', './src/encoder.js', './src/decoder_core.js', './src/decoder_coll.js', './src/decoder.js'],
+  entrypoints: ['./src/index.js', './src/encoder_core.js', './src/encoder.js', './src/decoder_atoms.js', './src/decoder_core.js', './src/decoder_coll.js', './src/decoder.js'],
   dts: true,
 })
 

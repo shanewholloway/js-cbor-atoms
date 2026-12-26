@@ -18,7 +18,8 @@ export * from './decoder_coll.js'
 export default u8 => decode(rval_map, u8)
 
 /**
- * Decode `u8` as exactly one document.
+ * Decode `u8` as exactly one document. Byte strings are views of `u8`, not copies: do
+ * not change its bytes while the result is in use.
  * @param {CBOR_ReadEntry} rval such as `rval_map` or `rval_obj`
  * @param {Uint8Array} u8
  * @returns {any}

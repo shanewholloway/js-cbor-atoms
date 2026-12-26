@@ -33,10 +33,10 @@ export const well_formed = {
       expect(decode_one(rval_map, u8), want)
       expect(iter_decode(rval_map, u8).next().value, want)
     }),
-  'decoded byte strings are copies of the input': prop(wire, ({ bytes, value }) => {
-    const u8 = U8(bytes), got = decode(u8)
-    u8.fill(0xff)
-    expect(got, value)
+  'decoding does not change the input': prop(wire, ({ bytes }) => {
+    const u8 = U8(bytes)
+    decode(u8)
+    expect(u8, U8(bytes))
   }),
   'rval_core entries cover the input without gaps': prop(wire, ({ bytes }) => {
     const u8 = U8(bytes)

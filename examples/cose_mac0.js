@@ -6,7 +6,9 @@
 //
 //     COSE_Mac0 = 17([ protected: bstr, unprotected: map, payload: bstr, tag: bstr ])
 import { u8_flat, h_arr4, bstr, tstr, int, map, tag } from 'cbor-atoms/encoder_core.js'
-import decode from 'cbor-atoms/decoder.js'
+import {
+  cbor_cursor, r_end, r_tag, rh_arr, r_map, r_int, r_bstr, r_skip,
+} from 'cbor-atoms/decoder_atoms.js'
 
 const { subtle } = globalThis.crypto
 const TAG_MAC0 = 17
@@ -89,16 +91,22 @@ export async function cose_mac0(alg, key, kid, payload, aad=NO_AAD) {
     bstr(mac))
 }
 
-// Returns the payload, or throws if it is not authentic. `alg` is what you
-// expect for `key`, never what the message asks for: otherwise a sender could
-// pick a weaker one. Use each key with one algorithm only.
+// Returns the payload, as a view of `message`, or throws if it is not authentic.
+// `alg` is what you expect for `key`, never what the message asks for: otherwise
+// a sender could pick a weaker one. Use each key with one algorithm only.
 export async function cose_verify_mac0(alg, key, message, aad=NO_AAD) {
-  let [kind, n, body] = decode(message)
-  if ('tag' !== kind || TAG_MAC0 !== n || 4 !== body?.length)
-    throw new TypeError('not a tagged COSE_Mac0')
-  let [protected_hdr, , payload, mac] = body
+  // Each of these throws if the message has anything else there.
+  let c = cbor_cursor(message)
+  r_tag(c, TAG_MAC0)
+  rh_arr(c, 4)
+  let protected_hdr = r_bstr(c)
+  r_skip(c) // unprotected headers
+  let payload = r_bstr(c), mac = r_bstr(c)
+  r_end(c)
 
-  let hdr = decode(protected_hdr)
+  let h = cbor_cursor(protected_hdr)
+  let hdr = r_map(h, r_int, (c, label) => HDR_ALG === label ? r_int(c) : r_skip(c))
+  r_end(h)
   if (alg.id !== hdr.get(HDR_ALG)) throw new Error('unexpected algorithm')
   if (hdr.has(HDR_CRIT)) throw new Error('unsupported critical headers')
 
