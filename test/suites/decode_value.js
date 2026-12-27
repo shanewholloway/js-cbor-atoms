@@ -1,19 +1,17 @@
-// Decoding to JavaScript values: decode_one, iter_decode and decode.
+// Decoding to JavaScript values: decode and iter_decode, with r_any and others.
 import vectors from '../vectors/appendix_a.json' with {type: 'json'}
 import * as assert from '../assert.js'
 import { expect } from '../assert.js'
 import { from_hex } from '../cbor.js'
 import { encode } from '../../src/encoder_core.js'
 import decode_map, {
-  decode, decode_one, iter_decode, bind_rval, core_ops, rval_core, rval_map, rval_obj,
-  arr, set, map, tag, str,
+  decode, decode_with, iter_decode, iter_decode_with, cbor_cursor, bind_any, r_any, r_any_map, r_any_obj, r_any_basic,
+  r_head, r_int, r_tstr, r_array, r_skip,
 } from '../../src/decoder.js'
 
 // Read every document with the iterator
-const all = (rval, ...args) => Array.from(iter_decode(rval, ...args), e => e.v)
-const all_map = u8 => all(rval_map, u8)
-// The operations of rval_map, with some replaced
-const with_ops = ops => bind_rval({ __proto__: core_ops, arr, map, tag, ...ops })
+const all = (fn, u8) => [...iter_decode_with(fn, u8)]
+const all_map = u8 => [...iter_decode(u8)]
 
 const U8 = (...bytes) => Uint8Array.from(bytes)
 
@@ -57,8 +55,8 @@ const VALUES = {
 // f818 is not well-formed; indefinite-length strings are not supported
 const THROWS = {
   'f818': SyntaxError,
-  '5f42010243030405ff': Error,
-  '7f657374726561646d696e67ff': Error,
+  '5f42010243030405ff': SyntaxError,
+  '7f657374726561646d696e67ff': SyntaxError,
 }
 
 export const appendix_a = Object.fromEntries(vectors.map(({ hex, decoded, ...rest }) => [hex, () => {
@@ -70,9 +68,56 @@ export const appendix_a = Object.fromEntries(vectors.map(({ hex, decoded, ...res
     expect(decode_map(u8), VALUES[hex])
   } else {
     assert.ok(decoded !== undefined, `no expected value for ${hex} ${rest.diagnostic}`)
-    expect(decode(rval_obj, u8), decoded) // upstream writes maps as objects
+    expect(decode_with(r_any_obj, u8), decoded) // upstream writes maps as objects
   }
 }]))
+
+
+//////////////////////////////////////////////////////
+// Headers of every width, and their limits
+
+const MAX = 2 ** 53 - 1
+export const integers = cases({
+  '18ff': 0xff, '190100': 0x100, '19ffff': 0xffff, '1a00010000': 0x10000,
+  '1affffffff': 0xffffffff, // stays unsigned
+  '1b0000000100000000': 0x100000000,
+  '1800': 0, '1b0000000000000000': 0, // non-preferred widths are well-formed
+  '1b001fffffffffffff': MAX, // the last number
+  '1b0020000000000000': 2n ** 53n, '1b0020000000000001': 2n ** 53n + 1n,
+  '37': -24, '3818': -25, '38ff': -256, '39ffff': -65536, '3a00010000': -65537,
+  '3affffffff': -4294967296, '3b0000000100000000': -4294967297,
+  '3b001fffffffffffff': -(2 ** 53), // by its argument, as above
+  '3b0020000000000000': -(2n ** 53n) - 1n,
+})
+
+export const strings = {
+  'every length width'() {
+    for (const [size, h] of [[24, '18'], [256, '190100'], [65536, '1a00010000'], [1, '1b0000000000000001']]) {
+      const width = h === '18' ? '1818' : h, body = '61'.repeat(size)
+      const as = major => (parseInt(width.slice(0, 2), 16) | major << 5).toString(16) + width.slice(2)
+      expect(decode_map(from_hex(as(2) + body)), new Uint8Array(size).fill(0x61))
+      expect(decode_map(from_hex(as(3) + body)), 'a'.repeat(size))
+    }
+  },
+  'body bytes are not decoded as items'() { expect(all_map(from_hex('43ff1cf501')), [U8(0xff, 0x1c, 0xf5), 1]) },
+  'length counts bytes, not characters'() { expect(all_map(from_hex('63e6b0b401')), ['水', 1]) },
+  'byte strings are views of the input, not copies'() {
+    const u8 = from_hex('ff420102').subarray(1), v = decode_map(u8)
+    expect(v, U8(1, 2))
+    assert.equal(v.buffer, u8.buffer)
+    assert.equal(v.byteOffset, u8.byteOffset + 1)
+  },
+  // whether or not the bytes are there
+  'too long to have': rejects('5b0020000000000000', '7b0020000000000000', '5bffffffffffffffff', '7bffffffffffffffff'),
+}
+
+export const tags_and_specials = cases({
+  'd9d9f700': ['tag', 55799, 0],
+  'da0001000000': ['tag', 65536, 0],
+  'db000000000000000100': ['tag', 1, 0],
+  'dbffffffffffffffff00': ['tag', 2n ** 64n - 1n, 0],
+  'e0': ['simple', 0], 'f3': ['simple', 19], 'f820': ['simple', 32],
+})
 
 
 //////////////////////////////////////////////////////
@@ -96,7 +141,9 @@ export const containers = cases({
   '9fc1f7ff': [['tag', 1, undefined]],
   'c1c28101': ['tag', 1, ['tag', 2, [1]]],
   '82c10102': [['tag', 1, 1], 2],
-  // 8-byte counts
+  // wider counts
+  '990001f6': [null], '9a00000001f6': [null],
+  'b801f5f4': new Map([[true, false]]), 'b90001f5f4': new Map([[true, false]]),
   '9b0000000000000000': [],
   '9b000000000000000101': [1],
   'bb0000000000000000': new Map(),
@@ -128,6 +175,11 @@ export const malformed = {
     '9f', '9f01', '9f9fff', 'bf', 'bf01', 'bf0102', '9affffffff01'),
   ended_inside_an_entry: rejects(
     '18', '1901', '6261', '4201', '5a10000000', '8119', '816261', '9f19', 'a10119', 'c118', '1b00', 'fb00'),
+  // additional info 28..30, for each major type
+  reserved: rejects(...[0, 1, 2, 3, 4, 5, 6, 7].flatMap(
+    m => [28, 29, 30].map(v => (m << 5 | v).toString(16).padStart(2, '0')))),
+  two_byte_simple: rejects('f800', 'f814', 'f81f'), // 0..31
+  no_indefinite_form: rejects('1f', '3f', 'df'),
   misplaced_break: rejects(
     'ff', '81ff', '8201ff', 'a1ff', 'a101ff', 'c1ff', '9fc1ff', '9f81ff', '9f81ffff', 'bf01ff', 'bf010203ff'),
   after_a_document: Object.fromEntries(['01ff', '018301', '0119'].map(
@@ -139,10 +191,16 @@ export const malformed = {
 // One document, exactly one, or all
 
 export const documents = {
-  'the default export is decode with rval_map'() {
+  'r_any is the default reader'() {
     const u8 = from_hex('a10102')
     expect(decode_map(u8), new Map([[1, 2]]))
-    expect(decode(rval_map, u8), new Map([[1, 2]]))
+    expect(decode_with(r_any, u8), new Map([[1, 2]]))
+    expect([...iter_decode_with(r_any, u8)], all_map(u8))
+    assert.equal(decode_map, decode)
+    assert.equal(r_any, r_any_map)
+  },
+  'decode takes only the input, so it can be a callback'() {
+    expect([from_hex('01'), from_hex('8102')].map(decode_map), [1, [2]])
   },
   'empty input: decode throws'() { assert.throws(() => decode_map(U8()), SyntaxError) },
   'empty input: iter_decode yields nothing'() { expect(all_map(U8()), []) },
@@ -158,155 +216,117 @@ export const documents = {
   // break, reserved, truncated: leftover bytes need not be CBOR
   'the first document can be read whatever follows it'() {
     for (const h of ['', '02', 'ff', '1c', '19', '450102']) {
-      const u8 = from_hex('82016161' + h), want = { op: 'doc', w: 4, v: [1, 'a'] }
-      expect(decode_one(rval_map, u8), want)
-      expect(iter_decode(rval_map, u8).next().value, want)
+      const u8 = from_hex('82016161' + h), c = cbor_cursor(u8)
+      expect(iter_decode(u8).next().value, [1, 'a'])
+      expect(r_any(c), [1, 'a'])
+      assert.equal(c.i, 4)
     }
   },
   'consecutive documents'() {
     expect(all_map(from_hex('01616182020380f7a0')), [1, 'a', [2, 3], [], undefined, new Map()])
   },
-  'documents carry their width'() {
-    expect([...iter_decode(rval_map, from_hex('ff01616182020380019f05ff'), 1)], [
-      { op: 'doc', w: 1, v: 1 },
-      { op: 'doc', w: 2, v: 'a' },
-      { op: 'doc', w: 3, v: [2, 3] },
-      { op: 'doc', w: 1, v: [] },
-      { op: 'doc', w: 1, v: 1 },
-      { op: 'doc', w: 3, v: [5] },
-    ])
+  'a cursor has the position of each document'() {
+    const c = cbor_cursor(from_hex('ff01616182020380019f05ff'), 1), got = []
+    while (c.i < c.u8.length) got.push([c.i, r_any(c)])
+    expect(got, [[1, 1], [2, 'a'], [4, [2, 3]], [7, []], [8, 1], [9, [5]]])
   },
   'documents are yielded before a later error'() {
     for (const h of ['011c', '0119', '018201']) {
-      const it = iter_decode(rval_map, from_hex(h))
-      expect(it.next().value.v, 1)
+      const it = iter_decode(from_hex(h))
+      expect(it.next().value, 1)
       assert.throws(() => it.next(), SyntaxError, `${h} should throw SyntaxError`)
     }
   },
-  'both honor the start index and the view offset'() {
-    const u8 = from_hex('ffffff820102').subarray(1)
-    expect(decode_one(rval_map, u8, 2), { op: 'doc', w: 3, v: [1, 2] })
-    expect(all(rval_map, u8, 2), [[1, 2]])
+  'every header width honors the start index and the view offset'() {
+    for (const [h, v] of Object.entries({
+      '01': 1, '18ff': 255, '190100': 256, '1a00010000': 65536, '1b0000000000000001': 1,
+      '1bffffffffffffffff': 2n ** 64n - 1n, '420102': U8(1, 2), '626162': 'ab',
+      'f93c00': 1, 'fa3f800000': 1, 'fb3ff0000000000000': 1, '820102': [1, 2],
+    })) {
+      const u8 = from_hex('ffffff' + h + 'ffff').subarray(1, -2)
+      const c = cbor_cursor(u8, 2)
+      expect(r_any(c), v)
+      assert.equal(c.i, u8.length)
+    }
+  },
+  'any reader of one item will do'() {
+    expect(decode_with(c => r_array(c, r_int), from_hex('820102')), [1, 2])
+    expect(all(r_tstr, from_hex('61616162')), ['a', 'b'])
+    assert.throws(() => decode_with(r_int, from_hex('6161')), TypeError)
+    assert.throws(() => decode_with(r_int, from_hex('0102')), RangeError)
   },
 }
 
-// decode_one does not throw for truncated input: `v` is the least it still needs
+// After a SyntaxError, how far the cursor is past the end is the least it still needs
+const missing = (fn, h, i = 0) => {
+  const c = cbor_cursor(from_hex(h), i)
+  assert.throws(() => fn(c), SyntaxError, h)
+  return c.i - c.u8.length
+}
+const underflows = (fns, table) => Object.fromEntries(Object.entries(table).map(
+  ([h, n]) => [h || '(empty)', () => { for (const fn of fns) assert.equal(missing(fn, h), n) }]))
+
 export const underflow = {
-  ...Object.fromEntries(Object.entries({
-    '': 1, '19': 2, '6261': 1, '450102': 3, // inside the only entry
-    '81': 1, '8301': 1, 'a101': 1, 'c1': 1, '9f': 1, '9f01': 1, 'bf01': 1, // between entries
-    '8119': 2, 'a1016361': 2, '9f8119': 2, // inside a nested entry
-  }).map(([h, v]) => [h || '(empty)', () =>
-    expect(decode_one(rval_map, from_hex(h)), { op: 'und', w: 0, v })])),
+  header: underflows([r_any, r_skip, r_head], {
+    '': 1, '18': 1, '19': 2, '1901': 1, '1a00': 3, '1a000000': 1, '1b': 8, '1b00000000000000': 1,
+    '38': 1, '58': 1, '78': 1, '98': 1, '9b': 8, 'b8': 1, 'd8': 1,
+    'f8': 1, 'f9': 2, 'f93c': 1, 'fa000000': 1, 'fb00': 7,
+  }),
+  string: underflows([r_any, r_skip], {
+    '41': 1, '450102': 3, '5903e800': 999, '61': 1, '656162': 3, '7903e861': 999,
+    '5a10000000': 2 ** 28, '7a10000000': 2 ** 28,
+  }),
+  nested: underflows([r_any, r_skip], {
+    '81': 1, '8301': 1, 'a101': 1, 'c1': 1, // between items
+    '8119': 2, 'a1016361': 2, // inside a nested item
+  }),
+  indefinite: underflows([r_any], { '9f': 1, '9f01': 1, 'bf01': 1, '9f8119': 2 }),
   'counts from the end of the input, whatever the start index'() {
-    expect(decode_one(rval_map, from_hex('ffff8119'), 2), { op: 'und', w: 0, v: 2 })
-    expect(decode_one(rval_map, from_hex('01'), 1), { op: 'und', w: 0, v: 1 })
+    assert.equal(missing(r_any, 'ffff8119', 2), 2)
+    assert.equal(missing(r_any, '01', 1), 1)
   },
-  'malformed input still throws'() {
-    for (const h of ['ff', '1c', '81ff', '821c'])
-      assert.throws(() => decode_one(rval_map, from_hex(h)), SyntaxError, `${h} should throw SyntaxError`)
+  'malformed input is not taken for truncated'() {
+    for (const h of ['ff', '1c', '81ff', '821c', '1f', '5f', 'f81f', 'bf01ff'])
+      assert.ok(missing(r_any, h) <= 0, h)
   },
 }
 
 
 //////////////////////////////////////////////////////
-// Custom operations
+// Choosing what is built
 
-export const custom = {
-  'rval_obj decodes maps as null-prototype objects, nested too'() {
-    const o = decode(rval_obj, encode({ a: { b: [1, { c: 2 }] } }))
-    expect(o, { a: { b: [1, { c: 2 }] } })
-    assert.equal(Object.getPrototypeOf(o), null)
+export const readers = {
+  'r_any_obj decodes maps as objects, nested too'() {
+    expect(decode_with(r_any_obj, encode({ a: { b: [1, { c: 2 }] } })), { a: { b: [1, { c: 2 }] } })
   },
-  'obj keeps a __proto__ key as plain data'() {
-    const o = decode(rval_obj, encode(new Map([['__proto__', 1]])))
-    assert.ok(Object.hasOwn(o, '__proto__') && Object.getPrototypeOf(o) === null)
+  'r_any_obj keeps a __proto__ key as plain data'() {
+    for (const k of ['__proto__', ['__proto__']]) {
+      const o = decode_with(r_any_obj, encode(new Map([[k, { admin: true }]])))
+      assert.ok(Object.hasOwn(o, '__proto__') && Object.getPrototypeOf(o) === Object.prototype)
+      assert.equal(o.admin, undefined)
+    }
   },
-  'obj keeps its null prototype, whatever type the key is'() {
-    const o = decode(rval_obj, encode(new Map([[['__proto__'], { admin: true }]])))
-    assert.ok(Object.getPrototypeOf(o) === null && o.admin === undefined)
+  'r_any_basic decodes maps as pairs, with duplicate keys'() {
+    expect(decode_with(r_any_basic, from_hex('a201a1020301f5')), [[1, [[2, 3]]], [1, true]])
   },
-  'set decodes arrays of either length form as a Set'() {
-    const rval = with_ops({ arr: set })
+  'arrays of either length form as a Set'() {
+    const fn = bind_any({ arr: z => new Set(z) })
     for (const [h, want] of [['83010202', [1, 2]], ['9f010202ff', [1, 2]], ['80', []], ['9fff', []]]) {
-      const got = decode(rval, from_hex(h))
+      const got = decode_with(fn, from_hex(h))
       assert.ok(got instanceof Set, `${h} should decode to a Set`)
       expect([...got], want)
     }
   },
-  'rval_core reads each entry as a document'() {
-    expect(all(rval_core, from_hex('01206161f5f93c00f08201')), [1, -1, 'a', true, 1, ['simple', 16], 2, 1])
-  },
-  'a tag operation can convert its content'() {
-    const rval = with_ops({ tag(e) {
-      const n = e.v
-      e.v = v => n === 1 ? new Date(v * 1000) : ['tag', n, v]
-    } })
-    expect(all(rval, from_hex('c100c200')).map(v => v instanceof Date ? v.getTime() : v),
+  'a tag can convert its content'() {
+    const fn = bind_any({ tag: z => 1 === z[1] ? new Date(z[2] * 1000) : z })
+    expect(all(fn, from_hex('c100c200')).map(v => v instanceof Date ? v.getTime() : v),
       [0, ['tag', 2, 0]])
   },
-  'a custom builder returns itself until complete, or at a break'() {
-    // count the children, of either length form
-    const rval = with_ops({ arr(e) {
-      let n = 0
-      const size = e.v
-      if (size === 0) return
-      if (size === undefined) e.indef = true
-      e.v = function add(v, brk) { return brk || ++n === size ? n : add }
-    } })
-    expect(all(rval, from_hex('8301020380' + '9f0102ff' + '9fff')), [3, 0, 2, 0])
-  },
-  'a builder may complete with undefined'() {
-    const rval = with_ops({ tag(e) { e.v = v => v } })
-    expect(all(rval, from_hex('c1f7' + '01' + '9fc1f7ff' + '82f7c1f7')),
-      [undefined, 1, [undefined], [undefined, undefined]])
-  },
-  'a builder may return another builder for the next child'() {
-    const rval = with_ops({ arr(e) { e.v = a => b => `${a}-${b}` } }) // pairs
-    expect(all(rval, from_hex('820102' + '8282010203')), ['1-2', '1-2-3'])
-  },
-  'an operation may return a new entry'() {
-    const rval = with_ops({ tag: ({ op, w, v: n }) => ({ op, w, v: v => [n, v] }) })
-    expect(decode(rval, from_hex('c1c202')), [1, [2, 2]])
-  },
-  'an operation may read the whole string, and knows where it is'() {
-    const seen = []
-    const rval = with_ops({ str(e, u8, i) {
-      e = str(e, u8, i)
-      seen.push([e.op, i, e.w, e.v])
-      return e
-    } })
-    expect(decode_one(rval, from_hex('ff82' + '626162' + '6163'), 1).v, ['ab', 'c'])
-    expect(decode_one(rval, from_hex('6261')), { op: 'und', w: 0, v: 1 })
-    expect(seen, [['str', 2, 3, 'ab'], ['str', 5, 2, 'c'], ['und', 0, 0, 1]])
-  },
-}
-
-export const custom_breaks = {
-  'a break must complete its item'() {
-    const rval = with_ops({ arr(e) { e.indef = true; e.v = function add() { return add } } })
-    assert.throws(() => all(rval, from_hex('9f01ff01')), SyntaxError)
-  },
-  'a break is rejected when the operation did not set indef'() {
-    const rval = with_ops({ arr(e) {
-      const z = [], size = e.v
-      e.v = function add(v, brk) { return brk || z.push(v) === size ? z : add }
-    } })
-    expect(decode(rval, from_hex('820102')), [1, 2])
-    for (const h of ['9fff', '9f01ff'])
-      assert.throws(() => decode(rval, from_hex(h)), SyntaxError, `${h} should throw SyntaxError`)
-  },
-  'a break is not accepted by a definite-length item, whatever its builder does'() {
-    const zero = e => { e.v = () => 0 }
-    const rval = with_ops({ arr: zero, lit: zero })
-    for (const h of ['81ff', 'f7ff', '9f81ffff'])
-      assert.throws(() => all(rval, from_hex(h)), SyntaxError, `${h} should throw SyntaxError`)
-  },
-  'a break is rejected inside a tag that ignores it'() {
-    const rval = with_ops({ tag(e) { e.v = v => v } }) // unwrap every tag
-    expect(all(rval, from_hex('c1019fc102ffc180c19f03ff')), [1, [2], [], [3]])
+  'a break is rejected inside a tag that is unwrapped'() {
+    const fn = bind_any({ tag: z => z[2] })
+    expect(all(fn, from_hex('c1019fc102ffc180c19f03ff')), [1, [2], [], [3]])
     for (const h of ['c1ff', 'c1ff01', '9fc1ffff', '9fc1ff01ff', 'c1c2ff01'])
-      assert.throws(() => all(rval, from_hex(h)), SyntaxError, `${h} should throw SyntaxError`)
+      assert.throws(() => all(fn, from_hex(h)), SyntaxError, `${h} should throw SyntaxError`)
   },
 }
 

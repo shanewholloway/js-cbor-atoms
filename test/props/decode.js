@@ -3,75 +3,58 @@
 import * as fc from 'fast-check'
 import * as assert from '../assert.js'
 import { expect, hex } from '../assert.js'
-import decode, {
-  decode_one, iter_decode, rval_map, rval_core, bind_rval, neg, u32, u64, f16, f32, f64,
-} from '../../src/decoder.js'
+import decode, { iter_decode, cbor_cursor, r_any, r_skip } from '../../src/decoder.js'
 import { prop, wire, malformed as malformed_cbor, well_formed as check } from './arbitraries.js'
 
 const U8 = bytes => Uint8Array.from(bytes)
-const all = u8 => [...iter_decode(rval_map, u8)]
-const read_header = bind_rval({ neg, u32, u64, f16, f32, f64 }) // no string bodies
+const all = u8 => [...iter_decode(u8)]
 const junk = fc.uint8Array({ minLength: 1, maxLength: 12 })
 
 export const well_formed = {
   'decode returns the value of any valid serialization': prop(wire, ({ bytes, value }) =>
     expect(decode(U8(bytes)), value)),
-  'decode_one honors the start index and the view offset': prop(
+  'a cursor honors the start index and the view offset': prop(
     wire, junk, junk, ({ bytes, value }, before, skipped) => {
       const buf = U8([...before, ...skipped, ...bytes, 0xff])
       const u8 = buf.subarray(before.length, buf.length - 1)
-      expect(decode_one(rval_map, u8, skipped.length), { op: 'doc', w: bytes.length, v: value })
+      const c = cbor_cursor(u8, skipped.length)
+      expect(r_any(c), value)
+      assert.equal(c.i, u8.length)
     }),
-  'iter_decode yields each document with its width': prop(
-    fc.array(wire, { maxLength: 6 }), docs => {
-      const want = docs.map(({ bytes, value }) => ({ op: 'doc', w: bytes.length, v: value }))
-      expect(all(U8(docs.flatMap(d => d.bytes))), want)
-    }),
+  'iter_decode yields the value of each document': prop(
+    fc.array(wire, { maxLength: 6 }), docs =>
+      expect(all(U8(docs.flatMap(d => d.bytes))), docs.map(d => d.value))),
   'the first document can be read whatever follows it': prop(
     wire, junk, ({ bytes, value }, after) => {
-      const u8 = U8([...bytes, ...after]), want = { op: 'doc', w: bytes.length, v: value }
-      expect(decode_one(rval_map, u8), want)
-      expect(iter_decode(rval_map, u8).next().value, want)
+      const u8 = U8([...bytes, ...after]), c = cbor_cursor(u8)
+      expect(iter_decode(u8).next().value, value)
+      expect(r_any(c), value)
+      assert.equal(c.i, bytes.length)
     }),
   'decoding does not change the input': prop(wire, ({ bytes }) => {
     const u8 = U8(bytes)
     decode(u8)
     expect(u8, U8(bytes))
   }),
-  'rval_core entries cover the input without gaps': prop(wire, ({ bytes }) => {
-    const u8 = U8(bytes)
-    let i = 0
-    while (i < u8.length) {
-      const e = rval_core(u8, i)
-      assert.ok(e.op !== 'und' && e.w > 0, 'underflow or empty entry')
-      i += e.w
-    }
-    assert.equal(i, bytes.length)
-  }),
-  'reading as many bytes as und asks for ends exactly at the entry': prop(wire, ({ bytes }) => {
-    const u8 = U8(bytes)
-    for (const fn of [rval_core, read_header]) {
-      const want = fn(u8)
-      let n = 0, e
-      while ((e = fn(u8.subarray(0, n))).op === 'und') {
-        assert.ok(e.w === 0 && e.v > 0, `width ${e.w}, needs ${e.v}`)
-        n += e.v
-      }
-      assert.equal(n, want.w)
-      expect(e, want)
-    }
-  }),
-  'reading as many bytes as decode_one asks for ends exactly at the document': prop(
+  'after truncated input, reading as many more bytes as the cursor is past the end finishes exactly': prop(
     wire, ({ bytes, value }) => {
       const u8 = U8(bytes)
-      let n = 0, e
-      while ((e = decode_one(rval_map, u8.subarray(0, n))).op === 'und') {
-        assert.ok(e.w === 0 && e.v > 0, `width ${e.w}, needs ${e.v}`)
-        n += e.v
+      let n = 0, v
+      for (;;) {
+        const c = cbor_cursor(u8.subarray(0, n))
+        try { v = r_any(c); break } catch (err) {
+          assert.ok(err instanceof SyntaxError && c.i > n, `${err}, at ${c.i} of ${n}`)
+          n = c.i
+        }
       }
       assert.equal(n, bytes.length)
-      expect(e, { op: 'doc', w: n, v: value })
+      expect(v, value)
     }),
+  'r_skip moves past the same bytes, without indefinite lengths': prop(wire, ({ bytes }) => {
+    const c = cbor_cursor(U8(bytes))
+    try { r_skip(c) } catch (err) { return assert.ok(err instanceof SyntaxError, err) }
+    assert.equal(c.i, bytes.length)
+  }),
 }
 
 export const malformed = {
@@ -83,6 +66,11 @@ export const malformed = {
   }),
   'a malformed item throws SyntaxError, however deeply nested': prop(malformed_cbor, bytes => {
     for (const fn of [decode, all]) assert.throws(() => fn(U8(bytes)), SyntaxError)
+  }),
+  'a malformed item is not taken for truncated': prop(malformed_cbor, bytes => {
+    const c = cbor_cursor(U8(bytes))
+    assert.throws(() => r_any(c), SyntaxError)
+    assert.ok(c.i <= bytes.length, `cursor at ${c.i} of ${bytes.length}`)
   }),
   'leftover bytes throw RangeError': prop(wire, junk, ({ bytes }, after) => {
     assert.throws(() => decode(U8([...bytes, ...after])), RangeError)
@@ -113,9 +101,12 @@ export const arbitrary_input = {
     assert.equal(hex(u8), before, 'input was modified')
   }),
   'documents that decode agree with decode of their byte range': prop(fuzz, u8 => {
-    const docs = []
-    try { for (const d of iter_decode(rval_map, u8)) docs.push(d) } catch { /* malformed tail */ }
-    let i = 0
-    for (const { w, v } of docs) expect(decode(u8.slice(i, i += w)), v)
+    const docs = [], c = cbor_cursor(u8)
+    try { for (const v of iter_decode(u8)) docs.push(v) } catch { /* malformed tail */ }
+    for (const v of docs) {
+      const i = c.i
+      expect(r_any(c), v)
+      expect(decode(u8.slice(i, c.i)), v)
+    }
   }),
 }

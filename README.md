@@ -40,9 +40,8 @@ u8_flat(map([[1, 'a'], [2, 'b']], int, tstr))   // a2 01 61 61 02 61 62
 |---|---|
 | `cbor-atoms/encoder.js` | `encode` for any value, with dates, URLs, typed arrays and large BigInts |
 | `cbor-atoms/encoder_core.js` | atoms, and a smaller `encode` without specific tags |
-| `cbor-atoms/decoder.js` | `decode` and everything else for reading |
-| `cbor-atoms/decoder_atoms.js` | atoms for reading data of a known shape |
-| `cbor-atoms/decoder_core.js` | reading one entry at a time, without building values |
+| `cbor-atoms/decoder.js` | `decode` and `iter_decode` for whole documents, `decode_with` and `iter_decode_with` to choose the reader, and all the reading atoms |
+| `cbor-atoms/decoder_core.js` | atoms for reading data of a known shape, and parts of any shape |
 
 Sizes are listed in [Module Size](./docs/compressed.md). TypeScript declarations
 are included.
@@ -68,9 +67,8 @@ of `DataView`, for 16-bit floats.
 - [Atoms](./docs/atoms.md): compose an encoder for your own data structure
 - [Encoding](./docs/encoding.md): `encode` any value, use tags, support your own types
 - [Decoding](./docs/decoding.md): decode documents, sequences and streams
-- [Reading atoms](./docs/reading_atoms.md): read your own data structure, item by item
-- [Custom readers](./docs/custom_readers.md): choose what decoding builds, or read
-  entry by entry
+- [Reading atoms](./docs/reading_atoms.md): read your own data structure, item by item,
+  or choose what decoding builds
 
 For complete programs, see the COSE examples:
 [`cose_sign1.js`](./examples/cose_sign1.js) for signatures and

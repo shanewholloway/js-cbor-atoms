@@ -34,17 +34,9 @@
       "types": "./types/encoder.d.ts",
       "default": "./src/encoder.js"
     },
-    "./decoder_atoms.js": {
-      "types": "./types/decoder_atoms.d.ts",
-      "default": "./src/decoder_atoms.js"
-    },
     "./decoder_core.js": {
       "types": "./types/decoder_core.d.ts",
       "default": "./src/decoder_core.js"
-    },
-    "./decoder_coll.js": {
-      "types": "./types/decoder_coll.d.ts",
-      "default": "./src/decoder_coll.js"
     },
     "./decoder.js": {
       "types": "./types/decoder.d.ts",

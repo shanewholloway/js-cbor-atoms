@@ -35,7 +35,7 @@ for `decoder.js`:
 ```js
 import { encode, decode } from 'cbor-atoms'
 
-decode.default(encode.encode([1, 2]))   // [1, 2]
+decode.decode(encode.encode([1, 2]))    // [1, 2]
 ```
 
 ## How values are encoded

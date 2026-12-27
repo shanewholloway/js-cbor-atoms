@@ -5,7 +5,6 @@ import * as assert from '../assert.js'
 const supersets = [
   ['encoder', 'encoder_core', ['obj_types', 'by_typenames', 'encode', 'default']],
   ['decoder', 'decoder_core', []],
-  ['decoder', 'decoder_coll', []],
 ]
 export const parts = Object.fromEntries(supersets.map(([name, part_name, replaced]) =>
   [`${name}.js includes all of ${part_name}.js`, async () => {

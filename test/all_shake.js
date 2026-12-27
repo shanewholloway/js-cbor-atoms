@@ -8,11 +8,10 @@ import { fileURLToPath } from 'node:url'
 import * as assert from './assert.js'
 import * as encoder_core from '../src/encoder_core.js'
 import * as encoder from '../src/encoder.js'
-import * as decoder_atoms from '../src/decoder_atoms.js'
 import * as decoder_core from '../src/decoder_core.js'
 import * as decoder from '../src/decoder.js'
 
-const MODULES = { encoder_core, encoder, decoder_atoms, decoder_core, decoder }
+const MODULES = { encoder_core, encoder, decoder_core, decoder }
 
 const path_of = module => `./src/${module}.js`
 
@@ -65,8 +64,11 @@ const ENCODER = {
   bind_encoder: 840, encode: 2700, default: 2700,
 }
 const DECODER = {
-  _cbor_err: 65, und: 85, neg: 85, u32: 140, u64: 180, f16: 140, f32: 140, f64: 140,
-  _rd: 265, _utf8dec: 90, buf: 290, str: 330, smp: 60, core_ops: 820, bind_rval: 670, rval_core: 1410,
+  cbor_cursor: 50, r_end: 80, r_peek: 50,
+  r_head: 240, rh_arr: 360, rh_map: 365, r_tag: 365,
+  r_int: 365, r_bstr: 450, r_tstr: 520, r_bool: 235, r_float: 395,
+  r_array: 435, r_map: 460, r_pairs: 455, r_skip: 420, r_raw: 480,
+  bind_any: 1660, r_any_basic: 1675, r_any_obj: 1710, r_any_map: 1695, r_any: 1695,
 }
 const BUDGETS = {
   encoder_core: ENCODER,
@@ -77,19 +79,9 @@ const BUDGETS = {
     obj_types: 1590, by_typenames: 3050,
     encode: 3750, encode_tagged: 3750, default: 3750,
   },
-  decoder_atoms: {
-    cbor_cursor: 50, r_end: 80, r_peek: 50,
-    r_head: 240, rh_arr: 360, rh_map: 365, r_tag: 365,
-    r_int: 365, r_bstr: 450, r_tstr: 520, r_bool: 235, r_float: 395,
-    r_array: 435, r_map: 460, r_pairs: 455, r_skip: 420, r_raw: 480,
-  },
   decoder_core: DECODER,
-  decoder: {
-    ...DECODER,
-    bldr: 135, bldr_arr: 220, bldr_map: 290,
-    tag: 80, arr: 255, set: 265, map: 335, obj: 340, rval: 1920, rval_map: 1920, rval_obj: 1925,
-    decode_one: 420, iter_decode: 510, decode: 520, default: 2400,
-  },
+  decoder: { ...DECODER, 
+    decode_with: 155, iter_decode_with: 155, decode: 1840, iter_decode: 1840, default: 1840 },
 }
 const CONSTANT_BUDGET = 35 // p1, v_true, h_brk...
 
@@ -157,7 +149,7 @@ export const comparisons = {
     under(size, await size_of('encoder_core', 'encode') / 2, 'int, tstr, bstr, map and u8_flat')
   },
   async 'reading a known shape is under half of decode'() {
-    const size = await size_of('decoder_atoms', 'cbor_cursor', 'r_tag', 'rh_arr', 'r_map', 'r_int', 'r_bstr', 'r_skip', 'r_end')
+    const size = await size_of('decoder_core', 'cbor_cursor', 'r_tag', 'rh_arr', 'r_map', 'r_int', 'r_bstr', 'r_skip', 'r_end')
     under(size, await size_of('decoder', 'default') / 2, 'reading atoms for a COSE message')
   },
   async 'shared atoms cost the same from either encoder'() {
@@ -165,13 +157,9 @@ export const comparisons = {
       if (encoder_core[name] === encoder[name])
         assert.equal(await size_of('encoder', name), await size_of('encoder_core', name), name)
   },
-  // Without renaming: a variable that happens to be renamed to a property's name
-  // makes `{w:w}` into `{w}`, so sizes can differ by a few bytes for the same code
-  async 'core decoder functions are the same code from either decoder'() {
-    const code = (module, name) => bundle(
-      `import {${name} as x0} from '${path_of(module)}'; globalThis.x=[x0]`, { whitespace: true, syntax: true })
+  async 'reading atoms cost the same from either decoder'() {
     for (const name of Object.keys(decoder_core))
-      assert.equal(await code('decoder', name), await code('decoder_core', name), name)
+      assert.equal(await size_of('decoder', name), await size_of('decoder_core', name), name)
   },
   async 'encode.int through index.js costs the same as int'() {
     const code = await bundle(`import { encode } from './src/index.js'; globalThis.x=[encode.int]`)
@@ -204,7 +192,7 @@ export const still_works = {
     const u8 = encoder_core.encode(VALUE)
     const [decode_map] = run(await bundle_of('decoder', 'default'))
     assert.expect(decode_map(u8), decoder.default(u8))
-    const [decode, rval_obj] = run(await bundle_of('decoder', 'decode', 'rval_obj'))
-    assert.expect(decode(rval_obj, u8), decoder.decode(decoder.rval_obj, u8))
+    const [decode_with, r_any_obj] = run(await bundle_of('decoder', 'decode_with', 'r_any_obj'))
+    assert.expect(decode_with(r_any_obj, u8), decoder.decode_with(decoder.r_any_obj, u8))
   },
 }

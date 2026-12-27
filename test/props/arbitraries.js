@@ -46,8 +46,8 @@ export function half(bits) {
 
 /**
  * Check one item at `i`, after the pseudocode in RFC 8949 Appendix C. Returns
- * the index after it, or throws: SyntaxError when it is not well-formed, Error
- * for the strings this library documents as unsupported.
+ * the index after it, or throws SyntaxError: when it is not well-formed, or for the
+ * strings this library documents as unsupported.
  */
 export function well_formed(u8, i = 0, breakable = false) {
   const take = n => {
@@ -58,7 +58,7 @@ export function well_formed(u8, i = 0, breakable = false) {
   if (info > 27 && info < 31) throw new SyntaxError('reserved')
   if (info === 31) {
     if (major === 7 && breakable) return -i // break
-    if (major === 2 || major === 3) throw new Error('indefinite string')
+    if (major === 2 || major === 3) throw new SyntaxError('indefinite string')
     if (major !== 4 && major !== 5) throw new SyntaxError('no indefinite form')
     for (let count = 0; ; count++) {
       const end = well_formed(u8, i, major === 4 || count % 2 === 0)
@@ -71,7 +71,7 @@ export function well_formed(u8, i = 0, breakable = false) {
   if (info > 23) n = take(2 ** (info - 24)).reduce((n, b) => n << 8n | BigInt(b), 0n)
   if (major === 7 && info === 24 && n < 32n) throw new SyntaxError('simple')
   if (major === 2 || major === 3) {
-    if (n > SAFE_MAX) throw new Error('string too long')
+    if (n > SAFE_MAX) throw new SyntaxError('string too long')
     take(Number(n))
   }
   const items = major === 4 ? n : major === 5 ? 2n * n : major === 6 ? 1n : 0n

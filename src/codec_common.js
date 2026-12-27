@@ -4,6 +4,14 @@ const U8 = Uint8Array, AB = ArrayBuffer, DV = DataView;
 const _type_error = () => { throw new TypeError }
 
 /**
+ * Throws the error for malformed or truncated input.
+ * @type {() => never}
+ */
+const _cbor_err = () => { throw new SyntaxError('cbor') }
+
+const _utf8dec = /* @__PURE__ */ new TextDecoder('utf-8', {ignoreBOM: true})
+
+/**
  * View the bytes of `v` as a Uint8Array, without copying; a Uint8Array is
  * returned as is.
  * @param {unknown} v a Uint8Array, ArrayBuffer or DataView
@@ -79,8 +87,11 @@ const u8_flat = (...parts) =>
   // cast: the type of a recursive atom, flattened to any depth, is circular
   u8_concat(/** @type {any} */ (parts).flat(Infinity));
 
+// single-argument identity function
+/** @type {<T>(x: T) => T} */
+const I = x=>x
 
 export {
-  U8, AB, DV, _u8, _dv, _type_error,
-  u8_flat, u8_concat,
+  U8, AB, DV, _u8, _dv, _type_error, _cbor_err, _utf8dec,
+  I, u8_flat, u8_concat,
 }

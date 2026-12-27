@@ -8,7 +8,7 @@
 import { u8_flat, h_arr4, bstr, tstr, int, map, tag } from 'cbor-atoms/encoder_core.js'
 import {
   cbor_cursor, r_end, r_tag, rh_arr, r_map, r_int, r_bstr, r_skip,
-} from 'cbor-atoms/decoder_atoms.js'
+} from 'cbor-atoms/decoder_core.js'
 
 const { subtle } = globalThis.crypto
 const TAG_MAC0 = 17

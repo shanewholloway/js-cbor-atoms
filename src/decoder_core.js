@@ -1,229 +1,366 @@
-import { _dv } from './codec_common.js'
+import { _dv, _type_error, _cbor_err, _utf8dec, I } from './codec_common.js'
 
-// Reads CBOR one entry at a time, one per header, without building values.
-// decoder.js is a superset that assembles them into documents.
+// Reading atoms: the reverse of the atoms in encoder_core.js, for data whose shape you
+// know. Each reads one thing and moves the cursor past it: `r_int` reads what `int`
+// writes, and `rh_arr` the header that `h_arr` writes. A bundle has only the readers you
+// name; `r_any` is the one for parts of unknown shape.
 //
-// Byte strings are not copied: they are views (`subarray`) of the input. Do NOT
-// change the input's bytes, or reuse its buffer, while decoded values are in use.
-// `slice()` a value to keep it apart, or to not keep the whole input in memory.
+//     let c = cbor_cursor(u8_flat(h_arr2, int(1), tstr('a')))
+//     rh_arr(c, 2); r_int(c); r_tstr(c); r_end(c)    // 2, 1, 'a'
+//
+// `r_bstr` and `r_raw` do not copy: they return views (`subarray`) of the input. Do
+// NOT change the input's bytes, or reuse its buffer, while those are in use. `slice()`
+// one to keep it apart, or to not keep the whole input in memory.
+//
+// All of them throw SyntaxError for malformed or truncated input, and for
+// indefinite lengths, which only `r_any` and others from `bind_any` support; and
+// TypeError for an item of another kind.
+//
+// After a SyntaxError, `c.i > c.u8.length` tells truncated input from malformed. The
+// difference is how many more bytes are needed, at least: a header may turn out to need
+// a body too. To try again with more input, start over from the first byte of the item.
+// Otherwise, the position of the cursor after an error is unspecified.
 
 /**
- * @typedef {'pos' | 'neg' | 'buf' | 'str' | 'arr' | 'map' | 'tag'
- *   | 'smp' | 'lit' | 'f16' | 'f32' | 'f64' | 'brk' | 'und'} CBOR_Op
- *   The kind of a decoded entry. `lit` is a literal: false, true, null or
- *   undefined; `smp` is any other simple value; `und` is underflow: the input
- *   ends before the entry does.
- * @typedef {{op: CBOR_Op, w: number, v: any, indef?: true}} CBOR_Entry
- *   One decoded entry, `w` bytes wide: the next one starts `w` bytes later.
- *   `v` by `op`:
- *   - `pos`, `neg`: the integer, as a number, or as a bigint when its encoded
- *     argument is above 2**53 - 1
- *   - `buf`: byte string, as a Uint8Array view of the input; `str`: text string
- *   - `arr`, `map`: count of items or pairs, `undefined` when indefinite-length
- *   - `tag`: the tag number
- *   - `smp`: `['simple', n]`, or just `n` without the `smp` operation
- *   - `lit`, `f16`, `f32`, `f64`: the JavaScript value
- *   - `brk`: `undefined`; only `op` tells a break from the literal
- *   - `und`: how many more bytes are needed, at least: a header may turn out to
- *     need a body too. `w` is 0, so check for `und` before advancing by `w`
- *
- *   Counts and tag numbers above 2**53 - 1 are bigints too.
- *
- *   `indef` is not set here, but by operations that replace `v` with a builder
- *   that accepts a break: see `CBOR_Builder` in decoder_coll.js.
- * @typedef {(u8: Uint8Array, i?: number) => CBOR_Entry} CBOR_ReadEntry
- *   Reads the entry at index `i`, by default 0.
- * @typedef {(e: CBOR_Entry, u8: Uint8Array, i: number) => CBOR_Entry | null | undefined} CBOR_ReadOp
- *   One step of reading an entry: returns `e`, usually modified, or another
- *   entry in its place; nothing also keeps `e`. The entry starts at index `i`,
- *   its argument or float at `i + 1`, and the body of a string at `i + e.w`.
- * @typedef {{[K in 'u32' | 'u64' | Exclude<CBOR_Op, 'und'>]?: CBOR_ReadOp} & {__proto__?: object | null}} CBOR_RvalOps
- *   Operations for `bind_rval`, all optional. `u32` and `u64` read the 4- or
- *   8-byte argument of major types 0 to 6 into `e.v`; then the operation for
- *   `e.op` is applied. When the reader of a number is missing, `e.w` is still
- *   the width of the header, but `e.v` is a placeholder symbol: `neg`, `buf`
- *   and `str` throw on it, as does arithmetic.
+ * @typedef {{u8: Uint8Array, i: number}} CBOR_Cursor
+ *   The input, and the index of the next item in it.
  */
+/**
+ * @template T
+ * @typedef {(c: CBOR_Cursor) => T} CBOR_Reader
+ *   Reads exactly one item, and moves the cursor past it.
+ */
+
+/** @type {(u8: Uint8Array, i?: number) => CBOR_Cursor} */
+const cbor_cursor = (u8, i=0) => ({u8, i})
 
 /**
- * Throws the error for malformed input.
- * @type {() => never}
+ * Checks that nothing follows.
+ * @type {(c: CBOR_Cursor) => void}
+ * @throws {RangeError} when bytes are left, as `decode`
  */
-const _cbor_err = () => { throw new SyntaxError('cbor') }
-
-// Placeholder value for a number whose reader is missing. A symbol, so that
-// arithmetic on it throws, where undefined would give NaN.
-const _sym_val = Symbol('cbor-val')
+const r_end = c => { if (c.i !== c.u8.length) throw new RangeError() }
 
 /**
- * The `und` entry when `u8` ends before index `i + w`, else false.
- * @type {(u8: Uint8Array, i: number, w: number) => CBOR_Entry | false}
+ * Major type of the next item, 0..7, without moving: for choosing a reader.
+ * Undefined input, at the end, gives 0.
+ * @type {(c: CBOR_Cursor) => number}
  */
-const und = (u8,i,w) => (
-  i += w-u8.length,
-  i>0 && {op:'und',w:0,v:i})
+const r_peek = c => c.u8[c.i] >> 5
+
+
+//////////////////////////////////////////////////////
+// Headers
 
 /**
- * Create an `rval` from operations by op. Without `buf` and `str` it reads only
- * headers: `v` is then the length of a string, `undefined` when
- * indefinite-length, and `w` leaves out the body, which need not be there.
- * Without `neg`, `v` is the argument: the integer is -1 - `v`.
- *
- *     // only headers
- *     bind_rval({neg, u32, u64, f16, f32, f64})
- *     // text strings as UTF-8 bytes
- *     bind_rval({neg, u32, u64, f16, f32, f64, buf, str: buf})
- *
- * @type {(operations: CBOR_RvalOps) => CBOR_ReadEntry}
+ * Any header, as its major type, 0..7, and argument. Arguments above 2**53 - 1 are
+ * rounded; for a float, the argument is its bits.
+ * @param {CBOR_Cursor} c
+ * @returns {[m: number, n: number]}
  */
-const bind_rval = operations =>
-  function rval(u8,i=0) {
-    let b = u8[i], m=(b&0xe0)>>5, n=b&0x1f
-    let w = n<24||n>27 ? 1 : [2,3,5,9][n-24]
-
-    let underflow = und(u8,i,w)
-    if (underflow) return underflow
-
-    const std_op=m!==7
-    let /** @type {Exclude<CBOR_Op, 'und'>} */ op = /** @type {const} */ (
-      ['pos','neg','buf','str','arr','map','tag','smp'])[m]
-    let /** @type {any} */ v
-    let /** @type {'u32' | 'u64' | undefined} */ fop
-    v = (
-      // simple values
-      n<24 ? (std_op || n<20 ? n
-        : (op='lit', [false, true, null, undefined][n-20])) // literals
-      // additional info 31: indefinite-length, or break
-      : n===31 ? (
-        m<2||m===6 ? _cbor_err() // only valid for buf, str, arr, map, and break from specials
-        : void (std_op || (op='brk')) )
-      // 1-byte payload
-      : n===24 ? (v=u8[1+i],
-        std_op || v>31 ? v
-        : _cbor_err()) // simple values 0..31 are invalid in two bytes
-      // 2-byte payload
-      : n===25 ? (std_op ? u8[1+i]<<8 | u8[2+i]
-        : (op='f16', _sym_val))
-      // 4-byte payload
-      : n===26 ? (std_op?fop='u32':op='f32', _sym_val)
-      // 8-byte payload
-      : n===27 ? (std_op?fop='u64':op='f64', _sym_val)
-      : _cbor_err() ) // codes 28, 29, and 30 are reserved
-
-    let /** @type {CBOR_Entry} */ e = {op,w,v}
-    if (fop) e = operations[fop]?.(e,u8,i) ?? e
-    e = operations[op]?.(e,u8,i) ?? e
-    return e
-  };
-
-
-/**
- * Converts the argument `e.v` to the negative integer.
- * @type {(e: CBOR_Entry, u8: Uint8Array, i: any) => CBOR_Entry}
- */
-const neg = (e,u8,i) => (
-  i = e.v,
-  e.v = typeof i === 'bigint' ? -1n-i : -1-i,
-  e)
-
-/** @type {CBOR_ReadOp} */
-const u32 = (e,u8,i) => (e.v = _dv(u8).getUint32(1+i), e)
-
-/**
- * Reads a number up to 2**53 - 1, a bigint above.
- * @type {(e: CBOR_Entry, u8: Uint8Array, i: any) => CBOR_Entry}
- */
-const u64 = (e,u8,i) => {
-  i = _dv(u8).getBigUint64(1+i)
-  e.v = i > 0x1fffffffffffff ? i : Number(i)
-  return e
-}
-
-/** @type {CBOR_ReadOp} */
-const f16 = (e,u8,i) => (e.v = _dv(u8).getFloat16(1+i), e)
-/** @type {CBOR_ReadOp} */
-const f32 = (e,u8,i) => (e.v = _dv(u8).getFloat32(1+i), e)
-/** @type {CBOR_ReadOp} */
-const f64 = (e,u8,i) => (e.v = _dv(u8).getFloat64(1+i), e)
-
-/**
- * Reads the body of the string with header `e`, without copying it. Bind `xform` to
- * make an operation for `bind_rval`.
- * @param {{decode: (u8: Uint8Array) => any} | null} xform converts the bytes, as
- *   TextDecoder does, from a view of the input; without it the body is skipped,
- *   leaving `e.v` undefined
- * @param {CBOR_Entry} e the header, with the length as `v`; modified
- * @param {Uint8Array} u8
- * @param {number} i index the entry starts at
- * @returns {CBOR_Entry} `e`, or an `und` entry
- * @throws {Error} for strings that are indefinite-length, or longer than 2**53 - 1
- */
-function _rd(xform, e, u8, i) {
-  let {w,v} = e
-  // indefinite-length (undefined) and longer strings are not supported in this library
-  if (!Number.isSafeInteger(v)) throw new Error()
-
-  e.w += v
-  let underflow = und(u8,i,e.w)
-  if (underflow) return underflow
-
-  e.v = xform?.decode(u8.subarray(i+w, i+e.w))
-  return e
+function r_head(c) {
+  let b = c.u8[c.i++], n = b & 31
+  if (undefined === b || n > 27) _cbor_err() // truncated; or reserved, indefinite or break
+  if (n > 23) {
+    let w = 1 << n-24
+    for (n = 0; w--;) n = n*256 + c.u8[c.i++]
+    if (n !== n || 0xf8 === b && n < 32) _cbor_err() // truncated: undefined made it NaN; or invalid simple
+  }
+  return [b >> 5, n]
 }
 
 /**
- * Reads a byte string, as a Uint8Array view of the input: do not change either.
- * @type {CBOR_ReadOp}
+ * Argument of a header that must have major type `m`, and argument `want` if given.
+ * @type {(c: CBOR_Cursor, m: number, want?: number) => number}
  */
-const buf = /* @__PURE__ */ _rd.bind(null, {decode: z=>z})
-
-const _utf8dec = /* @__PURE__ */ new TextDecoder('utf-8', {ignoreBOM: true})
+const _arg = (c, m, want) => {
+  let [k, n] = r_head(c)
+  return k !== m || n !== (want ?? n) ? _type_error() : n
+}
 
 /**
- * Reads a text string. Invalid UTF-8 is replaced with U+FFFD.
- * @type {CBOR_ReadOp}
+ * Array header: the count of items, which must be `n` if given. Read that many next.
+ * @type {(c: CBOR_Cursor, n?: number) => number}
  */
-const str = /* @__PURE__ */ _rd.bind(null, _utf8dec)
+const rh_arr = (c, n) => _arg(c, 4, n)
 
 /**
- * Converts `e.v` to `['simple', v]`, for unassigned simple values.
- * @type {CBOR_ReadOp}
+ * Map header: the count of pairs, which must be `n` if given. Read that many keys
+ * and values next, alternating.
+ * @type {(c: CBOR_Cursor, n?: number) => number}
  */
-const smp = e => (e.v = ['simple', e.v], e)
+const rh_map = (c, n) => _arg(c, 5, n)
 
 /**
- * The operations of `rval_core`. Inherit from them to add or replace some:
- * `bind_rval({__proto__: core_ops, ...})`; unlike a spread, that tree-shakes.
+ * Tag header: the tag number, which must be `n` if given. Read its content next.
+ * @type {(c: CBOR_Cursor, n?: number) => number}
  */
-const core_ops = { neg, u32, u64, f16, f32, f64, buf, str, smp };
+const r_tag = (c, n) => _arg(c, 6, n)
+
+
+//////////////////////////////////////////////////////
+// Single items
 
 /**
- * Read the entry at `i`: one header, with the body for strings. The next one
- * starts at `i + w`. Nesting is not checked: use `decode` or `iter_decode` for
- * that.
+ * Integer, as a number.
+ * @type {CBOR_Reader<number>}
+ * @throws {TypeError} also beyond the safe integers
+ */
+const r_int = c => {
+  let [m, n] = r_head(c)
+  if (m) n = -1-n
+  return m > 1 || !Number.isSafeInteger(n) ? _type_error() : n
+}
+
+/**
+ * Moves past `n` bytes, and returns the index they start at.
+ * @type {(c: CBOR_Cursor, n: number) => number}
+ */
+const _skip = (c, n) => {
+  let i = c.i
+  if ((c.i += n) > c.u8.length) _cbor_err() // truncated
+  return i
+}
+
+/**
+ * Byte string, as a Uint8Array view of the input: do not change either.
+ * @type {CBOR_Reader<Uint8Array>}
+ */
+const r_bstr = c => c.u8.subarray(_skip(c, _arg(c, 2)), c.i)
+
+/**
+ * Text string. Invalid UTF-8 is replaced with U+FFFD.
+ * @type {CBOR_Reader<string>}
+ */
+const r_tstr = c => _utf8dec.decode(c.u8.subarray(_skip(c, _arg(c, 3)), c.i))
+
+/** @type {CBOR_Reader<boolean>} */
+const r_bool = c => {
+  let b = c.u8[_skip(c, 1)]
+  return 0xf5 === b || (0xf4 !== b ? _type_error() : false)
+}
+
+/**
+ * Float of any width.
+ * @type {CBOR_Reader<number>}
+ */
+const r_float = c => {
+  let b = c.u8[_skip(c, 1)], w = b - 0xf9 // 0, 1, 2: f16, f32, f64
+  if (!(w >= 0 && w < 3)) _type_error()
+  let dv = _dv(c.u8), i = _skip(c, 2 << w)
+  return w > 1 ? dv.getFloat64(i) : w ? dv.getFloat32(i) : dv.getFloat16(i)
+}
+
+
+//////////////////////////////////////////////////////
+// Containers
+
+/**
+ * Array, with `fn` reading each item.
  *
- *     rval_core(Uint8Array.of(0x81, 1))     // {op: 'arr', w: 1, v: 1}
- *     rval_core(Uint8Array.of(0x81, 1), 1)  // {op: 'pos', w: 1, v: 1}
- *     rval_core(Uint8Array.of(0x19, 3))     // {op: 'und', w: 0, v: 1}
+ *     r_array(c, r_int)                     // [1, 2, 3]
+ *     r_array(c, c => r_array(c, r_int))    // [[1], [2, 3]]
  *
- * Truncated input does not throw, but gives an `und` entry. Its `w` is 0, so a
- * loop that advances by `w` must check for it.
- *
- * Throws SyntaxError for reserved additional info, an indefinite-length integer
- * or tag, or a two-byte simple value below 32; and plain Error for strings that
- * are indefinite-length, or longer than 2**53 - 1.
+ * @template T
+ * @param {CBOR_Cursor} c
+ * @param {CBOR_Reader<T>} fn must read exactly one item
+ * @returns {T[]}
  */
-const rval_core = /* @__PURE__ */ bind_rval(core_ops)
+function r_array(c, fn) {
+  let z = [], n = rh_arr(c)
+  while (n--) z.push(fn(c))
+  return z
+}
+
+/**
+ * Map, with `kfn` reading each key, and `vfn` each value. Without `vfn`, `kfn` reads
+ * both. `vfn` is also given the key, to choose by. The last of any duplicate keys wins.
+ *
+ *     r_map(c, r_int)                       // Map {1 => 2}
+ *     r_map(c, r_tstr, r_int)               // Map {'a' => 1}
+ *     r_map(c, r_int, (c, k) => 1===k ? r_int(c) : r_skip(c))
+ *
+ * @template K, V
+ * @param {CBOR_Cursor} c
+ * @param {CBOR_Reader<K>} kfn must read exactly one item
+ * @param {(c: CBOR_Cursor, k: K) => V} [vfn] must read exactly one item; by default `kfn`
+ * @returns {Map<K, V>}
+ */
+function r_map(c, kfn, vfn=/** @type {any} */ (kfn)) {
+  let z = new Map, n = rh_map(c), k
+  while (n--) z.set(k = kfn(c), vfn(c, k))
+  return z
+}
+
+/**
+ * Map, as `r_map`, but as an array of `[key, value]` pairs: keeps duplicate keys, and
+ * can be given to `map` to write it back.
+ *
+ *     r_pairs(c, r_tstr, r_int)             // [['a', 1]]
+ *
+ * @template K, V
+ * @param {CBOR_Cursor} c
+ * @param {CBOR_Reader<K>} kfn must read exactly one item
+ * @param {(c: CBOR_Cursor, k: K) => V} [vfn] must read exactly one item; by default `kfn`
+ * @returns {[K, V][]}
+ */
+function r_pairs(c, kfn, vfn=/** @type {any} */ (kfn)) {
+  let /** @type {[K, V][]} */ z = [], n = rh_map(c), k
+  while (n--) z.push([k = kfn(c), vfn(c, k)])
+  return z
+}
+
+
+//////////////////////////////////////////////////////
+// Any item
+
+/**
+ * Moves past one item of any kind, with all it contains, however deeply nested.
+ * @param {CBOR_Cursor} c
+ * @returns {void}
+ */
+function r_skip(c) {
+  for (let left = 1; left--;) {
+    let [m, n] = r_head(c)
+    if (2 === m || 3 === m) _skip(c, n)
+    left += 4 === m ? n : 5 === m ? 2*n : 6 === m ? 1 : 0
+  }
+}
+
+/**
+ * The bytes of one item of any kind, as a Uint8Array view of the input: for `decode`,
+ * or for writing back unchanged. Do not change either.
+ * @type {CBOR_Reader<Uint8Array>}
+ */
+const r_raw = c => {
+  let i = c.i
+  r_skip(c)
+  return c.u8.subarray(i, c.i)
+}
+
+/**
+ * @typedef {{
+ *   simple?: (z: ['simple', number]) => any,
+ *   tag?: (z: ['tag', number | bigint, any]) => any,
+ *   arr?: (z: any[]) => any,
+ *   map?: (z: [any, any][]) => any,
+ * }} CBOR_AnyResults
+ *   What a reader from `bind_any` builds, each from what was read: an unassigned simple
+ *   value, a tag with its content, the items of an array, and the pairs of a map,
+ *   duplicate keys included. By default what is given. The result is used whatever it
+ *   is, null and undefined included, but must not be a function, which is not checked:
+ *   it would be taken for an item that is still open.
+ */
+
+/**
+ * Create a reader of any one item, with all it contains, choosing what it builds.
+ *
+ *     const r_date = bind_any({
+ *       map: z => new Map(z), // else maps are arrays of pairs
+ *       tag: z => 1 === z[1] ? new Date(z[2] * 1000) : z,
+ *     })
+ *     r_map(c, r_tstr, r_date)
+ *
+ * Integers are read as a bigint when the encoded argument is above 2**53 - 1. Arrays and
+ * maps may have indefinite length, but not strings.
+ *
+ * Nesting is not limited, and does not use the call stack: the reader is a loop with its
+ * own stack of open items. Code that then walks the result by recursion may still
+ * overflow it, as `JSON.stringify` does.
+ * @param {CBOR_AnyResults} [as_res] what to build, where not the default
+ * @returns {CBOR_Reader<any>}
+ */
+function bind_any(as_res) {
+  let /** @type {Required<CBOR_AnyResults>} */ res = {simple:I, tag:I, arr:I, map:I, ...as_res}
+
+  return function _any(c) {
+    let /** @type {((v: any) => any)[]} */ stack = []
+    for (;;) {
+      let v = _any1(c)
+      while ('function' !== typeof v) { // complete: give it to the item around it
+        let fn = stack.pop()
+        if (!fn) return v
+        v = fn(v)
+      }
+      stack.push(v) // open: waits for the next value
+    }
+  }
+
+  /**
+   * Reads one header, with the body of a string: a single item, or the start of a tag,
+   * array or map.
+   * @param {CBOR_Cursor} c
+   * @returns {any} the value when complete; else a closure to call with the next value
+   *   inside it, which returns the same
+   */
+  function _any1(c) {
+    let i = c.i, b = c.u8[i], m = b >> 5, info = b & 31
+    if (2 === m) return r_bstr(c)
+    if (3 === m) return r_tstr(c)
+    if (7 === m && info > 24 && info < 28) return r_float(c)
+
+    let /** @type {any} */ n // argument; undefined for an indefinite length
+    if (31 === info && (4 === m || 5 === m)) c.i++
+    else {
+      n = r_head(c)[1]
+      if (n > Number.MAX_SAFE_INTEGER) n = _dv(c.u8).getBigUint64(i+1) // was rounded
+    }
+
+    if (m < 2) return !m ? n : 'bigint' === typeof n ? -1n-n : -1-n
+    if (7 === m) return n > 19 && n < 24
+      ? [false, true, null, undefined][n-20]
+      : res.simple(['simple',n])
+
+    if (6 === m) return /** @param {any} v */ v => res.tag(['tag', n, v])
+
+    let /** @type {any[]} */ z = [], /** @type {any} */ k
+    // whether another item or pair follows; moves past the break when there is none
+    let more = () => undefined === n ? 0xff !== c.u8[c.i] || void c.i++ : n-- > 0
+
+    if (4 === m) {
+      // CBOR Array
+      let next = () => more() ? item : res.arr(z)
+      let item = /** @param {any} v */ v => (z.push(v), next())
+      return next()
+    } else {
+      // CBOR Map
+      let next = () => more() ? key : res.map(z)
+      let key = /** @param {any} v */ v => (k = v, value)
+      let value = /** @param {any} v */ v => (z.push([k, v]), next())
+      return next()
+    }
+  }
+}
+
+/**
+ * Any one item, with maps as arrays of `[key, value]` pairs, as `r_pairs`: keeps
+ * duplicate keys. Otherwise as `r_any`.
+ */
+const r_any_basic = /* @__PURE__ */ bind_any()
+
+/**
+ * Any one item, with maps as objects, by `Object.fromEntries`. Keys become property
+ * names, so 1 and '1' collide, and integer-like keys move to the front. Otherwise as
+ * `r_any`.
+ */
+const r_any_obj = /* @__PURE__ */ bind_any({map: z => Object.fromEntries(z)})
+
+/**
+ * Any one item, with maps as Map, tags as `['tag', n, value]`, and unassigned simple
+ * values as `['simple', n]`. Also exported as `r_any`. The last of any duplicate keys
+ * wins; array, map and byte string keys are compared by identity, so are never
+ * duplicates.
+ *
+ *     r_map(c, r_tstr, r_any)
+ */
+const r_any_map = /* @__PURE__ */ bind_any({map: z => new Map(z)})
 
 export {
-  _cbor_err, und,
-
-  u32,u64,
-  f16,f32,f64,
-  neg,buf,str,_rd,_utf8dec,
-  smp,
-
-  bind_rval,
-  core_ops,
-  rval_core,
+  cbor_cursor, r_end, r_peek,
+  r_head, rh_arr, rh_map, r_tag,
+  r_int, r_bstr, r_tstr, r_bool, r_float,
+  r_array, r_map, r_pairs,
+  r_skip, r_raw,
+  bind_any, r_any_basic, r_any_obj,
+  r_any_map, r_any_map as r_any,
 }

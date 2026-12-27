@@ -3,19 +3,13 @@
 import * as fc from 'fast-check'
 import { expect, equal, hex } from '../assert.js'
 import { encode, tag_self_describe, tag_cbor, u8_flat } from '../../src/encoder.js'
-import decode, { decode as decode_with, rval_obj } from '../../src/decoder.js'
+import { decode, decode_with, r_any_obj } from '../../src/decoder.js'
 import { prop, decoded, js_value, wire } from './arbitraries.js'
-
-const to_obj = entries => {
-  const o = { __proto__: null }
-  for (const [k, v] of entries) o[k] = v
-  return o
-}
 
 export const values = {
   'any JavaScript value': prop(js_value, v => expect(decode(encode(v)), decoded(v))),
-  'JSON values, with rval_obj': prop(fc.jsonValue(), v =>
-    expect(decode_with(rval_obj, encode(v)), decoded(v, to_obj))),
+  'JSON values, with r_any_obj': prop(fc.jsonValue(), v =>
+    expect(decode_with(r_any_obj, encode(v)), decoded(v, Object.fromEntries))),
   'tag_self_describe and tag_cbor keep the item': prop(js_value, v => {
     expect(decode(u8_flat(tag_self_describe(encode.enc(v)))), ['tag', 55799, decoded(v)])
     const [, n, item] = decode(u8_flat(tag_cbor(encode(v))))

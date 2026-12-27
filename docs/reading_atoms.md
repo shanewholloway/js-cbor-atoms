@@ -5,7 +5,7 @@ Read data whose shape you know, one item at a time. These are the reverse of the
 bundle. To decode arbitrary CBOR instead, see [Decoding](./decoding.md).
 
 ```js
-import { cbor_cursor, rh_arr, r_int, r_tstr, r_end } from 'cbor-atoms/decoder_atoms.js'
+import { cbor_cursor, rh_arr, r_int, r_tstr, r_end } from 'cbor-atoms/decoder_core.js'
 
 let c = cbor_cursor(Uint8Array.of(0x82, 1, 0x61, 0x61))
 rh_arr(c, 2)    // 2: an array of exactly 2 items
@@ -32,7 +32,10 @@ there, and moves the cursor past it.
 | `rh_arr(c, n)` | an array header; returns the count | `h_arr` |
 | `rh_map(c, n)` | a map header; returns the count of pairs | `h_map` |
 | `r_tag(c, n)` | a tag header; returns the tag number | `tag` |
-| `r_skip(c)` | any one item, with all it contains | |
+| `r_any(c)` | any one item, as the value `decode` gives | `encode` |
+| `r_any_obj(c)` | the same, with maps as objects | `encode` |
+| `r_any_basic(c)` | the same, with maps as arrays of `[key, value]` pairs | `encode` |
+| `r_skip(c)` | nothing: moves past any one item, with all it contains | |
 | `r_raw(c)` | the bytes of any one item, as a view of the input | |
 | `r_end(c)` | nothing: checks that the input ends here | |
 
@@ -50,7 +53,7 @@ readers.
 A reader is any function that takes the cursor and reads one item, so they nest:
 
 ```js
-import { cbor_cursor, r_array, r_map, r_int, r_tstr } from 'cbor-atoms/decoder_atoms.js'
+import { cbor_cursor, r_array, r_map, r_int, r_tstr } from 'cbor-atoms/decoder_core.js'
 
 const r_scores = c => r_map(c, r_tstr, r_int)
 
@@ -62,7 +65,7 @@ The value reader of `r_map` and `r_pairs` is also given the key, to choose by. U
 `r_skip` for what you don't need:
 
 ```js
-import { cbor_cursor, r_map, r_int, r_tstr, r_skip } from 'cbor-atoms/decoder_atoms.js'
+import { cbor_cursor, r_map, r_int, r_tstr, r_skip } from 'cbor-atoms/decoder_core.js'
 
 let u8 = Uint8Array.of(0xa2, 1, 0x61, 0x61, 2, 0x80)
 r_map(cbor_cursor(u8), r_int, (c, key) => 1 === key ? r_tstr(c) : r_skip(c))
@@ -71,19 +74,50 @@ r_map(cbor_cursor(u8), r_int, (c, key) => 1 === key ? r_tstr(c) : r_skip(c))
 
 In a `Map`, the last of any duplicate keys wins. `r_pairs` keeps them all.
 
-## With `decode`
+## Parts of any shape
 
-When only part of the data has a known shape, take the bytes of the rest with
-`r_raw`, and decode those:
+When only part of the data has a known shape, read the rest with `r_any`. It gives the
+same values as [`decode`](./decoding.md#how-values-are-decoded):
 
 ```js
-import { cbor_cursor, r_tag, r_raw } from 'cbor-atoms/decoder_atoms.js'
-import decode from 'cbor-atoms/decoder.js'
+import { cbor_cursor, r_map, r_tstr, r_any } from 'cbor-atoms/decoder_core.js'
 
-let c = cbor_cursor(Uint8Array.of(0xc1, 0x82, 1, 2))
-r_tag(c, 1)
-decode(r_raw(c))    // [1, 2]
+let u8 = Uint8Array.of(0xa1, 0x61, 0x61, 0x82, 1, 0xf5)
+r_map(cbor_cursor(u8), r_tstr, r_any)    // Map {'a' => [1, true]}
 ```
+
+`r_any_obj` builds objects for maps, and `r_any_basic` arrays of pairs. To build other
+values, make your own reader with `bind_any`. For example, maps as objects, and tag 1 as
+a `Date`:
+
+```js
+import { cbor_cursor, bind_any } from 'cbor-atoms/decoder_core.js'
+
+const r_value = bind_any({
+  map: z => Object.fromEntries(z),
+  tag: z => 1 === z[1] ? new Date(z[2] * 1000) : z,
+})
+r_value(cbor_cursor(Uint8Array.of(0xa1, 0x61, 0x61, 0xc1, 0)))
+// {a: 1970-01-01T00:00:00.000Z}
+```
+
+Make it once, not for each item. Each function is optional, and by default the result is
+what it would be given:
+
+| | is given |
+|---|---|
+| `arr` | an array of the items |
+| `map` | an array of `[key, value]` pairs, duplicates included |
+| `tag` | `['tag', n, value]` |
+| `simple` | `['simple', n]`, for an unassigned simple value |
+
+So without `map`, maps are arrays of pairs; use `map: z => new Map(z)` for a `Map`.
+
+These may return anything but a function.
+
+Nesting is not limited, and cannot overflow the call stack while reading. Code that
+then walks the result by recursion, such as `JSON.stringify`, still can, so take care
+with input you don't trust.
 
 ## Views of the input
 
@@ -99,8 +133,12 @@ on it to get a copy of your own.
 | `SyntaxError` | malformed or truncated input, or an indefinite length |
 | `RangeError` | `r_end`, when bytes are left |
 
-Indefinite lengths are not supported; [`decode`](./decoding.md#limits) reads them for
-arrays and maps. After an error, don't use the cursor again.
+Only `r_any` and other readers from `bind_any` read indefinite lengths, for arrays and
+maps but not strings.
+
+After a `SyntaxError`, `c.i > c.u8.length` tells truncated input from malformed, and the
+difference is how many more bytes are needed, at least; see
+[Streams](./decoding.md#streams). Otherwise, don't use the cursor after an error.
 
 ## Complete examples
 
