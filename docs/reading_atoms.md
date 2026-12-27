@@ -37,6 +37,7 @@ there, and moves the cursor past it.
 | `r_any_basic(c)` | the same, with maps as arrays of `[key, value]` pairs | `encode` |
 | `r_skip(c)` | nothing: moves past any one item, with all it contains | |
 | `r_raw(c)` | the bytes of any one item, as a view of the input | |
+| `scan(as_res, u8, i=0)` | the parts of any one item, as [events](#scanning); takes the input, not a cursor | |
 | `r_end(c)` | nothing: checks that the input ends here | |
 
 `n` is optional for the headers. If you give it, any other number throws. After a
@@ -110,14 +111,77 @@ what it would be given:
 | `map` | an array of `[key, value]` pairs, duplicates included |
 | `tag` | `['tag', n, value]` |
 | `simple` | `['simple', n]`, for an unassigned simple value |
+| `open` | `(z, i1, m)`, at the start of each array, map or tag; its result is not used |
 
 So without `map`, maps are arrays of pairs; use `map: z => new Map(z)` for a `Map`.
 
 These may return anything but a function.
 
+`open` is for watching, not building. `z` is the array that `arr`, `map` or `tag` will be
+given: still empty, or `['tag', n]`. `i1` is where the header ends, and `m` the major type:
+4 for an array, 5 for a map, 6 for a tag.
+
 Nesting is not limited, and cannot overflow the call stack while reading. Code that
 then walks the result by recursion, such as `JSON.stringify`, still can, so take care
 with input you don't trust.
+
+## Scanning
+
+`scan` yields an event for each part of one item, in order: when an array, map or tag
+starts, and when any item is complete.
+
+```js
+import { scan } from 'cbor-atoms/decoder_core.js'
+
+for (let e of scan({}, Uint8Array.of(0x82, 1, 0x61, 0x61)))
+  console.log(e)
+// {maj: 'arr0', i0: 0, i1: 1, z: []}
+// {maj: 'pos', i0: 1, i1: 2, v: 1}
+// {maj: 'str', i0: 2, i1: 4, v: 'a'}
+// {maj: 'arr', i0: 0, i1: 4, v: [1, 'a']}
+```
+
+| | |
+|---|---|
+| `maj` | the kind of item, with `'0'` appended when it starts |
+| `i0`, `i1` | where its bytes start and end in the input; only its header, when it starts |
+| `v` | its value, when complete |
+| `z` | when it starts: the array its content will be added to, empty or `['tag', n]` |
+
+The first argument chooses what is built, as for `bind_any`; `{}` gives the values of
+`r_any_basic`. `v` is what your function returns, while `z` is what it is given: for a
+map, always an array of pairs. There is no `open`: `scan` uses its own, for the events
+of items that start.
+
+`by_major` renames the kinds. The first eight are by major type, the last two for false,
+true, null and undefined, and for floats. The defaults are:
+
+```js
+scan({ by_major: ['pos', 'neg', 'buf', 'str', 'arr', 'map', 'tag', 'simple', 'lit', 'flt'] }, u8)
+```
+
+`scan` reads one item, and ignores what follows; the last event's `i1` is where that
+starts. Errors are thrown after the events before them. Values are built as it goes, so
+scanning takes as much memory as decoding.
+
+## Your own loop
+
+`any1(c, res)` is the single step that `bind_any` and `scan` repeat. It reads one header,
+with the body of a string, and returns the value if that completes it. For an array, map
+or tag that is still open, it returns a function: call it with the next value inside, and
+it returns the same, a value or a function.
+
+`res` has the functions given to `bind_any`, but all except `open` are required.
+`res_basic` has the defaults, and is a good starting point:
+
+```js
+import { cbor_cursor, any1, res_basic } from 'cbor-atoms/decoder_core.js'
+
+const res = { ...res_basic, map: z => new Map(z) }
+let c = cbor_cursor(Uint8Array.of(0x81, 5))
+let fn = any1(c, res)    // a function: the array is open
+fn(any1(c, res))         // [5]
+```
 
 ## Views of the input
 
@@ -133,8 +197,8 @@ on it to get a copy of your own.
 | `SyntaxError` | malformed or truncated input, or an indefinite length |
 | `RangeError` | `r_end`, when bytes are left |
 
-Only `r_any` and other readers from `bind_any` read indefinite lengths, for arrays and
-maps but not strings.
+Only `r_any` and other readers from `bind_any`, `any1` and `scan` read indefinite lengths,
+for arrays and maps but not strings.
 
 After a `SyntaxError`, `c.i > c.u8.length` tells truncated input from malformed, and the
 difference is how many more bytes are needed, at least; see

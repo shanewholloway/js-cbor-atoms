@@ -69,6 +69,7 @@ const DECODER = {
   r_int: 365, r_bstr: 450, r_tstr: 520, r_bool: 235, r_float: 395,
   r_array: 435, r_map: 460, r_pairs: 455, r_skip: 420, r_raw: 480,
   bind_any: 1660, r_any_basic: 1675, r_any_obj: 1710, r_any_map: 1695, r_any: 1695,
+  any1: 1500, res_basic: 90, scan: 1990,
 }
 const BUDGETS = {
   encoder_core: ENCODER,

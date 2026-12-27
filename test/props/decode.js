@@ -3,7 +3,7 @@
 import * as fc from 'fast-check'
 import * as assert from '../assert.js'
 import { expect, hex } from '../assert.js'
-import decode, { iter_decode, cbor_cursor, r_any, r_skip } from '../../src/decoder.js'
+import decode, { iter_decode, cbor_cursor, r_any, r_any_basic, r_skip, scan } from '../../src/decoder.js'
 import { prop, wire, malformed as malformed_cbor, well_formed as check } from './arbitraries.js'
 
 const U8 = bytes => Uint8Array.from(bytes)
@@ -50,6 +50,17 @@ export const well_formed = {
       assert.equal(n, bytes.length)
       expect(v, value)
     }),
+  'scan gives each item the value and bytes that r_any_basic reads': prop(wire, ({ bytes }) => {
+    const u8 = U8(bytes)
+    let e
+    for (e of scan({}, u8)) if ('v' in e) {
+      const c = cbor_cursor(u8, e.i0)
+      expect(e.v, r_any_basic(c))
+      assert.equal(e.i1, c.i)
+    }
+    assert.equal(e.i0, 0)
+    assert.equal(e.i1, bytes.length)
+  }),
   'r_skip moves past the same bytes, without indefinite lengths': prop(wire, ({ bytes }) => {
     const c = cbor_cursor(U8(bytes))
     try { r_skip(c) } catch (err) { return assert.ok(err instanceof SyntaxError, err) }

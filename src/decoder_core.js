@@ -13,8 +13,8 @@ import { _dv, _type_error, _cbor_err, _utf8dec, I } from './codec_common.js'
 // one to keep it apart, or to not keep the whole input in memory.
 //
 // All of them throw SyntaxError for malformed or truncated input, and for
-// indefinite lengths, which only `r_any` and others from `bind_any` support; and
-// TypeError for an item of another kind.
+// indefinite lengths, which only `r_any` and others from `bind_any`, `any1` and `scan`
+// support; and TypeError for an item of another kind.
 //
 // After a SyntaxError, `c.i > c.u8.length` tells truncated input from malformed. The
 // difference is how many more bytes are needed, at least: a header may turn out to need
@@ -244,13 +244,83 @@ const r_raw = c => {
  *   tag?: (z: ['tag', number | bigint, any]) => any,
  *   arr?: (z: any[]) => any,
  *   map?: (z: [any, any][]) => any,
+ *   open?: (z: any[], i1: number, m: number) => void,
  * }} CBOR_AnyResults
  *   What a reader from `bind_any` builds, each from what was read: an unassigned simple
  *   value, a tag with its content, the items of an array, and the pairs of a map,
  *   duplicate keys included. By default what is given. The result is used whatever it
  *   is, null and undefined included, but must not be a function, which is not checked:
  *   it would be taken for an item that is still open.
+ *
+ *   `open` builds nothing: it is called after the header of each tag, array or map, which
+ *   ends at `i1`, with the array that the content will be added to, and that `tag`, `arr`
+ *   or `map` is then given: empty, or `['tag', n]`. `m` is the major type: 4 for an array,
+ *   5 for a map, 6 for a tag.
  */
+/**
+ * @typedef {Required<Omit<CBOR_AnyResults, 'open'>> & Pick<CBOR_AnyResults, 'open'>} CBOR_AllResults
+ *   As `CBOR_AnyResults`, with only `open` optional.
+ */
+
+/**
+ * Builds what is given, for every kind: the defaults of `bind_any`, and a good starting
+ * point for the `res` of `any1`.
+ * @type {CBOR_AllResults}
+ */
+const res_basic = {simple:I, tag:I, arr:I, map:I}
+
+/**
+ * Reads one header, with the body of a string: a single item, or the start of a tag,
+ * array or map. The step that `bind_any` and `scan` repeat, for loops of your own.
+ *
+ *     const res = {...res_basic, map: z => new Map(z)}
+ *     let fn = any1(c, res)    // at 81 05: a closure, as the array is open
+ *     fn(any1(c, res))         // [5]
+ *
+ * @param {CBOR_Cursor} c
+ * @param {CBOR_AllResults} res what to build, with no defaults: `res_basic` is a good
+ *   starting point, as is or spread into your own
+ * @returns {any} the value when complete; else a closure to call with the next value
+ *   inside it, which returns the same
+ */
+function any1(c, res) {
+  let i = c.i, b = c.u8[i], m = b >> 5, info = b & 31
+  if (2 === m) return r_bstr(c)
+  if (3 === m) return r_tstr(c)
+  if (7 === m && info > 24 && info < 28) return r_float(c)
+
+  let /** @type {any} */ n // argument; undefined for an indefinite length
+  if (31 === info && (4 === m || 5 === m)) c.i++
+  else {
+    n = r_head(c)[1]
+    if (n > Number.MAX_SAFE_INTEGER) n = _dv(c.u8).getBigUint64(i+1) // was rounded
+  }
+
+  if (m < 2) return !m ? n : 'bigint' === typeof n ? -1n-n : -1-n
+  if (7 === m) return n > 19 && n < 24
+    ? [false, true, null, undefined][n-20]
+    : res.simple(['simple',n])
+
+  let /** @type {any} */ z = 6 === m ? ['tag', n] : [], /** @type {any} */ k
+  res.open?.(z,c.i,m)
+  if (6 === m) return /** @param {any} v */ v => (z.push(v), res.tag(z))
+
+  // whether another item or pair follows; moves past the break when there is none
+  let more = () => undefined === n ? 0xff !== c.u8[c.i] || void c.i++ : n-- > 0
+
+  if (4 === m) {
+    // CBOR Array
+    let next = () => more() ? item : res.arr(z)
+    let item = /** @param {any} v */ v => (z.push(v), next())
+    return next()
+  } else {
+    // CBOR Map
+    let next = () => more() ? key : res.map(z)
+    let key = /** @param {any} v */ v => (k = v, value)
+    let value = /** @param {any} v */ v => (z.push([k, v]), next())
+    return next()
+  }
+}
 
 /**
  * Create a reader of any one item, with all it contains, choosing what it builds.
@@ -271,63 +341,18 @@ const r_raw = c => {
  * @returns {CBOR_Reader<any>}
  */
 function bind_any(as_res) {
-  let /** @type {Required<CBOR_AnyResults>} */ res = {simple:I, tag:I, arr:I, map:I, ...as_res}
+  let res = {...res_basic, ...as_res}
 
   return function _any(c) {
     let /** @type {((v: any) => any)[]} */ stack = []
     for (;;) {
-      let v = _any1(c)
+      let v = any1(c, res)
       while ('function' !== typeof v) { // complete: give it to the item around it
         let fn = stack.pop()
         if (!fn) return v
         v = fn(v)
       }
       stack.push(v) // open: waits for the next value
-    }
-  }
-
-  /**
-   * Reads one header, with the body of a string: a single item, or the start of a tag,
-   * array or map.
-   * @param {CBOR_Cursor} c
-   * @returns {any} the value when complete; else a closure to call with the next value
-   *   inside it, which returns the same
-   */
-  function _any1(c) {
-    let i = c.i, b = c.u8[i], m = b >> 5, info = b & 31
-    if (2 === m) return r_bstr(c)
-    if (3 === m) return r_tstr(c)
-    if (7 === m && info > 24 && info < 28) return r_float(c)
-
-    let /** @type {any} */ n // argument; undefined for an indefinite length
-    if (31 === info && (4 === m || 5 === m)) c.i++
-    else {
-      n = r_head(c)[1]
-      if (n > Number.MAX_SAFE_INTEGER) n = _dv(c.u8).getBigUint64(i+1) // was rounded
-    }
-
-    if (m < 2) return !m ? n : 'bigint' === typeof n ? -1n-n : -1-n
-    if (7 === m) return n > 19 && n < 24
-      ? [false, true, null, undefined][n-20]
-      : res.simple(['simple',n])
-
-    if (6 === m) return /** @param {any} v */ v => res.tag(['tag', n, v])
-
-    let /** @type {any[]} */ z = [], /** @type {any} */ k
-    // whether another item or pair follows; moves past the break when there is none
-    let more = () => undefined === n ? 0xff !== c.u8[c.i] || void c.i++ : n-- > 0
-
-    if (4 === m) {
-      // CBOR Array
-      let next = () => more() ? item : res.arr(z)
-      let item = /** @param {any} v */ v => (z.push(v), next())
-      return next()
-    } else {
-      // CBOR Map
-      let next = () => more() ? key : res.map(z)
-      let key = /** @param {any} v */ v => (k = v, value)
-      let value = /** @param {any} v */ v => (z.push([k, v]), next())
-      return next()
     }
   }
 }
@@ -355,12 +380,80 @@ const r_any_obj = /* @__PURE__ */ bind_any({map: z => Object.fromEntries(z)})
  */
 const r_any_map = /* @__PURE__ */ bind_any({map: z => new Map(z)})
 
+
+//////////////////////////////////////////////////////
+// Scanning
+
+/**
+ * @typedef {{maj: string, i0: number, i1: number, v?: any, z?: any[]}} CBOR_ScanEvent
+ *   One step of a scan. For an item that is complete: its kind, its value `v` as
+ *   built, by default as `r_any_basic` does, and its bytes, from `i0` up to `i1`. For the
+ *   start of a tag, array or map: its kind with '0' appended, the bytes of its header, and
+ *   `z`, the array that its content will be added to, and its `v` built from: empty, or
+ *   `['tag', n]`. For a map, that is of `[key, value]` pairs, whatever `map` builds.
+ */
+/**
+ * @typedef {Omit<CBOR_AnyResults, 'open'> & {by_major?: string[]}} CBOR_ScanResults
+ *   What a scan builds, as for `bind_any`, but without `open`, which `scan` replaces with
+ *   its own. `by_major` names the kinds of items: by major type, 0..7, then 8 for false,
+ *   true, null and undefined, and 9 for floats; so 7 is only for unassigned simple values.
+ *   By default `['pos','neg','buf','str','arr','map','tag','simple','lit','flt']`.
+ */
+
+/**
+ * Iterate over the parts of the one item at `i`, in order: each tag, array and map as it
+ * starts, and every item as it completes, so after those inside it. Lazy: errors are
+ * thrown, as by `r_any`, only after the events before them. Ignores what follows the item;
+ * the last event has its end, as `i1`.
+ *
+ *     for (let e of scan({}, u8_flat(h_arr2, int(1), tstr('a')))) ...
+ *     // {maj: 'arr0', i0: 0, i1: 1, z: []}
+ *     // {maj: 'pos', i0: 1, i1: 2, v: 1}
+ *     // {maj: 'str', i0: 2, i1: 4, v: 'a'}
+ *     // {maj: 'arr', i0: 0, i1: 4, v: [1, 'a']}
+ *
+ * @param {CBOR_ScanResults} as_res what to build, where not the default, and the names of
+ *   the kinds; `{}` for all the defaults
+ * @param {Uint8Array} u8
+ * @param {number} [i] where the item starts
+ * @returns {Generator<CBOR_ScanEvent, any, unknown>} returns the value of the item, the
+ *   same as the last `v`
+ */
+function * scan(as_res, u8, i=0) {
+  let /** @type {{i1: number, z: any[]} | null | undefined} */ _opener
+  let /** @type {CBOR_AllResults} */ res = {...res_basic, ...as_res, open(z,i1) { _opener = {i1,z} }}
+  let by_major = as_res?.by_major ?? ['pos','neg','buf','str','arr','map','tag','simple','lit','flt']
+
+  let c = cbor_cursor(u8, i) // self-contained cursor for independent iteration
+  let /** @type {[fn: (v: any) => any, maj: string, i0: number][]} */ stack = []
+  for (;;) {
+    let i0 = c.i, b = u8[i0]
+    let maj = by_major[b < 0xf4 || 0xf8 === b ? b >> 5 : b < 0xf8 ? 8 : 9]
+    let v = any1(c, res)
+    if (_opener) {
+      yield {maj: maj+'0', i0, ..._opener}
+      _opener = null // reset
+    }
+
+    while ('function' !== typeof v) { // complete: give it to the item around it
+      yield {maj, i0, i1: c.i, v}
+      let top = stack.pop(), fn
+      if (!top) return v
+      ;[fn, maj, i0] = top
+      v = fn(v)
+    }
+    stack.push([v, maj, i0]) // open: waits for the next value
+  }
+}
+
 export {
   cbor_cursor, r_end, r_peek,
   r_head, rh_arr, rh_map, r_tag,
   r_int, r_bstr, r_tstr, r_bool, r_float,
   r_array, r_map, r_pairs,
   r_skip, r_raw,
-  bind_any, r_any_basic, r_any_obj,
+  any1, res_basic, bind_any,
+  r_any_basic, r_any_obj,
   r_any_map, r_any_map as r_any,
+  scan,
 }

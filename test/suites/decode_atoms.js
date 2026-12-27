@@ -7,6 +7,7 @@ import {
 import {
   cbor_cursor, r_end, r_peek, r_head, rh_arr, rh_map, r_tag, r_int, r_bstr, r_tstr, r_bool, r_float,
   r_array, r_map, r_pairs, r_skip, r_raw, r_any, r_any_basic, bind_any,
+  any1, res_basic, scan,
 } from '../../src/decoder_core.js'
 
 // Read one item, which must be all of the input
@@ -147,6 +148,24 @@ export const r_any_ = {
     const pairs = [[2, 1], [1, 1], [2, 3]]
     assert.equal(read(bind_any({ map: z => z }), map(pairs, int)).join(';'), '2,1;1,1;2,3')
   },
+  'open is given each array as it starts, where its header ends, and the major type'() {
+    const got = [], zs = []
+    const open = (z, i1, m) => { zs.push(z); got.push(`${m}:${z}@${i1}`) }
+    const v = read(bind_any({ open }), h_arr2, tag(24), 5, h_map1, 1, 2)
+    assert.equal(got.join(' '), '4:@1 6:tag,24@3 5:@5')
+    assert.ok(zs[0] === v && zs[1] === v[0] && zs[2] === v[1])
+  },
+  'any1 reads one step, with res_basic or built from it'() {
+    const res = { ...res_basic, arr: z => new Set(z) }
+    for (const [r, want] of [[res_basic, Array], [res, Set]]) {
+      const c = cbor_cursor(U8.of(0x81, 5, 0x80)), fn = any1(c, r)
+      assert.equal(c.i, 1)
+      const v = fn(any1(c, r))
+      assert.ok(v instanceof want && 5 === [...v][0])
+      assert.ok(any1(c, r) instanceof want) // empty: complete at once
+      r_end(c)
+    }
+  },
   'moves past exactly one item'() {
     const c = cbor_cursor(u8_flat(NESTED, 7))
     r_any(c)
@@ -158,6 +177,62 @@ export const r_any_ = {
   'indefinite-length strings, and breaks elsewhere, throw SyntaxError'() {
     for (const b of [[0x5f, 0x41, 1, 0xff], [0x7f, 0xff], [0xff], [0x81, 0xff], [0xc1, 0xff], [0xbf, 1, 0xff]])
       assert.throws(() => read(r_any, U8.from(b)), SyntaxError, b.join())
+  },
+}
+
+// Events as text: kind, bytes from-to, and value
+const events = (u8, i) => [...scan({}, u8, i)].map(e => `${e.maj} ${e.i0}-${e.i1} ${JSON.stringify(e.v ?? null)}`).join('; ')
+
+export const scan_ = {
+  'yields containers as they start, and items as they complete': () =>
+    assert.equal(events(u8_flat(NESTED)), [
+      'arr0 0-1 null', 'map0 1-2 null', 'str 2-4 "a"', 'arr0 4-5 null', 'pos 5-6 1', 'pos 6-7 2',
+      'arr 4-7 [1,2]', 'map 1-7 [["a",[1,2]]]', 'tag0 7-8 null', 'flt 8-17 1.1',
+      'tag 7-17 ["tag",1,1.1]', 'arr 0-17 [[["a",[1,2]]],["tag",1,1.1]]'].join('; ')),
+  'empty containers start and complete'() {
+    for (const [b, want] of [
+      [[0x80], 'arr0 0-1 null; arr 0-1 []'], [[0xa0], 'map0 0-1 null; map 0-1 []'],
+      [[0x9f, 0xff], 'arr0 0-1 null; arr 0-2 []'], [[0xbf, 0xff], 'map0 0-1 null; map 0-2 []'],
+    ]) assert.equal(events(U8.from(b)), want)
+  },
+  'the start of a container has the array that becomes its value'() {
+    const es = [...scan({}, u8_flat(h_arr2, 1, 2))]
+    assert.equal(es[0].z, es.at(-1).v)
+    assert.equal(scan({}, u8_flat(tag(24), 0)).next().value.z.join(), 'tag,24')
+  },
+  'kinds, by default and as given'() {
+    const u8s = [[0], [0x20], [0x40], [0x60], [0x80], [0xa0], [0xc1, 0], [0xe0], [0xf3], [0xf8, 32],
+      [0xf4], [0xf5], [0xf6], [0xf7], [0xf9, 0, 0], [0xfa, 0, 0, 0, 0], [0xfb, 0, 0, 0, 0, 0, 0, 0, 0]].map(b => U8.from(b))
+    const kinds = as_res => u8s.map(u8 => [...scan(as_res, u8)].at(-1).maj).join()
+    assert.equal(kinds({}), 'pos,neg,buf,str,arr,map,tag,simple,simple,simple,lit,lit,lit,lit,flt,flt,flt')
+    assert.equal(kinds({ by_major: [...'abcdefghij'] }), 'a,b,c,d,e,f,g,h,h,h,i,i,i,i,j,j,j')
+  },
+  'as_res chooses what is built, from the same z, but not open'() {
+    let opened = 0
+    const as_res = { map: z => new Map(z), arr: z => z.length, open: () => opened++ }
+    const es = [...scan(as_res, u8_flat(h_map1, 1, h_arr2, 5, 6))]
+    assert.equal(es.map(e => e.maj).join(), 'map0,pos,arr0,pos,pos,arr,map')
+    assert.equal(es.at(-2).v, 2)
+    assert.equal(es.at(-1).v.get(1), 2)
+    assert.equal(JSON.stringify(es[0].z), '[[1,2]]')
+    assert.equal(opened, 0)
+  },
+  'scans do not share state'() {
+    const u8 = u8_flat(NESTED), a = scan({}, u8), b = scan({}, u8), got = [[], []]
+    for (let x, y; x = a.next(), y = b.next(), !x.done;) { got[0].push(x.value); got[1].push(y.value) }
+    for (const es of got) assert.equal(JSON.stringify(es), JSON.stringify([...scan({}, u8)]))
+  },
+  'starts at an index, and ignores what follows the item': () =>
+    assert.equal(events(U8.of(9, 0x81, 1, 0xff), 1), 'arr0 1-2 null; pos 2-3 1; arr 1-3 [1]'),
+  'errors come after the events before them'() {
+    const it = scan({}, U8.of(0x82, 1))
+    assert.equal([it.next(), it.next()].map(e => e.value.maj).join(), 'arr0,pos')
+    assert.throws(() => it.next(), SyntaxError)
+    for (const b of [[], [0xff], [0x5f, 0xff], [0xbf, 1, 0xff], [0xfc]])
+      assert.throws(() => [...scan({}, U8.from(b))], SyntaxError, b.join())
+  },
+  'nesting does not use the call stack'() {
+    for (const [, u8] of nested(1e5)) for (const e of scan({}, u8)) e.maj
   },
 }
 
