@@ -3,12 +3,6 @@ const U8 = Uint8Array, AB = ArrayBuffer, DV = DataView;
 /** @type {() => never} */
 const _type_error = () => { throw new TypeError }
 
-/**
- * Throws the error for malformed or truncated input.
- * @type {() => never}
- */
-const _cbor_err = () => { throw new SyntaxError('cbor') }
-
 const _utf8dec = /* @__PURE__ */ new TextDecoder('utf-8', {ignoreBOM: true})
 
 /**
@@ -92,6 +86,6 @@ const u8_flat = (...parts) =>
 const I = x=>x
 
 export {
-  U8, AB, DV, _u8, _dv, _type_error, _cbor_err, _utf8dec,
+  U8, AB, DV, _u8, _dv, _type_error, _utf8dec,
   I, u8_flat, u8_concat,
 }

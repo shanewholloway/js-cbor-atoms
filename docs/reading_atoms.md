@@ -38,6 +38,7 @@ there, and moves the cursor past it.
 | `r_skip(c)` | nothing: moves past any one item, with all it contains | |
 | `r_raw(c)` | the bytes of any one item, as a view of the input | |
 | `scan(as_res, u8, i=0)` | the parts of any one item, as [events](#scanning); takes the input, not a cursor | |
+| `cbor_explain(err, u8)` | nothing: adds [why](#errors-and-limits) to an error | |
 | `r_end(c)` | nothing: checks that the input ends here | |
 
 `n` is optional for the headers. If you give it, any other number throws. After a
@@ -110,12 +111,12 @@ what it would be given:
 | `arr` | an array of the items |
 | `map` | an array of `[key, value]` pairs, duplicates included |
 | `tag` | `['tag', n, value]` |
-| `simple` | `['simple', n]`, for an unassigned simple value |
 | `open` | `(z, i1, m)`, at the start of each array, map or tag; its result is not used |
 
 So without `map`, maps are arrays of pairs; use `map: z => new Map(z)` for a `Map`.
 
-These may return anything but a function.
+These may return anything but a function. Other items are always read as the values that
+`decode` gives, such as `['simple', n]` for an unassigned simple value.
 
 `open` is for watching, not building. `z` is the array that `arr`, `map` or `tag` will be
 given: still empty, or `['tag', n]`. `i1` is where the header ends, and `m` the major type:
@@ -135,10 +136,10 @@ import { scan } from 'cbor-atoms/decoder_core.js'
 
 for (let e of scan({}, Uint8Array.of(0x82, 1, 0x61, 0x61)))
   console.log(e)
-// {maj: 'arr0', i0: 0, i1: 1, z: []}
-// {maj: 'pos', i0: 1, i1: 2, v: 1}
-// {maj: 'str', i0: 2, i1: 4, v: 'a'}
-// {maj: 'arr', i0: 0, i1: 4, v: [1, 'a']}
+// {maj: 'array0', i0: 0, i1: 1, z: []}
+// {maj: 'uint', i0: 1, i1: 2, v: 1}
+// {maj: 'text', i0: 2, i1: 4, v: 'a'}
+// {maj: 'array', i0: 0, i1: 4, v: [1, 'a']}
 ```
 
 | | |
@@ -157,12 +158,15 @@ of items that start.
 true, null and undefined, and for floats. The defaults are:
 
 ```js
-scan({ by_major: ['pos', 'neg', 'buf', 'str', 'arr', 'map', 'tag', 'simple', 'lit', 'flt'] }, u8)
+scan({ by_major: ['uint', 'nint', 'bytes', 'text', 'array', 'map', 'tag', 'simple', 'literal', 'float'] }, u8)
 ```
 
 `scan` reads one item, and ignores what follows; the last event's `i1` is where that
 starts. Errors are thrown after the events before them. Values are built as it goes, so
 scanning takes as much memory as decoding.
+
+[`cbor_scan.html`](../examples/cbor_scan.html) shows these events for any CBOR you give
+it, as a debugger would.
 
 ## Your own loop
 
@@ -203,6 +207,24 @@ for arrays and maps but not strings.
 After a `SyntaxError`, `c.i > c.u8.length` tells truncated input from malformed, and the
 difference is how many more bytes are needed, at least; see
 [Streams](./decoding.md#streams). Otherwise, don't use the cursor after an error.
+
+A `SyntaxError` from any reader, and so from `decode`, also has `i0`, where the item that
+failed starts, and `i1`, where reading it stopped. `cbor_explain` adds `why`, as text for people. Give it the input too, which the
+error does not keep:
+
+```js
+import { decode, cbor_explain } from 'cbor-atoms/decoder.js'
+
+let u8 = Uint8Array.of(0x82, 1, 0x19, 1)
+try { decode(u8) }
+catch (err) {
+  cbor_explain(err, u8)  // returns err
+  err.i0                 // 2
+  err.why                // 'truncated: at least 1 more byte needed'
+}
+```
+
+It returns any other error unchanged, such as a `TypeError`.
 
 ## Complete examples
 

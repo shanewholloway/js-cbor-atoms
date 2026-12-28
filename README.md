@@ -72,7 +72,8 @@ of `DataView`, for 16-bit floats.
 
 For complete programs, see the COSE examples:
 [`cose_sign1.js`](./examples/cose_sign1.js) for signatures and
-[`cose_mac0.js`](./examples/cose_mac0.js) for MACs.
+[`cose_mac0.js`](./examples/cose_mac0.js) for MACs. To inspect CBOR in a browser,
+serve the repository over HTTP and open [`cbor_scan.html`](./examples/cbor_scan.html).
 
 ## Testing
 

@@ -1,4 +1,4 @@
-import { _dv, _type_error, _cbor_err, _utf8dec, I } from './codec_common.js'
+import { _dv, _type_error, _utf8dec, I } from './codec_common.js'
 
 // Reading atoms: the reverse of the atoms in encoder_core.js, for data whose shape you
 // know. Each reads one thing and moves the cursor past it: `r_int` reads what `int`
@@ -20,10 +20,14 @@ import { _dv, _type_error, _cbor_err, _utf8dec, I } from './codec_common.js'
 // difference is how many more bytes are needed, at least: a header may turn out to need
 // a body too. To try again with more input, start over from the first byte of the item.
 // Otherwise, the position of the cursor after an error is unspecified.
+//
+// A SyntaxError also has where: `i0`, the start of the item that failed, and `i1`, the
+// cursor after it. `cbor_explain` adds why.
 
 /**
- * @typedef {{u8: Uint8Array, i: number}} CBOR_Cursor
- *   The input, and the index of the next item in it.
+ * @typedef {{u8: Uint8Array, i: number, i0?: number}} CBOR_Cursor
+ *   The input, and the index of the next item in it. Readers set `i0` to the start of the
+ *   item they are reading, for errors.
  */
 /**
  * @template T
@@ -53,18 +57,29 @@ const r_peek = c => c.u8[c.i] >> 5
 // Headers
 
 /**
+ * Throws the `CBOR_Error` for malformed or truncated input, in the item at `c.i0`. So what
+ * reads the first byte of an item must set that: `r_head`, or else the reader itself.
+ * @type {(c: CBOR_Cursor) => never}
+ */
+const _cbor_err = c => {
+  let e = /** @type {any} */ (SyntaxError('cbor'))
+  e.i0 = c.i0; e.i1 = c.i
+  throw e
+}
+
+/**
  * Any header, as its major type, 0..7, and argument. Arguments above 2**53 - 1 are
  * rounded; for a float, the argument is its bits.
  * @param {CBOR_Cursor} c
  * @returns {[m: number, n: number]}
  */
 function r_head(c) {
-  let b = c.u8[c.i++], n = b & 31
-  if (undefined === b || n > 27) _cbor_err() // truncated; or reserved, indefinite or break
+  let b = c.u8[c.i0 = c.i++], n = b & 31
+  if (undefined === b || n > 27) _cbor_err(c) // truncated; or reserved, indefinite or break
   if (n > 23) {
     let w = 1 << n-24
     for (n = 0; w--;) n = n*256 + c.u8[c.i++]
-    if (n !== n || 0xf8 === b && n < 32) _cbor_err() // truncated: undefined made it NaN; or invalid simple
+    if (n !== n || 0xf8 === b && n < 32) _cbor_err(c) // truncated: undefined made it NaN; or invalid simple
   }
   return [b >> 5, n]
 }
@@ -118,24 +133,31 @@ const r_int = c => {
  */
 const _skip = (c, n) => {
   let i = c.i
-  if ((c.i += n) > c.u8.length) _cbor_err() // truncated
+  if ((c.i += n) > c.u8.length) _cbor_err(c) // truncated
   return i
 }
+
+/**
+ * The bytes of a string that must have major type `m`, as a view of the input.
+ * @type {(c: CBOR_Cursor, m: number) => Uint8Array}
+ */
+const _str = (c, m) => c.u8.subarray(_skip(c, _arg(c, m)), c.i)
 
 /**
  * Byte string, as a Uint8Array view of the input: do not change either.
  * @type {CBOR_Reader<Uint8Array>}
  */
-const r_bstr = c => c.u8.subarray(_skip(c, _arg(c, 2)), c.i)
+const r_bstr = c => _str(c, 2)
 
 /**
  * Text string. Invalid UTF-8 is replaced with U+FFFD.
  * @type {CBOR_Reader<string>}
  */
-const r_tstr = c => _utf8dec.decode(c.u8.subarray(_skip(c, _arg(c, 3)), c.i))
+const r_tstr = c => _utf8dec.decode(_str(c, 3))
 
 /** @type {CBOR_Reader<boolean>} */
 const r_bool = c => {
+  c.i0 = c.i
   let b = c.u8[_skip(c, 1)]
   return 0xf5 === b || (0xf4 !== b ? _type_error() : false)
 }
@@ -145,6 +167,7 @@ const r_bool = c => {
  * @type {CBOR_Reader<number>}
  */
 const r_float = c => {
+  c.i0 = c.i
   let b = c.u8[_skip(c, 1)], w = b - 0xf9 // 0, 1, 2: f16, f32, f64
   if (!(w >= 0 && w < 3)) _type_error()
   let dv = _dv(c.u8), i = _skip(c, 2 << w)
@@ -240,17 +263,17 @@ const r_raw = c => {
 
 /**
  * @typedef {{
- *   simple?: (z: ['simple', number]) => any,
  *   tag?: (z: ['tag', number | bigint, any]) => any,
  *   arr?: (z: any[]) => any,
  *   map?: (z: [any, any][]) => any,
  *   open?: (z: any[], i1: number, m: number) => void,
  * }} CBOR_AnyResults
- *   What a reader from `bind_any` builds, each from what was read: an unassigned simple
- *   value, a tag with its content, the items of an array, and the pairs of a map,
- *   duplicate keys included. By default what is given. The result is used whatever it
- *   is, null and undefined included, but must not be a function, which is not checked:
- *   it would be taken for an item that is still open.
+ *   What a reader from `bind_any` builds, each from what was read: a tag with its content,
+ *   the items of an array, and the pairs of a map, duplicate keys included. By default
+ *   what is given. The result is used whatever it is, null and undefined included, but
+ *   must not be a function, which is not checked: it would be taken for an item that is
+ *   still open. Other items are always read as the same values; an unassigned simple value
+ *   as `['simple', n]`.
  *
  *   `open` builds nothing: it is called after the header of each tag, array or map, which
  *   ends at `i1`, with the array that the content will be added to, and that `tag`, `arr`
@@ -263,11 +286,11 @@ const r_raw = c => {
  */
 
 /**
- * Builds what is given, for every kind: the defaults of `bind_any`, and a good starting
+ * Builds what is given, for tags, arrays and maps: the defaults of `bind_any`, and a good starting
  * point for the `res` of `any1`.
  * @type {CBOR_AllResults}
  */
-const res_basic = {simple:I, tag:I, arr:I, map:I}
+const res_basic = {tag:I, arr:I, map:I}
 
 /**
  * Reads one header, with the body of a string: a single item, or the start of a tag,
@@ -282,44 +305,49 @@ const res_basic = {simple:I, tag:I, arr:I, map:I}
  *   starting point, as is or spread into your own
  * @returns {any} the value when complete; else a closure to call with the next value
  *   inside it, which returns the same
+ * @throws {SyntaxError} for malformed or truncated input, as a `CBOR_Error`
  */
 function any1(c, res) {
-  let i = c.i, b = c.u8[i], m = b >> 5, info = b & 31
-  if (2 === m) return r_bstr(c)
-  if (3 === m) return r_tstr(c)
-  if (7 === m && info > 24 && info < 28) return r_float(c)
+  const b = c.u8[c.i], m = b >> 5
+  if (2 === m) return _str(c, 2) // r_bstr(c)
+  if (3 === m) return _utf8dec.decode(_str(c, 3)) // r_tstr(c)
+  if (b > 0xf8 && b < 0xfc) return r_float(c) // f9, fa, fb
 
   let /** @type {any} */ n // argument; undefined for an indefinite length
-  if (31 === info && (4 === m || 5 === m)) c.i++
+  if (0x9f === b || 0xbf === b) c.i++ // indefinite array or map
   else {
     n = r_head(c)[1]
-    if (n > Number.MAX_SAFE_INTEGER) n = _dv(c.u8).getBigUint64(i+1) // was rounded
+    if (n > Number.MAX_SAFE_INTEGER) {
+      n = _dv(c.u8).getBigUint64(c.i-8) // was rounded
+      if (m < 2) return m ? ~n : n // bigint and negative bigint
+    }
   }
 
-  if (m < 2) return !m ? n : 'bigint' === typeof n ? -1n-n : -1-n
+  if (m < 2) return m ? -1-n : n
   if (7 === m) return n > 19 && n < 24
-    ? [false, true, null, undefined][n-20]
-    : res.simple(['simple',n])
+    ? [false, true, null][n-20] // 23, undefined, is past the end
+    : ['simple', n]
 
-  let /** @type {any} */ z = 6 === m ? ['tag', n] : [], /** @type {any} */ k
+  const t=n
+  let /** @type {any} */ z = m<6 ? []
+    : ['tag', (n=1,t)] // tag is a 1-item container; reset n=1
   res.open?.(z,c.i,m)
-  if (6 === m) return /** @param {any} v */ v => (z.push(v), res.tag(z))
 
-  // whether another item or pair follows; moves past the break when there is none
-  let more = () => undefined === n ? 0xff !== c.u8[c.i] || void c.i++ : n-- > 0
-
-  if (4 === m) {
-    // CBOR Array
-    let next = () => more() ? item : res.arr(z)
-    let item = /** @param {any} v */ v => (z.push(v), next())
-    return next()
-  } else {
+  let /** @type {(e: any) => any} */ f = // takes the next item, or key
     // CBOR Map
-    let next = () => more() ? key : res.map(z)
-    let key = /** @param {any} v */ v => (k = v, value)
-    let value = /** @param {any} v */ v => (z.push([k, v]), next())
-    return next()
-  }
+    5 === m ? k => /** @param {any} v */ v => (z.push([k, v]), next())
+    // CBOR Array, or the content of a tag
+    : v => (z.push(v), next())
+
+  // whether another item or pair follows: if definite, consume one from the count;
+  // else look for the break, and move past it when found
+  let next = () =>
+    (null == t ? 0xff !== c.u8[c.i] || void c.i++ : n-- > 0)
+      ? f // if more, read next
+    : m<5 ? res.arr(z)
+    : m<6 ? res.map(z)
+    : res.tag(z)
+  return next()
 }
 
 /**
@@ -393,11 +421,11 @@ const r_any_map = /* @__PURE__ */ bind_any({map: z => new Map(z)})
  *   `['tag', n]`. For a map, that is of `[key, value]` pairs, whatever `map` builds.
  */
 /**
- * @typedef {Omit<CBOR_AnyResults, 'open'> & {by_major?: string[]}} CBOR_ScanResults
+ * @typedef {Omit<CBOR_AnyResults, 'open'> & {by_major?: Iterable<string>}} CBOR_ScanResults
  *   What a scan builds, as for `bind_any`, but without `open`, which `scan` replaces with
  *   its own. `by_major` names the kinds of items: by major type, 0..7, then 8 for false,
  *   true, null and undefined, and 9 for floats; so 7 is only for unassigned simple values.
- *   By default `['pos','neg','buf','str','arr','map','tag','simple','lit','flt']`.
+ *   By default `['uint','nint','bytes','text','array','map','tag','simple','literal','float']`.
  */
 
 /**
@@ -407,10 +435,10 @@ const r_any_map = /* @__PURE__ */ bind_any({map: z => new Map(z)})
  * the last event has its end, as `i1`.
  *
  *     for (let e of scan({}, u8_flat(h_arr2, int(1), tstr('a')))) ...
- *     // {maj: 'arr0', i0: 0, i1: 1, z: []}
- *     // {maj: 'pos', i0: 1, i1: 2, v: 1}
- *     // {maj: 'str', i0: 2, i1: 4, v: 'a'}
- *     // {maj: 'arr', i0: 0, i1: 4, v: [1, 'a']}
+ *     // {maj: 'array0', i0: 0, i1: 1, z: []}
+ *     // {maj: 'uint', i0: 1, i1: 2, v: 1}
+ *     // {maj: 'text', i0: 2, i1: 4, v: 'a'}
+ *     // {maj: 'array', i0: 0, i1: 4, v: [1, 'a']}
  *
  * @param {CBOR_ScanResults} as_res what to build, where not the default, and the names of
  *   the kinds; `{}` for all the defaults
@@ -422,14 +450,15 @@ const r_any_map = /* @__PURE__ */ bind_any({map: z => new Map(z)})
 function * scan(as_res, u8, i=0) {
   let /** @type {{i1: number, z: any[]} | null | undefined} */ _opener
   let /** @type {CBOR_AllResults} */ res = {...res_basic, ...as_res, open(z,i1) { _opener = {i1,z} }}
-  let by_major = as_res?.by_major ?? ['pos','neg','buf','str','arr','map','tag','simple','lit','flt']
+  let _by_major = [... as_res?.by_major ??
+    ['uint','nint','bytes','text','array','map','tag','simple','literal','float'] ]
 
   let c = cbor_cursor(u8, i) // self-contained cursor for independent iteration
   let /** @type {[fn: (v: any) => any, maj: string, i0: number][]} */ stack = []
   for (;;) {
     let i0 = c.i, b = u8[i0]
-    let maj = by_major[b < 0xf4 || 0xf8 === b ? b >> 5 : b < 0xf8 ? 8 : 9]
-    let v = any1(c, res)
+    let v, maj = _by_major[b < 0xf4 || 0xf8 === b ? b >> 5 : b < 0xf8 ? 8 : 9]
+    v = any1(c, res)
     if (_opener) {
       yield {maj: maj+'0', i0, ..._opener}
       _opener = null // reset
@@ -446,6 +475,47 @@ function * scan(as_res, u8, i=0) {
   }
 }
 
+
+//////////////////////////////////////////////////////
+// Errors
+
+/**
+ * @typedef {SyntaxError & {i0: number, i1: number, why?: string}} CBOR_Error
+ *   Malformed or truncated input, as thrown by every reader. `i0` is where the item that
+ *   failed starts, and `i1` where reading it stopped: past the end of truncated input, by
+ *   the bytes needed at least. `cbor_explain` adds `why`.
+ */
+
+/**
+ * Adds `why` to a SyntaxError from any reader: what is wrong with the item at `err.i0`,
+ * as text for people. Separate, so that only a bundle that uses it has the texts. Any
+ * other error is returned unchanged, also the TypeError for an item of another kind.
+ *
+ *     try { decode(u8) }
+ *     catch (err) { throw cbor_explain(err, u8) }
+ *     // SyntaxError: cbor {i0: 1, i1: 3, why: 'truncated: at least 1 more byte needed'}
+ *
+ * @template E
+ * @param {E} err
+ * @param {Uint8Array} u8 the input that was read, which the error does not keep
+ * @returns {E} `err` itself, to throw again
+ */
+function cbor_explain(err, u8) {
+  let e = /** @type {any} */ (err), i0 = e?.i0
+  if (undefined === i0) return err
+
+  let b = u8[i0], info = b & 31, missing = e.i1 - u8.length
+  e.why =
+    missing > 0 ? `truncated: at least ${missing} more byte${missing > 1 ? 's' : ''} needed`
+    : 0xff === b ? 'break where an item should start'
+    : 0x5f === b || 0x7f === b ? 'indefinite-length strings are not supported'
+    : 0x9f === b || 0xbf === b ? 'indefinite length, where only a definite one is supported'
+    : 0xf8 === b ? 'simple value below 32 in two bytes'
+    : 31 === info ? 'indefinite length on a kind that has none'
+    : `reserved additional information ${info}`
+  return err
+}
+
 export {
   cbor_cursor, r_end, r_peek,
   r_head, rh_arr, rh_map, r_tag,
@@ -455,5 +525,5 @@ export {
   any1, res_basic, bind_any,
   r_any_basic, r_any_obj,
   r_any_map, r_any_map as r_any,
-  scan,
+  scan, cbor_explain,
 }
