@@ -1,3 +1,4 @@
+import { U8 } from './codec_common.js'
 import { cbor_cursor, r_any, r_end } from './decoder_core.js'
 
 /** @import { CBOR_Reader } from './decoder_core.js' */
@@ -59,7 +60,21 @@ function * iter_decode_with(r_fn, u8) {
  */
 const iter_decode = u8 => iter_decode_with(r_any, u8)
 
+/**
+ * Whether `v`, a decoded value, is a tag 24 with embedded CBOR: `['tag', 24, Uint8Array]`,
+ * as `r_any` and `scan` build it. The reverse of `tag_cbor` in encoder.js. Does not check
+ * that the bytes are CBOR.
+ *
+ *     if (is_tag_cbor(v)) v = decode(v[2])
+ *
+ * @param {any} v
+ * @returns {v is ['tag', 24, Uint8Array]}
+ */
+const is_tag_cbor = v =>
+  Array.isArray(v) && 3 === v.length && 'tag' === v[0] && 24 === v[1] && v[2] instanceof U8
+
 export {
   decode, decode as default, decode_with,
   iter_decode, iter_decode_with,
+  is_tag_cbor,
 }

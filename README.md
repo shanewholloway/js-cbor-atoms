@@ -42,6 +42,7 @@ u8_flat(map([[1, 'a'], [2, 'b']], int, tstr))   // a2 01 61 61 02 61 62
 | `cbor-atoms/encoder_core.js` | atoms, and a smaller `encode` without specific tags |
 | `cbor-atoms/decoder.js` | `decode` and `iter_decode` for whole documents, `decode_with` and `iter_decode_with` to choose the reader, and all the reading atoms |
 | `cbor-atoms/decoder_core.js` | atoms for reading data of a known shape, and parts of any shape |
+| `cbor-atoms/decode_diag.js` | `diag`: CBOR as readable [diagnostic notation](./docs/diagnostics.md), with optional colors |
 
 Sizes are listed in [Module Size](./docs/compressed.md). TypeScript declarations
 are included.
@@ -69,6 +70,7 @@ of `DataView`, for 16-bit floats.
 - [Decoding](./docs/decoding.md): decode documents, sequences and streams
 - [Reading atoms](./docs/reading_atoms.md): read your own data structure, item by item,
   or choose what decoding builds
+- [Diagnostics](./docs/diagnostics.md): print CBOR for people to read, in a terminal or browser
 
 For complete programs, see the COSE examples:
 [`cose_sign1.js`](./examples/cose_sign1.js) for signatures and

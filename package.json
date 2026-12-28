@@ -42,6 +42,10 @@
       "types": "./types/decoder.d.ts",
       "default": "./src/decoder.js"
     },
+    "./decode_diag.js": {
+      "types": "./types/decode_diag.d.ts",
+      "default": "./src/decode_diag.js"
+    },
     "./package.json": "./package.json"
   },
   "files": [

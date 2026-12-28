@@ -10,8 +10,9 @@ import * as encoder_core from '../src/encoder_core.js'
 import * as encoder from '../src/encoder.js'
 import * as decoder_core from '../src/decoder_core.js'
 import * as decoder from '../src/decoder.js'
+import * as decode_diag from '../src/decode_diag.js'
 
-const MODULES = { encoder_core, encoder, decoder_core, decoder }
+const MODULES = { encoder_core, encoder, decoder_core, decoder, decode_diag }
 
 const path_of = module => `./src/${module}.js`
 
@@ -82,7 +83,9 @@ const BUDGETS = {
   },
   decoder_core: DECODER,
   decoder: { ...DECODER, 
-    decode_with: 155, iter_decode_with: 155, decode: 1840, iter_decode: 1840, default: 1840 },
+    decode_with: 155, iter_decode_with: 155, decode: 1840, iter_decode: 1840, default: 1840,
+    is_tag_cbor: 135 },
+  decode_diag: { iter_diag: 6025, diag: 6100, diag_ansi: 6265, diag_console: 6510, diag_log: 6970, diag_tags: 1580 },
 }
 const CONSTANT_BUDGET = 35 // p1, v_true, h_brk...
 
@@ -120,6 +123,13 @@ const FEATURES = {
   'encoding by typeof': ['symbol:', ENCODES],
   'object traversal': ['Object.entries', ['obj', 'obj_entries', ...ENCODES]],
 }
+// the same, for decode_diag.js
+const DIAG_FEATURES = {
+  'ANSI colors': ['\x1b', ['diag_ansi', 'diag_log']],
+  'CSS colors': ['color:#', ['diag_console', 'diag_log']],
+  'terminal detection': ['isTTY', ['diag_log']],
+  'tag descriptions': ['COSE_', ['diag_tags']],
+}
 const exports_with = async (module, text) => {
   const names = Object.keys(MODULES[module])
   const has = await Promise.all(names.map(async n => (await bundle_of(module, n)).includes(text)))
@@ -130,6 +140,13 @@ export const features = {
   ...Object.fromEntries(Object.entries(FEATURES).map(([feature, [text, names]]) =>
     [`${feature}: only in ${names.join(', ')}`, async () =>
       assert.equal(await exports_with('encoder', text), [...names].sort().join())])),
+  ...Object.fromEntries(Object.entries(DIAG_FEATURES).map(([feature, [text, names]]) =>
+    [`${feature}: only in ${names.join(', ')}`, async () => {
+      // an escape character may be minified either way
+      const found = await Promise.all((text === '\x1b' ? [text, '\\x1B', '\\x1b'] : [text])
+        .map(t => exports_with('decode_diag', t)))
+      assert.equal(found.filter(Boolean).join(), [...names].sort().join())
+    }])),
   async 'encoder_core.js never includes typed array tags, dates or bignums'() {
     for (const text of ['BigUint64Array', 'toISOString', 'getTime', 'fromHex'])
       assert.equal(await exports_with('encoder_core', text), '', text)
@@ -188,6 +205,11 @@ export const still_works = {
       const [encode] = run(await bundle_of(module, 'encode'))
       assert.bytes(encode(VALUE), assert.hex(encoder_core.encode(VALUE)), module)
     }
+  },
+  async 'diag'() {
+    const u8 = encoder_core.encode(VALUE)
+    const [diag] = run(await bundle_of('decode_diag', 'diag'))
+    assert.equal(diag(u8), decode_diag.diag(u8))
   },
   async 'decode'() {
     const u8 = encoder_core.encode(VALUE)

@@ -28,6 +28,18 @@ Tags are not interpreted, so what `encode` writes with a tag, such as a `Date`,
 does not come back as one: you get `['tag', 0, '1970-01-01T00:00:00.000Z']`. See
 [Parts of any shape](./reading_atoms.md#parts-of-any-shape) to convert them while decoding.
 
+Tag 24 holds embedded CBOR, as `tag_cbor` writes it, and is left as bytes too.
+`is_tag_cbor(v)` tells whether a decoded value is one, so that you can decode its content:
+
+```js
+import { decode, is_tag_cbor } from 'cbor-atoms/decoder.js'
+
+let v = decode(Uint8Array.of(0xd8, 24, 0x42, 0x81, 1))  // ['tag', 24, Uint8Array [0x81, 1]]
+if (is_tag_cbor(v)) v = decode(v[2])                    // [1]
+```
+
+It does not check that the bytes are CBOR.
+
 Byte strings are not copied: they share the memory of the input. Do not change the
 input's bytes, or reuse its buffer, while you use what was decoded from it. Call
 `slice()` on a byte string to get a copy of your own, for example to keep a small one
@@ -125,3 +137,6 @@ larger than chunks, collect at least the missing bytes before trying again.
   `SyntaxError`.
 - Invalid UTF-8 is replaced with U+FFFD.
 - Duplicate map keys are not reported; the last one wins, except with `r_any_basic`.
+
+To see what is in a document, also a malformed one, print it with
+[`diag`](./diagnostics.md).
