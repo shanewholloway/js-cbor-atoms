@@ -70,13 +70,13 @@ These come from `cbor-atoms/encoder.js`:
 | `tag_typed_array(v)` | 64 to 86 | typed array, in host byte order |
 | `tag_self_describe(atom)` | 55799 | any item, marked as CBOR |
 
-They return atoms, so finish with `u8_flat`. For any other tag, use `tag(n)`, or
+They return atoms, so finish with `flat_bytes`. For any other tag, use `tag(n)`, or
 `bigtag(n)` when the tag number is a `BigInt`:
 
 ```js
-import { u8_flat, tag_dt_epoch } from 'cbor-atoms/encoder.js'
+import { flat_bytes, tag_dt_epoch } from 'cbor-atoms/encoder.js'
 
-u8_flat(tag_dt_epoch(new Date(0)))   // c1 00
+flat_bytes(tag_dt_epoch(new Date(0)))   // c1 00
 ```
 
 ## Your own types
@@ -113,12 +113,12 @@ You can also override the handlers of `by_typenames`, which are named by `typeof
 for the values you don't handle.
 
 Every encoder, including the `encode` of both modules, has an `enc`, which is the same
-without the final `u8_flat`. Use it to compose with other atoms:
+without the final `flat_bytes`. Use it to compose with other atoms:
 
 ```js
-import { u8_flat, encode, tag } from 'cbor-atoms/encoder_core.js'
+import { flat_bytes, encode, tag } from 'cbor-atoms/encoder_core.js'
 
-u8_flat(tag(100), encode.enc([1, 2]))   // d8 64 82 01 02
+flat_bytes(tag(100), encode.enc([1, 2]))   // d8 64 82 01 02
 ```
 
 ### Smaller bundles

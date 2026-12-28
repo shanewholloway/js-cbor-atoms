@@ -46,8 +46,7 @@ export function half(bits) {
 
 /**
  * Check one item at `i`, after the pseudocode in RFC 8949 Appendix C. Returns
- * the index after it, or throws SyntaxError: when it is not well-formed, or for the
- * strings this library documents as unsupported.
+ * the index after it, or throws SyntaxError when it is not well-formed.
  */
 export function well_formed(u8, i = 0, breakable = false) {
   const take = n => {
@@ -58,8 +57,11 @@ export function well_formed(u8, i = 0, breakable = false) {
   if (info > 27 && info < 31) throw new SyntaxError('reserved')
   if (info === 31) {
     if (major === 7 && breakable) return -i // break
-    if (major === 2 || major === 3) throw new SyntaxError('indefinite string')
-    if (major !== 4 && major !== 5) throw new SyntaxError('no indefinite form')
+    if (major < 2 || major > 5) throw new SyntaxError('no indefinite form')
+    if (major < 4) for (; ; i = well_formed(u8, i)) { // chunks
+      if (i < u8.length && u8[i] === 0xff) return i + 1
+      if (i < u8.length && (u8[i] >> 5 !== major || (u8[i] & 31) === 31)) throw new SyntaxError('chunk')
+    }
     for (let count = 0; ; count++) {
       const end = well_formed(u8, i, major === 4 || count % 2 === 0)
       i = Math.abs(end)
@@ -152,7 +154,7 @@ export const js_value = fc.letrec(tie => ({
 
 //////////////////////////////////////////////////////
 // Well-formed CBOR: {bytes: number[], value} in any valid serialization, with
-// oversized headers, indefinite-length containers, and every float width.
+// oversized headers, indefinite-length containers and strings, and every float width.
 
 const width = fc.nat({ max: 4 })
 const raw_float = (size, ib, get) => fc.uint8Array({ minLength: size, maxLength: size })
@@ -168,6 +170,19 @@ const container = (major, items, value) =>
     }
   })
 
+const bytes_wire = fc.tuple(fc.uint8Array(), width).map(([u8, w]) =>
+  ({ bytes: [...header(2, u8.length, w), ...u8], value: u8 }))
+const text_wire = fc.tuple(text, width).map(([s, w]) => {
+  const u8 = utf8.encode(s)
+  return { bytes: [...header(3, u8.length, w), ...u8], value: s }
+})
+
+/** Strings of indefinite length, in any chunks: the value is an array of them. */
+const chunked = (major, chunk) => fc.array(chunk, { maxLength: 5 }).map(z =>
+  ({ bytes: [major << 5 | 31, ...z.flatMap(e => e.bytes), 0xff], value: z.map(e => e.value) }))
+export const chunked_bytes = chunked(2, bytes_wire)
+export const chunked_text = chunked(3, text_wire)
+
 export const wire = fc.letrec(tie => ({
   item: fc.oneof({ depthSize: 'small', withCrossShrink: true },
     tie('leaf'),
@@ -179,12 +194,7 @@ export const wire = fc.letrec(tie => ({
   leaf: fc.oneof(
     fc.tuple(u64, width).map(([n, w]) => ({ bytes: header(0, n, w), value: wire_int(n) })),
     fc.tuple(u64, width).map(([n, w]) => ({ bytes: header(1, n, w), value: wire_int(-1n - n) })),
-    fc.tuple(fc.uint8Array(), width).map(([u8, w]) =>
-      ({ bytes: [...header(2, u8.length, w), ...u8], value: u8 })),
-    fc.tuple(text, width).map(([s, w]) => {
-      const u8 = utf8.encode(s)
-      return { bytes: [...header(3, u8.length, w), ...u8], value: s }
-    }),
+    bytes_wire, text_wire, chunked_bytes, chunked_text,
     fc.constantFrom([0xf4, false], [0xf5, true], [0xf6, null], [0xf7, undefined])
       .map(([b, value]) => ({ bytes: [b], value })),
     fc.oneof(fc.integer({ min: 0, max: 19 }), fc.integer({ min: 32, max: 255 }))
@@ -212,7 +222,11 @@ const bad_item = fc.oneof(
   // two-byte simple values below 32, reserved info, no indefinite form
   fc.nat({ max: 31 }).map(n => [0xf8, n]),
   fc.tuple(fc.nat({ max: 7 }), fc.constantFrom(28, 29, 30)).map(([m, info]) => [m << 5 | info]),
-  fc.constantFrom([0x1f], [0x3f], [0xdf]))
+  fc.constantFrom([0x1f], [0x3f], [0xdf]),
+  // chunks that are not a definite-length string of the same kind
+  fc.tuple(fc.constantFrom([2, chunked_bytes], [3, chunked_text]).chain(([m, z]) => fc.tuple(z,
+    wire.filter(({ bytes: [b] }) => b >> 5 !== m || (b & 31) === 31))), items())
+    .map(([[good, bad], after]) => [...good.bytes.slice(0, -1), ...bad.bytes, ...after, 0xff]))
 
 export const malformed = fc.letrec(tie => ({
   item: fc.oneof({ depthSize: 'small', withCrossShrink: true },

@@ -8,7 +8,7 @@ export * from './decoder_core.js'
 
 /**
  * Decode `u8` as exactly one document, with the reader `r_fn`. Byte strings are views of
- * `u8`, not copies: do not change its bytes while the result is in use.
+ * `u8`, not copies, unless joined from chunks: do not change its bytes while the result is in use.
  *
  *     decode_with(r_any_obj, u8)                 // maps as objects
  *     decode_with(c => r_array(c, r_int), u8)    // only an array of integers
@@ -17,8 +17,8 @@ export * from './decoder_core.js'
  * @param {CBOR_Reader<T>} r_fn must read exactly one item
  * @param {Uint8Array} u8
  * @returns {T}
- * @throws {SyntaxError} for malformed, truncated or empty input, and strings of
- *   indefinite length
+ * @throws {SyntaxError} for malformed, truncated or empty input, and indefinite lengths
+ *   that `r_fn` does not support
  * @throws {RangeError} when bytes follow the document
  * @throws {TypeError} when `r_fn` does, for an item of another kind
  */
@@ -45,8 +45,8 @@ const decode = u8 => decode_with(r_any, u8)
  * @param {CBOR_Reader<T>} r_fn must read exactly one item
  * @param {Uint8Array} u8
  * @returns {Generator<T, void, unknown>}
- * @throws {SyntaxError} for malformed or truncated input, and strings of indefinite
- *   length
+ * @throws {SyntaxError} for malformed or truncated input, and indefinite lengths that
+ *   `r_fn` does not support
  * @throws {TypeError} when `r_fn` does, for an item of another kind
  */
 function * iter_decode_with(r_fn, u8) {

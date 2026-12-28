@@ -1,5 +1,5 @@
 import {
-  U8, mval, mbig, int, float, bstr, tstr, u8_flat,
+  U8, mval, mbig, int, float, bstr, tstr, flat_bytes,
   by_typenames as base_by_typenames, obj_types as base_obj_types, bind_encoder,
 } from './encoder_core.js'
 
@@ -92,7 +92,7 @@ function tag_dt_epoch(v) {
 /**
  * Tag 24: encoded CBOR data item, wrapped in a byte string. Takes the bytes of
  * one serialized item, unchecked, e.g. `tag_cbor(encode(v))`; serialize atoms
- * with `u8_flat` first. The bytes are not copied, as with `bstr`.
+ * with `flat_bytes` first. The bytes are not copied, as with `bstr`.
  * @param {Uint8Array | ArrayBuffer} v the serialized item to embed
  * @returns {CBOR_Atom}
  * @throws {TypeError} for anything else, such as other atoms

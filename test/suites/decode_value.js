@@ -5,7 +5,7 @@ import { expect } from '../assert.js'
 import { from_hex } from '../cbor.js'
 import { encode } from '../../src/encoder_core.js'
 import decode_map, {
-  decode, decode_with, iter_decode, iter_decode_with, cbor_cursor, bind_any, r_any, r_any_map, r_any_obj, r_any_basic,
+  decode, decode_with, iter_decode, iter_decode_with, cbor_cursor, r_one, res_basic, r_any, r_any_obj, r_any_basic,
   r_head, r_int, r_tstr, r_array, r_skip,
 } from '../../src/decoder.js'
 
@@ -50,13 +50,12 @@ const VALUES = {
   '40': U8(),
   '4401020304': U8(1, 2, 3, 4),
   'a201020304': new Map([[1, 2], [3, 4]]),
+  '5f42010243030405ff': U8(1, 2, 3, 4, 5),
 }
 
-// f818 is not well-formed; indefinite-length strings are not supported
+// f818 is not well-formed
 const THROWS = {
   'f818': SyntaxError,
-  '5f42010243030405ff': SyntaxError,
-  '7f657374726561646d696e67ff': SyntaxError,
 }
 
 export const appendix_a = Object.fromEntries(vectors.map(({ hex, decoded, ...rest }) => [hex, () => {
@@ -197,7 +196,6 @@ export const documents = {
     expect(decode_with(r_any, u8), new Map([[1, 2]]))
     expect([...iter_decode_with(r_any, u8)], all_map(u8))
     assert.equal(decode_map, decode)
-    assert.equal(r_any, r_any_map)
   },
   'decode takes only the input, so it can be a callback'() {
     expect([from_hex('01'), from_hex('8102')].map(decode_map), [1, [2]])
@@ -280,13 +278,13 @@ export const underflow = {
     '81': 1, '8301': 1, 'a101': 1, 'c1': 1, // between items
     '8119': 2, 'a1016361': 2, // inside a nested item
   }),
-  indefinite: underflows([r_any], { '9f': 1, '9f01': 1, 'bf01': 1, '9f8119': 2 }),
+  indefinite: underflows([r_any], { '9f': 1, '9f01': 1, 'bf01': 1, '9f8119': 2, '5f': 1, '7f6161': 1, '5f42': 2 }),
   'counts from the end of the input, whatever the start index'() {
     assert.equal(missing(r_any, 'ffff8119', 2), 2)
     assert.equal(missing(r_any, '01', 1), 1)
   },
   'malformed input is not taken for truncated'() {
-    for (const h of ['ff', '1c', '81ff', '821c', '1f', '5f', 'f81f', 'bf01ff'])
+    for (const h of ['ff', '1c', '81ff', '821c', '1f', '5f01', 'f81f', 'bf01ff'])
       assert.ok(missing(r_any, h) <= 0, h)
   },
 }
@@ -294,6 +292,9 @@ export const underflow = {
 
 //////////////////////////////////////////////////////
 // Choosing what is built
+
+// a reader that builds `res`, and else as r_any_basic
+const one = res => c => r_one(c, res, res_basic)
 
 export const readers = {
   'r_any_obj decodes maps as objects, nested too'() {
@@ -310,7 +311,7 @@ export const readers = {
     expect(decode_with(r_any_basic, from_hex('a201a1020301f5')), [[1, [[2, 3]]], [1, true]])
   },
   'arrays of either length form as a Set'() {
-    const fn = bind_any({ arr: z => new Set(z) })
+    const fn = one({ array: z => new Set(z) })
     for (const [h, want] of [['83010202', [1, 2]], ['9f010202ff', [1, 2]], ['80', []], ['9fff', []]]) {
       const got = decode_with(fn, from_hex(h))
       assert.ok(got instanceof Set, `${h} should decode to a Set`)
@@ -318,12 +319,12 @@ export const readers = {
     }
   },
   'a tag can convert its content'() {
-    const fn = bind_any({ tag: z => 1 === z[1] ? new Date(z[2] * 1000) : z })
+    const fn = one({ tag: z => 1 === z[1] ? new Date(z[2] * 1000) : z })
     expect(all(fn, from_hex('c100c200')).map(v => v instanceof Date ? v.getTime() : v),
       [0, ['tag', 2, 0]])
   },
   'a break is rejected inside a tag that is unwrapped'() {
-    const fn = bind_any({ tag: z => z[2] })
+    const fn = one({ tag: z => z[2] })
     expect(all(fn, from_hex('c1019fc102ffc180c19f03ff')), [1, [2], [], [3]])
     for (const h of ['c1ff', 'c1ff01', '9fc1ffff', '9fc1ff01ff', 'c1c2ff01'])
       assert.throws(() => all(fn, from_hex(h)), SyntaxError, `${h} should throw SyntaxError`)

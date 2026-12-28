@@ -85,7 +85,7 @@
   </section>
   <section>
     <div class="bar">
-      <label><input type="checkbox" id="ends" checked> Show where arrays, maps and tags end</label>
+      <label><input type="checkbox" id="ends" checked> Show where arrays, maps, tags and strings in chunks end</label>
       <span>Keys: ↑ ↓ to step, ← to the container</span>
     </div>
     <div id="scroll"><table>
@@ -97,7 +97,7 @@
 </main>
 
 <script type="module">
-import { scan, cbor_explain, cbor_cursor, r_head } from 'cbor-atoms/decoder_core.js'
+import { scan, cbor_explain, cbor_cursor, r_head, as_text, as_bytes } from 'cbor-atoms/decoder_core.js'
 import { encode } from 'cbor-atoms/encoder.js'
 
 const $ = id => document.getElementById(id)
@@ -110,19 +110,22 @@ const el = (tag, props, ...children) => {
 //////////////////////////////////////////////////////
 // Scanning
 
+// strings in chunks: the end of each shows them joined
+const JOIN = { text: as_text, bytes: as_bytes }
+
 // The events of each item in `u8`, and last, any error. `scan` reads a single item, so
 // start another where it ended: together they are a CBOR sequence (RFC 8742).
 function * scan_all(u8) {
   for (let i = 0; i < u8.length;) {
     try {
-      for (let e of scan({}, u8, i)) {
+      for (let e of scan(JOIN, u8, i)) {
         yield e
         i = e.i1
       }
     } catch (err) {
       let { i0, i1, why } = cbor_explain(err, u8)
       if (!why) throw err // not about the input
-      return yield { i0, i1: Math.min(i1, u8.length), why, err }
+      return yield { i0, i1: Math.min(Math.max(i1, i0+1), u8.length), why, err } // at least a byte to show
     }
   }
 }
@@ -158,6 +161,7 @@ function row_builder() {
   function role_in(box) {
     if (!box) return { role: nth ? `item ${nth+1}` : '', step: nth ? `item ${nth+1}` : '$' }
     if ('array' === box.kind) return { role: `[${box.count}]`, step: `[${box.count}]` }
+    if (is_string(box)) return { role: `chunk ${box.count}`, step: `.chunk(${box.count})` }
     if ('tag' === box.kind) return { role: 'content', step: '.content' }
     return box.count % 2
       ? { role: 'value', step: `[${box.key.z ? `${box.key.kind} key` : show(box.key, 40)}]` }
@@ -188,12 +192,13 @@ function show({ kind, v }, max=Infinity) {
 }
 
 const is_indefinite = row => 31 === (u8[row.i0] & 31)
-const items_in = ({ kind, count }) => 'map' === kind ? plural(count/2, 'pair') : plural(count, 'item')
+const is_string = ({ kind }) => 'text' === kind || 'bytes' === kind
+const items_in = row => 'map' === row.kind ? plural(row.count/2, 'pair') : plural(row.count, is_string(row) ? 'chunk' : 'item')
 
 function describe(row, max) {
   let { kind, z } = row
   if (row.err) return row.why
-  if (row.is_end) return `end of ${kind}${'tag' === kind ? '' : `, ${items_in(row.start)}`}`
+  if (row.is_end) return `end of ${kind}${'tag' === kind ? '' : `, ${items_in(row.start)}`}${is_string(row) ? `: ${show(row, max)}` : ''}`
   if (!z) return show(row, max)
   if ('tag' === kind) return `tag(${z[1]})${TAGS[z[1]] ? ` ${TAGS[z[1]]}` : ''}`
   return `${kind}(${is_indefinite(row) ? '_' : r_head(cbor_cursor(u8, row.i0))[1]})`
@@ -329,7 +334,7 @@ function show_detail(row) {
     ...row.z && i_end && !row.is_end && { 'With content': span(i0, i_end) },
     ...undefined !== b && { 'First byte': `0x${hex2(b)}: major type ${b >> 5}, additional information ${b & 31}` },
     ...'float' === kind && { Width: `${16 << b - 0xf9} bits` },
-    ...'text' === kind && { Characters: String([...row.v].length) },
+    ...'text' === kind && 'v' in row && { Characters: String([...row.v].length) },
     [row.err ? 'Error' : row.z || row.is_end ? 'Element' : 'Value']: describe(row, 1e4),
   }
   $('detail').replaceChildren(...Object.entries(list).flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)]))
@@ -375,7 +380,7 @@ const SAMPLES = {
   }),
   // with a dummy signature
   'COSE_Sign1': Uint8Array.fromHex('d28443a10132a104423131' + '45' + '68656c6c6f' + '5840' + 'ab'.repeat(64)),
-  'Indefinite lengths': Uint8Array.fromHex('bf61610161629f0203ffff'),
+  'Indefinite lengths': Uint8Array.fromHex('bf61610161629f0203ff61637f657374726561646d696e67ffff'),
   'Sequence of items': Uint8Array.fromHex('01820203a1616104'),
   'Truncated': Uint8Array.fromHex('8301820203'),
   'Malformed': Uint8Array.fromHex('8301a1616b1c02'),

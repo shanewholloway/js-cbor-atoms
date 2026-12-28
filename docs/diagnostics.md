@@ -78,6 +78,8 @@ Single strings are never broken over lines. Indentation stops growing at 64 colu
 | `/tag: epoch time/ 1 (0)` | the same, with its description from `tags` |
 | `simple(99)` | an unassigned simple value |
 | `[_ 1, 2]`, `{_ 1: 2}` | an array and a map of indefinite length |
+| `(_ h'01', h'0203')`, `(_ "a", "b")` | a byte and a text string of indefinite length, by their chunks |
+| `''_`, `""_` | the same, without any chunks |
 | `5_0`, `[_1 5]`, `h'00'_2` | a number, length or tag number that takes more bytes than needed |
 | `1.5_1`, `1.5_3` | a float of 16 bits, and one of 64 bits where 32 are enough |
 | `/tag/ 24 (<< /embedded CBOR, 1 byte/ 5 >>)` | tag 24, around a byte string with the CBOR item 5 |
@@ -88,7 +90,8 @@ tag numbers, and floats of 32 bits when exact, else 64.
 
 The byte string in a tag 24 is shown as embedded CBOR when all of it is one or more
 complete items. Otherwise it is shown as bytes. `max_bytes` applies to the byte strings
-inside, not to the whole.
+inside, not to the whole. A string in chunks is never shown as embedded CBOR, and `max_bytes`
+applies to each of its chunks.
 
 ## Several items
 
@@ -123,8 +126,6 @@ diag(Uint8Array.of(0x82, 1, 0x19, 1))
   1,
   /error at byte 2: truncated: at least 1 more byte needed/
 ```
-
-Indefinite-length strings are reported this way too, as they are not supported.
 
 ## Input you don't trust
 

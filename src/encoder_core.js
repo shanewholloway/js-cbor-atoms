@@ -1,5 +1,5 @@
-import { U8, AB, _u8, u8_flat } from './codec_common.js'
-export { U8, AB, DV, u8_flat, u8_concat } from './codec_common.js'
+import { U8, AB, _u8, flat_bytes } from './codec_common.js'
+export { U8, AB, DV, flat_bytes, as_bytes } from './codec_common.js'
 
 
 // Everything but specific tags: `tag(n)` writes any tag header, but nothing here
@@ -16,9 +16,9 @@ export { U8, AB, DV, u8_flat, u8_concat } from './codec_common.js'
 // The following constants are valid single-point CBOR values, except the `h_*`
 // headers. `h_arr1` .. `h_arr4` must be followed by that many items, and `h_map1` ..
 // `h_map4` by that many key/value pairs; `h_arr0` and `h_map0` are complete, as the
-// empty array and map. The others are the pieces of indefinite-length items;
-// assembling them is left as an exercise for the caller, see "Indefinite-length
-// items" in docs/atoms.md.
+// empty array and map. The others are the pieces of indefinite-length items: `ind_bstr`
+// and `ind_tstr` assemble those of strings, and the rest is left to the caller, see
+// "Indefinite-length items" in docs/atoms.md.
 export const
   v0=0,v_zero=0,
   p1=1,p2=2,p3=3,p4=4,p5=5,p6=6,p7=7,p8=8,p9=9,p10=10,p11=11,p12=12,p13=13,p14=14,p15=15,p16=16,p17=17,p18=18,p19=19,p20=20,p21=21,p22=22,p23=23,
@@ -212,6 +212,60 @@ function tstr(v) {
   return [mval(0x60, z.byteLength), z]
 }
 
+// Strings of indefinite length, as the atoms to write in order: header, chunks, break
+/** @type {(chunks: Iterable<any>, hdr: CBOR_Byte, enc: (v: any) => CBOR_Atom) => Generator<CBOR_Atom, void, unknown>} */
+function * _iter(chunks, hdr, enc) {
+  yield hdr
+  for (let c of chunks) yield enc(c)
+  yield h_brk
+}
+
+/** @type {(chunks: AsyncIterable<any>, hdr: CBOR_Byte, enc: (v: any) => CBOR_Atom) => AsyncGenerator<CBOR_Atom, void, unknown>} */
+async function * _aiter(chunks, hdr, enc) {
+  yield hdr
+  for await (let c of chunks) yield enc(c)
+  yield h_brk
+}
+
+/** @type {(chunks: any, hdr: CBOR_Byte, enc: (v: any) => CBOR_Atom) => any} */
+const _indef = (chunks, hdr, enc) =>
+  (chunks[Symbol.asyncIterator] ? _aiter : _iter)(chunks, hdr, enc)
+
+/**
+ * @template T
+ * @typedef {{
+ *   (chunks: AsyncIterable<T>): AsyncGenerator<CBOR_Atom, void, unknown>,
+ *   (chunks: Iterable<T>): Generator<CBOR_Atom, void, unknown>,
+ * }} CBOR_IndEncoder
+ *   Yields the atoms of a string of indefinite length, as its chunks are taken: async when
+ *   `chunks` is an async iterable, else sync.
+ */
+
+/**
+ * Byte string of indefinite length, with each of `chunks` as a `bstr`: not copied, nor
+ * split or merged. Never chosen by `encode`. A generator of atoms, not an atom: spread it
+ * to compose, or write each as it comes.
+ *
+ *     flat_bytes(...ind_bstr([U8.of(1, 2), U8.of(3)]))    // 5f 42 01 02 41 03 ff
+ *     for await (let atom of ind_bstr(stream)) write(flat_bytes(atom))
+ *
+ * It throws TypeError, when it gets there, for a chunk that `bstr` rejects.
+ * @type {CBOR_IndEncoder<Uint8Array | ArrayBuffer | DataView>}
+ */
+const ind_bstr = chunks => _indef(chunks, h_ind_bstr, bstr)
+
+/**
+ * Text string of indefinite length, with each of `chunks` as a `tstr`; otherwise as
+ * `ind_bstr`. A string is iterable, by character: give `[s]` for one chunk.
+ *
+ *     flat_bytes(...ind_tstr(['strea', 'ming']))          // 7f 65 .. 64 .. ff
+ *
+ * It throws TypeError, when it gets there, for a chunk with lone surrogates, so also when
+ * a surrogate pair is split between two: each chunk must be valid UTF-8 on its own.
+ * @type {CBOR_IndEncoder<string>}
+ */
+const ind_tstr = chunks => _indef(chunks, h_ind_tstr, tstr)
+
 //////////////////////////////////////////////////////
 // BigInt support
 
@@ -330,7 +384,7 @@ const number = v => Number.isSafeInteger(v)
  * `_enc.obj_type_map` (from `obj_types`), following the prototype chain, so a
  * subclass is encoded as its base class unless it has its own entry. Object itself is not
  * considered: a class without an entry is unsupported, and yields undefined,
- * which throws TypeError when flattened (see `u8_flat`).
+ * which throws TypeError when flattened (see `flat_bytes`).
  *
  * An object that is already being encoded, on the current path, is a cycle.
  * Shared (non-cyclic) references encode normally, once per occurrence.
@@ -351,7 +405,7 @@ function obj(o, _enc) {
       p = Object.getPrototypeOf(p)
   }
 
-  // cast: `u8_flat` rejects undefined
+  // cast: `flat_bytes` rejects undefined
   if (!use) return /** @type {any} */ (undefined)
 
   if (active.has(o)) throw new TypeError() // cycle detected
@@ -424,11 +478,11 @@ const by_typenames = /** @type {any} */ ({ // cast: TS reads `__proto__: null` a
 
 /**
  * Make an `encode` that uses the encoders of `proto`. Its `encode.enc` is the same
- * without the final serialization: `encode(v)` is `u8_flat(encode.enc(v))`.
+ * without the final serialization: `encode(v)` is `flat_bytes(encode.enc(v))`.
  *
  * `proto` is the only source of encoders, so that bundles have just the ones
  * it names. Any other kind yields undefined, which throws TypeError when
- * flattened (see `u8_flat`); null is always supported. Boxed primitives are
+ * flattened (see `flat_bytes`); null is always supported. Boxed primitives are
  * unwrapped first.
  *
  *     let encode = bind_encoder({number: int, object: array})
@@ -452,7 +506,7 @@ const by_typenames = /** @type {any} */ ({ // cast: TS reads `__proto__: null` a
  */
 function bind_encoder(proto) {
   let obj_type_map = new Map(proto.obj_types)
-  let encode = /** @type {CBOR_Encoder} */ (v => u8_flat(enc(v)))
+  let encode = /** @type {CBOR_Encoder} */ (v => flat_bytes(enc(v)))
   encode.enc = enc
   return encode
 
@@ -474,7 +528,7 @@ function bind_encoder(proto) {
       if (null === v) return v_null
       if (v instanceof Number || v instanceof String || v instanceof Boolean || v instanceof BigInt)
         v = v.valueOf()
-      // cast: a kind missing from `proto` yields undefined, which `u8_flat` rejects
+      // cast: a kind missing from `proto` yields undefined, which `flat_bytes` rejects
       return /** @type {CBOR_Atom} */ (proto[typeof v]?.(v, _enc))
     }
   }
@@ -522,7 +576,7 @@ export {
   tag,
   h_arr, array,
   h_map, map, obj_entries,
-  bstr, tstr,
+  bstr, tstr, ind_bstr, ind_tstr,
   bigint,
   float, f64, f32, f16,
   number,

@@ -3,16 +3,32 @@
 import * as fc from 'fast-check'
 import * as assert from '../assert.js'
 import { expect, hex } from '../assert.js'
-import decode, { iter_decode, cbor_cursor, r_any, r_any_basic, r_skip, scan } from '../../src/decoder.js'
-import { prop, wire, malformed as malformed_cbor, well_formed as check } from './arbitraries.js'
+import {
+  decode_with, iter_decode_with, decode as decode_joined, cbor_cursor, r_one, r_any_basic, res_basic, res_full, as_map,
+  as_text, as_bytes, r_skip,
+  r_ind_bstr, r_ind_tstr, scan,
+} from '../../src/decoder.js'
+import { prop, wire, chunked_bytes, chunked_text, malformed as malformed_cbor, well_formed as check } from './arbitraries.js'
 
 const U8 = bytes => Uint8Array.from(bytes)
-const all = u8 => [...iter_decode(u8)]
+// as decode, iter_decode and r_any, but strings of indefinite length are arrays of chunks
+const r_any = c => r_one(c, { ...res_basic, map: as_map }), decode = u8 => decode_with(r_any, u8)
+const iter_decode = u8 => iter_decode_with(r_any, u8), all = u8 => [...iter_decode(u8)]
+const r_strict = c => r_one(c, { ...res_full, text: null, bytes: null })
 const junk = fc.uint8Array({ minLength: 1, maxLength: 12 })
 
 export const well_formed = {
   'decode returns the value of any valid serialization': prop(wire, ({ bytes, value }) =>
     expect(decode(U8(bytes)), value)),
+  'only strings of indefinite length are refused without text and bytes, and decode accepts them': prop(wire, ({ bytes, value }) => {
+    const u8 = U8(bytes)
+    let chunked = false
+    for (const e of scan({}, u8)) chunked ||= 'bytes0' === e.maj || 'text0' === e.maj
+    if (chunked) assert.throws(() => decode_with(r_strict, u8), SyntaxError)
+    else expect(decode_with(r_strict, u8), value)
+    const v = decode_joined(u8)
+    if (!chunked) expect(v, value)
+  }),
   'a cursor honors the start index and the view offset': prop(
     wire, junk, junk, ({ bytes, value }, before, skipped) => {
       const buf = U8([...before, ...skipped, ...bytes, 0xff])
@@ -61,6 +77,16 @@ export const well_formed = {
     assert.equal(e.i0, 0)
     assert.equal(e.i1, bytes.length)
   }),
+  'chunks of any size are read as an array, and scan has each': prop(
+    fc.oneof(chunked_bytes.map(e => [e, r_ind_bstr]), chunked_text.map(e => [e, r_ind_tstr])),
+    ([{ bytes, value }, r_ind]) => {
+      const u8 = U8(bytes), c = cbor_cursor(u8)
+      expect([...r_ind(c)], value)
+      assert.equal(c.i, u8.length)
+      expect(decode(u8), value)
+      expect(decode_joined(u8), (r_ind === r_ind_tstr ? as_text : as_bytes)(value))
+      expect([...scan({}, u8)].slice(1).map(e => e.v), [...value, value])
+    }),
   'r_skip moves past the same bytes, without indefinite lengths': prop(wire, ({ bytes }) => {
     const c = cbor_cursor(U8(bytes))
     try { r_skip(c) } catch (err) { return assert.ok(err instanceof SyntaxError, err) }

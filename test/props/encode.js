@@ -8,7 +8,7 @@ import {
   prop, header, be_bytes, half, u64, safe_int, any_bigint, text, utf16, date,
   js_value, U64_MAX,
 } from './arbitraries.js'
-const { encode, u8_flat } = cbor
+const { encode, flat_bytes } = cbor
 const { enc } = encode
 
 const is_bytes = (atom, expected) => assert.bytes(atom, hex(expected))
@@ -117,7 +117,7 @@ export const tags = {
       buf.set(raw.subarray(0, count * size), skip * size)
       const v = new T(buf.buffer, skip * size, count)
 
-      const u8 = u8_flat(cbor.tag_typed_array(v)), head = header(2, v.byteLength)
+      const u8 = flat_bytes(cbor.tag_typed_array(v)), head = header(2, v.byteLength)
       assert.equal(u8[0], 0xd8)
       assert.equal(hex(u8.subarray(2, 2 + head.length)), hex(head))
       assert.expect(read_elements(u8[1], u8.slice(2 + head.length)), Array.from(v))
@@ -163,13 +163,13 @@ const atom = fc.letrec(tie => ({
 })).atom
 
 export const flattening = {
-  'u8_flat serializes any atoms in order': prop(fc.array(atom), atoms => {
+  'flat_bytes serializes any atoms in order': prop(fc.array(atom), atoms => {
     const want = hex(atom_bytes(atoms))
-    assert.equal(hex(u8_flat(...atoms)), want)
-    assert.equal(hex(u8_flat(atoms)), want)
+    assert.equal(hex(flat_bytes(...atoms)), want)
+    assert.equal(hex(flat_bytes(atoms)), want)
   }),
-  'u8_flat never aliases its input': prop(fc.uint8Array({ minLength: 1 }), u8 =>
-    assert.ok(u8_flat(u8).buffer !== u8.buffer)),
+  'flat_bytes never aliases its input': prop(fc.uint8Array({ minLength: 1 }), u8 =>
+    assert.ok(flat_bytes(u8).buffer !== u8.buffer)),
 }
 
 // Chains of nested containers, each holding the next

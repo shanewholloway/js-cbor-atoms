@@ -103,9 +103,9 @@ export const sized_constants = {
     return [`${name} is the ${kind} header for length ${n}`, () => assert.equal(b, mval(SIZED[kind], Number(n)))]
   })),
   'h_arr2 and h_map1 start a tuple and a map'() {
-    const { h_arr2, h_map1, u8_flat } = encode
-    assert.bytes(u8_flat(h_arr2, int(1), int(2)), '820102')
-    assert.bytes(u8_flat(h_map1, int(1), int(2)), 'a10102')
+    const { h_arr2, h_map1, flat_bytes } = encode
+    assert.bytes(flat_bytes(h_arr2, int(1), int(2)), '820102')
+    assert.bytes(flat_bytes(h_map1, int(1), int(2)), 'a10102')
   },
 }
 
@@ -282,3 +282,63 @@ export const tstr_rejects = Object.fromEntries([
   ['high surrogate at end', 'abc\udbff'],
 ].map(([name, s]) => [`tstr(${name}) throws TypeError`,
   () => assert.throws(() => encode.tstr(s), TypeError)]))
+
+// ind_bstr() and ind_tstr(): strings in the chunks given
+const { U8 } = encode
+export const indefinite_strings = {
+  'no chunks, and empty chunks'() {
+    assert.bytes([...encode.ind_bstr([])], '5fff')
+    assert.bytes([...encode.ind_tstr([])], '7fff')
+    assert.bytes([...encode.ind_bstr([U8.of(), U8.of(1), U8.of()])], '5f40410140ff')
+    assert.bytes([...encode.ind_tstr(['', 'a', ''])], '7f60616160ff')
+  },
+  'chunks from any iterable'() {
+    const each = function * (...z) { yield * z }
+    assert.bytes([...encode.ind_bstr(each(U8.of(1), U8.of(2).buffer, new DataView(U8.of(3).buffer)))], '5f410141024103ff')
+    assert.bytes([...encode.ind_tstr(new Set(['a', 'ü']))], '7f616162c3bcff')
+    assert.bytes([...encode.ind_tstr('a𐅑')], '7f616164f0908591ff') // by character
+  },
+  'chunks keep their size, with a header of the width each needs': () =>
+    assert.bytes([...encode.ind_tstr(['a'.repeat(24), 'b'])], '7f7818' + '61'.repeat(24) + '6162ff'),
+  'chunks of bytes are not copied'() {
+    const src = seq(2), atom = [...encode.ind_bstr([src])]
+    src.fill(0xee)
+    assert.bytes(atom, '5f42eeeeff')
+  },
+  'chunks of another kind throw TypeError'() {
+    for (const v of ['a', 1, null, [1], new Uint16Array(1)])
+      assert.throws(() => [...encode.ind_bstr([U8.of(1), v])], TypeError)
+  },
+  'a surrogate pair split between chunks throws TypeError'() {
+    assert.throws(() => [...encode.ind_tstr(['a\ud800', '\udd51'])], TypeError)
+    assert.bytes([...encode.ind_tstr(['a', '\ud800\udd51'])], '7f616164f0908591ff')
+  },
+  'lazy: a chunk is only taken when its atom is'() {
+    let taken = 0
+    const it = encode.ind_tstr({ * [Symbol.iterator]() { while (true) yield `${taken++}` } })
+    assert.equal(it.next().value, encode.h_ind_tstr)
+    assert.equal(taken, 0)
+    assert.bytes(it.next().value, '6130')
+    assert.equal(taken, 1)
+  },
+  'not an atom unless spread, so it cannot be left out by mistake'() {
+    assert.throws(() => encode.flat_bytes(encode.ind_tstr(['a'])), TypeError)
+    assert.bytes([encode.tag(1), ...encode.ind_tstr(['a'])], 'c17f6161ff')
+  },
+  'what is not iterable throws TypeError'() {
+    for (const v of [null, undefined, 1, {}]) assert.throws(() => [...encode.ind_bstr(v)], TypeError)
+  },
+  async 'from an async iterable, async'() {
+    const each = async function * (...z) { yield * z }
+    const all = async it => { let z = []; for await (const atom of it) z.push(atom); return z }
+    assert.bytes(await all(encode.ind_bstr(each(U8.of(1, 2), U8.of(3)))), '5f4201024103ff')
+    assert.bytes(await all(encode.ind_tstr(each('a', 'ü'))), '7f616162c3bcff')
+    assert.bytes(await all(encode.ind_tstr(each())), '7fff')
+    let err
+    try { await all(encode.ind_bstr(each('a'))) } catch (e) { err = e }
+    assert.ok(err instanceof TypeError)
+  },
+  'encode does not choose them'() {
+    assert.bytes(encode.encode(['a', U8.of(1)]), '8261614101')
+  },
+}

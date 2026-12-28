@@ -5,7 +5,7 @@
 import vectors from '../vectors/appendix_a.json' with {type: 'json'}
 import * as assert from '../assert.js'
 import {
-  U8, mval, int, bstr, tstr, bigint, float, f16, f32, f64,
+  U8, mval, int, bstr, tstr, ind_bstr, ind_tstr, bigint, float, f16, f32, f64,
   v0, v_zero, p1, p10, p23, n1, n10,
   simple, v_false, v_true, v_null, v_undefined,
   v_bstr0, v_tstr0, h_arr0, h_map0,
@@ -157,8 +157,14 @@ const ENCODINGS = {
   },
 
   // Indefinite-length items (header | 31 ... h_brk)
-  '5f42010243030405ff': { 'bstr_(..)': () => bstr_(hex_bstr('0102'), hex_bstr('030405')) },
-  '7f657374726561646d696e67ff': { 'tstr_(..)': () => tstr_(utf8_tstr('strea'), utf8_tstr('ming')) },
+  '5f42010243030405ff': {
+    'bstr_(..)': () => bstr_(hex_bstr('0102'), hex_bstr('030405')),
+    'ind_bstr(..)': () => [...ind_bstr([U8.of(1, 2), U8.of(3, 4, 5)])],
+  },
+  '7f657374726561646d696e67ff': {
+    'tstr_(..)': () => tstr_(utf8_tstr('strea'), utf8_tstr('ming')),
+    "ind_tstr(['strea','ming'])": () => [...ind_tstr(['strea', 'ming'])],
+  },
   '9fff': { 'arr_()': () => arr_() },
   '9f018202039f0405ffff': {
     'arr_(1,arr(2,3),arr_(4,5))': () => arr_(int(1), arr(...ints(2, 3)), arr_(...ints(4, 5))),

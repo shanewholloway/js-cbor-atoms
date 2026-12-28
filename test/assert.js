@@ -20,7 +20,7 @@ export function equal(actual, expected, msg) {
 
 /**
  * Reference serializer for CBOR_Atom (byte | Uint8Array | nested arrays).
- * Deliberately independent of the library's u8_flat, so encoder tests
+ * Deliberately independent of the library's flat_bytes, so encoder tests
  * don't fail when only the flattening code is broken.
  */
 export function atom_bytes(atom, out = [], path = 'atom') {

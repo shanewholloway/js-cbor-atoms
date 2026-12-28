@@ -16,7 +16,7 @@ decode(Uint8Array.of(0x82, 1, 2))              // [1, 2]
 |---|---|
 | integer | number, or `BigInt` when its encoded argument is above 2^53 - 1 |
 | float | number |
-| byte string | `Uint8Array`, a view of the input |
+| byte string | `Uint8Array`, a view of the input unless joined from [chunks](#limits) |
 | text string | string |
 | array | array |
 | map | `Map` |
@@ -50,7 +50,8 @@ without keeping the whole input in memory. If you need its `buffer`, use its
 
 `decode_with` takes the reader to use as its first argument: `r_any_obj` to decode maps
 to objects, or `r_any_basic` for arrays of `[key, value]` pairs, which keep duplicate
-keys. `decode` uses `r_any`.
+keys. `decode` uses `r_any`. `r_any_basic` also gives
+strings in [chunks](#limits) as arrays of them.
 
 ```js
 import { decode_with, r_any_obj } from 'cbor-atoms/decoder.js'
@@ -62,7 +63,7 @@ With objects, the keys `1` and `'1'` collide, and integer-like keys move to the
 front.
 
 To build other values, make [your own reader](./reading_atoms.md#parts-of-any-shape)
-with `bind_any`. Any [reading atom](./reading_atoms.md) for one item works too:
+with `r_one`. Any [reading atom](./reading_atoms.md) for one item works too:
 
 ```js
 import { decode_with, r_array, r_int } from 'cbor-atoms/decoder.js'
@@ -133,9 +134,11 @@ larger than chunks, collect at least the missing bytes before trying again.
 
 ## Limits
 
-- Indefinite-length arrays and maps are supported. Indefinite-length strings throw
-  `SyntaxError`.
-- Invalid UTF-8 is replaced with U+FFFD.
+- Indefinite lengths are supported. The chunks of a string are joined, for a byte string
+  into a new `Uint8Array`. To refuse such strings, or build something else, see
+  [Parts of any shape](./reading_atoms.md#parts-of-any-shape).
+- Invalid UTF-8 is replaced with U+FFFD. Each chunk of a text string must be valid on its
+  own, so a character split between two is replaced too.
 - Duplicate map keys are not reported; the last one wins, except with `r_any_basic`.
 
 To see what is in a document, also a malformed one, print it with

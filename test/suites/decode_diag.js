@@ -48,9 +48,10 @@ const NOTATION = {
   '9f0102030405060708090a0b0c0d0e0f101112131415161718181819ff':
     '[_ 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25]',
   'bf61610161629f0203ffff': '{_ "a": 1, "b": [_ 2, 3]}', '826161bf61626163ff': '["a", {_ "b": "c"}]',
+  '7f657374726561646d696e67ff': '(_ "strea", "ming")',
   'bf6346756ef563416d7421ff': '{_ "Fun": true, "Amt": -2}',
 }
-const REJECTED = ['f818', '5f42010243030405ff', '7f657374726561646d696e67ff']
+const REJECTED = ['f818']
 
 export const appendix_a = Object.fromEntries(vectors.map(({ hex, decoded, diagnostic }) => [hex, () => {
   const u8 = from_hex(hex), opts = { width: Infinity }
@@ -202,17 +203,40 @@ export const errors = {
   'offsets count from the start of the input'() {
     assert.equal(diag(from_hex('001c'), { start: 1 }), '/error at byte 1: reserved additional information 28/')
   },
-  'indefinite-length strings'() {
-    assert.equal(diag(from_hex('5f4101ff')), '/error at byte 0: indefinite-length strings are not supported/')
+  'in a string in chunks'() {
+    assert.equal(diag(from_hex('5f4101')), "(_\n  h'01',\n  /error at byte 3: truncated: at least 1 more byte needed/")
+    assert.equal(diag(from_hex('5f01ff')), '(_\n  /error at byte 1: chunk that is not a definite-length string of the same kind/')
+    assert.equal(diag(from_hex('5f')), '(_\n  /error at byte 1: truncated: at least 1 more byte needed/')
   },
   'every truncation ends in one error token'() {
-    const u8 = cat(tag(24, hex_bstr('a10102')), NESTED, from_hex('9f01bf0203ffff'))
+    const u8 = cat(tag(24, hex_bstr('a10102')), NESTED, from_hex('9f01bf02037f6161ff5f4101ffffff'))
     const ends = [6, 6 + NESTED.length] // between items
     for (let n = 1; n < u8.length; n++) {
       if (ends.includes(n)) continue
       const k = kinds(u8.subarray(0, n))
       assert.equal(k.indexOf('error'), k.length - 1, `at ${n}: ${k}`)
     }
+  },
+}
+
+export const chunked_strings = {
+  ...cases({
+    '5f42010243030405ff': "(_ h'0102', h'030405')", '7f61616162ff': '(_ "a", "b")', '5f4101ff': "(_ h'01')",
+    '5f40ff': "(_ h'')", '5fff': "''_", '7fff': '""_', '5f580101ff': "(_ h'01'_0)",
+    '835fff7fff01': "[''_, \"\"_, 1]", '825f4101ff02': "[(_ h'01'), 2]", 'a17f6161ff5f4101ff': '{(_ "a"): (_ h\'01\')}',
+    'c15f4101ff': "/tag/ 1 ((_ h'01'))", 'd8185f4101ff': "/tag/ 24 ((_ h'01'))",
+  }),
+  'followed by more items'() {
+    assert.equal(diag(from_hex('5fff7f6161ff01')),
+      `''_, /end of item 1, bytes 0..2/\n(_ "a"), /end of item 2, bytes 2..6/\n1 /end of item 3, bytes 6..7/`)
+  },
+  'embedded'() {
+    assert.equal(diag1(EMBED('7f6161ff')), '/tag/ 24 (<< /embedded CBOR, 4 bytes/ (_ "a") >>)')
+    assert.equal(diag1(EMBED('5fff')), "/tag/ 24 (<< /embedded CBOR, 2 bytes/ ''_ >>)")
+  },
+  'broken over lines, and shortened by chunk'() {
+    assert.equal(diag1(from_hex('5f41014102ff'), { width: 5 }), "(_\n  h'01',\n  h'02'\n)")
+    assert.equal(diag1(from_hex('5f4301020341' + '04ff'), { max_bytes: 2 }), "(_ h'0102...' /3 bytes/, h'04')")
   },
 }
 
@@ -224,7 +248,7 @@ export const embedded = {
     assert.ok(kinds(EMBED('01')).includes('embed'))
   },
   'bytes when empty, malformed, truncated or followed by more'() {
-    for (const h of ['', 'ff', '8201', '01ff', '5f4101ff'])
+    for (const h of ['', 'ff', '8201', '01ff', '5f4101'])
       assert.equal(diag1(EMBED(h)), `/tag/ 24 (h'${h}')`)
   },
   'only directly in tag 24'() {

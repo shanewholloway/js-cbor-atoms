@@ -121,7 +121,7 @@ function * _layout(doc, width) {
 const _by_major = '0123456789', LITERAL = 8, FLOAT = 9
 const _nothing = () => 0
 // build nothing for containers, to not keep the whole item in memory
-const _scan_as = {by_major: _by_major, arr: _nothing, map: _nothing, tag: _nothing}
+const _scan_as = {by_major: _by_major, array: _nothing, map: _nothing, tag: _nothing, text: _nothing, bytes: _nothing}
 
 /**
  * Whether `u8` is one or more complete items.
@@ -164,8 +164,9 @@ function _item(u8, i, opts) {
   /** @type {(kind: CBOR_DiagKind, text: string, op?: number) => void} */
   let put = (kind, text, op) => { if (text || op) doc.push([kind, text, op]) }
 
-  // Open containers: `n` counts the items so far, and `pad` is inside the brackets
-  let /** @type {{m: number, n: number, pad: string, tag?: any}[]} */ stack = []
+  // Open containers: `n` counts the items so far, and `pad` is inside the brackets. A string
+  // in chunks has where it starts, `i0`, as its end is of the same kind as its chunks
+  let /** @type {{m: number, n: number, pad: string, tag?: any, i0?: number}[]} */ stack = []
   let next_item = () => { // what comes between items
     let top = stack.at(-1)
     if (!top || 6 === top.m) return
@@ -211,6 +212,7 @@ function _item(u8, i, opts) {
     if (4 === m) close('punct', ']')
     else if (5 === m) close('punct', '}')
     else if (6 === m) { stack.pop(); put('punct', ')') }
+    else if (m < 4 && i0 === stack.at(-1)?.i0) close('punct', ')')
     else {
       let in_tag = stack.at(-1)?.tag
       let enc = FLOAT === m ? '' : _encoding(u8, i0)
@@ -226,6 +228,19 @@ function _item(u8, i, opts) {
         put('space', ' ')
         put('punct', '(')
         stack.push({m: 6, n: 0, pad: '', tag})
+        continue
+      }
+      if (20 === m || 30 === m) {
+        if (0xff === u8[i]) { // no chunks: (_ ) would not tell bytes from text
+          put(20 === m ? 'bytes' : 'text', 20 === m ? "''" : '""')
+          put('encoding', enc)
+          it.next() // its end, with nothing more to print
+          i++
+          continue
+        }
+        put('punct', '(', OPEN)
+        put('encoding', enc)
+        stack.push({m: m/10, n: 0, pad: ' ', i0})
         continue
       }
       if (m > 9) {
