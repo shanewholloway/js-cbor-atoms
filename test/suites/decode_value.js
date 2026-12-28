@@ -6,7 +6,7 @@ import { from_hex } from '../cbor.js'
 import { encode } from '../../src/encoder_core.js'
 import decode_map, {
   decode, decode_with, iter_decode, iter_decode_with, cbor_cursor, r_one, res_basic, r_any, r_any_obj, r_any_basic,
-  r_head, r_int, r_tstr, r_array, r_skip,
+  r_head, r_int, r_text, r_array, r_skip,
 } from '../../src/decoder.js'
 
 // Read every document with the iterator
@@ -249,7 +249,7 @@ export const documents = {
   },
   'any reader of one item will do'() {
     expect(decode_with(c => r_array(c, r_int), from_hex('820102')), [1, 2])
-    expect(all(r_tstr, from_hex('61616162')), ['a', 'b'])
+    expect(all(r_text, from_hex('61616162')), ['a', 'b'])
     assert.throws(() => decode_with(r_int, from_hex('6161')), TypeError)
     assert.throws(() => decode_with(r_int, from_hex('0102')), RangeError)
   },

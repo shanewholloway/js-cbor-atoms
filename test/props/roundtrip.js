@@ -2,8 +2,8 @@
 // become: objects are Maps, Sets are arrays, small BigInts are numbers...
 import * as fc from 'fast-check'
 import { expect, equal, hex } from '../assert.js'
-import { encode, tag_self_describe, tag_cbor, flat_bytes, ind_bstr, ind_tstr } from '../../src/encoder.js'
-import { decode, decode_with, r_any_obj, r_one, res_basic, as_map, r_ind_bstr, r_ind_tstr } from '../../src/decoder.js'
+import { encode, tag_self_describe, tag_cbor, flat_bytes, ind_bytes, ind_text } from '../../src/encoder.js'
+import { decode, decode_with, r_any_obj, r_one, res_basic, as_map, r_ind_bytes, r_ind_text } from '../../src/decoder.js'
 import { prop, decoded, js_value, wire, text } from './arbitraries.js'
 
 // strings of indefinite length as arrays of chunks
@@ -19,15 +19,15 @@ export const values = {
     equal(n, 24)
     expect(decode(item), decoded(v))
   }),
-  'ind_bstr: bytes in any chunks': prop(fc.array(fc.uint8Array(), { maxLength: 8 }), chunks => {
-    const u8 = flat_bytes(...ind_bstr(chunks))
+  'ind_bytes: bytes in any chunks': prop(fc.array(fc.uint8Array(), { maxLength: 8 }), chunks => {
+    const u8 = flat_bytes(...ind_bytes(chunks))
     expect(decode_with(r_chunks, u8), chunks)
-    expect(decode_with(c => [...r_ind_bstr(c)], u8), chunks)
+    expect(decode_with(c => [...r_ind_bytes(c)], u8), chunks)
   }),
-  'ind_tstr: text in any chunks': prop(fc.array(text, { maxLength: 8 }), chunks => {
-    const u8 = flat_bytes(...ind_tstr(chunks))
+  'ind_text: text in any chunks': prop(fc.array(text, { maxLength: 8 }), chunks => {
+    const u8 = flat_bytes(...ind_text(chunks))
     expect(decode_with(r_chunks, u8), chunks)
-    expect(decode_with(c => [...r_ind_tstr(c)], u8), chunks)
+    expect(decode_with(c => [...r_ind_text(c)], u8), chunks)
   }),
 }
 

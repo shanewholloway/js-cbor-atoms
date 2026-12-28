@@ -71,26 +71,26 @@ export const floats = {
 }
 
 export const strings = {
-  'tstr: byte length, then UTF-8': prop(text, s => {
+  'text: byte length, then UTF-8': prop(text, s => {
     const u8 = new TextEncoder().encode(s)
-    is_bytes(cbor.tstr(s), [...header(3, u8.length), ...u8])
+    is_bytes(cbor.text(s), [...header(3, u8.length), ...u8])
   }),
-  'tstr: TypeError exactly for lone surrogates': prop(utf16, s => {
+  'text: TypeError exactly for lone surrogates': prop(utf16, s => {
     const lone = /\p{Surrogate}/u.test(s) // with /u, pairs are one code point
-    if (lone) assert.throws(() => cbor.tstr(s), TypeError)
-    else atom_bytes(cbor.tstr(s))
+    if (lone) assert.throws(() => cbor.text(s), TypeError)
+    else atom_bytes(cbor.text(s))
   }),
-  'bstr: the same bytes from any view, not copied': prop(
+  'bytes: the same bytes from any view, not copied': prop(
     fc.uint8Array(), fc.nat({ max: 9 }), (u8, pad) => {
       const buf = new Uint8Array(pad + u8.length + 3).fill(0xee)
       buf.set(u8, pad)
       const sub = buf.subarray(pad, pad + u8.length), want = [...header(2, u8.length), ...u8]
-      for (const v of [sub, view(sub), sub.slice().buffer]) is_bytes(cbor.bstr(v), want)
-      assert.equal(cbor.bstr(sub)[1], sub)
-      assert.equal(cbor.bstr(view(sub))[1].buffer, buf.buffer)
+      for (const v of [sub, view(sub), sub.slice().buffer]) is_bytes(cbor.bytes(v), want)
+      assert.equal(cbor.bytes(sub)[1], sub)
+      assert.equal(cbor.bytes(view(sub))[1].buffer, buf.buffer)
     }),
-  'bstr: length header at any size': prop(fc.nat({ max: 70000 }), n =>
-    is_bytes(cbor.bstr(new Uint8Array(n))[0], header(2, n))),
+  'bytes: length header at any size': prop(fc.nat({ max: 70000 }), n =>
+    is_bytes(cbor.bytes(new Uint8Array(n))[0], header(2, n))),
 }
 
 // Read the elements using only the tag bits: 0b010_f_s_e_ll (RFC 8746 §2.1)

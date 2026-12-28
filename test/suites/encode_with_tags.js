@@ -5,7 +5,7 @@ import * as assert from '../assert.js'
 import * as lean from '../../src/encoder_core.js'
 import * as tagged from '../../src/encoder.js'
 import {
-  encode, bind_encoder, by_typenames, bignum, bigtag, int, tstr, v_null,
+  encode, bind_encoder, by_typenames, bignum, bigtag, int, text, v_null,
   tag_dt_str, tag_dt_epoch, tag_cbor, tag_uri, tag_self_describe, tag_typed_array,
 } from '../../src/encoder.js'
 
@@ -65,7 +65,7 @@ export const tag_helpers = {
     assert.bytes(tag_cbor(u8.slice().buffer), 'd818456449455446')
   },
   'tag_cbor() of anything else throws TypeError'() {
-    for (const v of [null, undefined, int(1), tstr('IETF'), 'IETF', Uint16Array.of(1)])
+    for (const v of [null, undefined, int(1), text('IETF'), 'IETF', Uint16Array.of(1)])
       assert.throws(() => tag_cbor(v), TypeError)
   },
   'tag_uri(string or URL)'() {

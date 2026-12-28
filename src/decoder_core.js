@@ -5,16 +5,16 @@ import { _dv, _type_error, _utf8dec, I, as_bytes } from './codec_common.js'
 // writes, and `rh_arr` the header that `h_arr` writes. A bundle has only the readers you
 // name; `r_any` is the one for parts of unknown shape.
 //
-//     let c = cbor_cursor(flat_bytes(h_arr2, int(1), tstr('a')))
-//     rh_arr(c, 2); r_int(c); r_tstr(c); r_end(c)    // 2, 1, 'a'
+//     let c = cbor_cursor(flat_bytes(h_arr2, int(1), text('a')))
+//     rh_arr(c, 2); r_int(c); r_text(c); r_end(c)    // 2, 1, 'a'
 //
-// `r_bstr` and `r_raw` do not copy: they return views (`subarray`) of the input. Do
+// `r_bytes` and `r_raw` do not copy: they return views (`subarray`) of the input. Do
 // NOT change the input's bytes, or reuse its buffer, while those are in use. `slice()`
 // one to keep it apart, or to not keep the whole input in memory.
 //
 // All of them throw SyntaxError for malformed or truncated input, and for
 // indefinite lengths, which only the `r_any` readers, `r_one`, `r_next` and `scan` support, and for
-// strings `r_ind_bstr` and `r_ind_tstr`. And TypeError for an item of another kind.
+// strings `r_ind_bytes` and `r_ind_text`. And TypeError for an item of another kind.
 //
 // After a SyntaxError, `c.i > c.u8.length` tells truncated input from malformed. The
 // difference is how many more bytes are needed, at least: a header may turn out to need
@@ -148,13 +148,13 @@ const _str = (c, m) => c.u8.subarray(_skip(c, _arg(c, m)), c.i)
  * Byte string, as a Uint8Array view of the input: do not change either.
  * @type {CBOR_Reader<Uint8Array>}
  */
-const r_bstr = c => _str(c, 2)
+const r_bytes = c => _str(c, 2)
 
 /**
  * Text string. Invalid UTF-8 is replaced with U+FFFD.
  * @type {CBOR_Reader<string>}
  */
-const r_tstr = c => _utf8dec.decode(_str(c, 3))
+const r_text = c => _utf8dec.decode(_str(c, 3))
 
 /**
  * Whether another part follows in an item of indefinite length, of major type `m`; if
@@ -187,26 +187,26 @@ function * _chunks(c, m, fn) {
 
 /**
  * The chunks of a byte string of indefinite length, each a view of the input, as from
- * `r_bstr`; or a string of definite length, as its only chunk.
+ * `r_bytes`; or a string of definite length, as its only chunk.
  *
- *     new Blob([...r_ind_bstr(c)])
- *     as_bytes([...r_ind_bstr(c)])
+ *     new Blob([...r_ind_bytes(c)])
+ *     as_bytes([...r_ind_bytes(c)])
  *
  * A generator, not a `CBOR_Reader`: the cursor moves only as chunks are taken, so take
  * them all before reading on. Errors too are only thrown on the way.
  * @type {(c: CBOR_Cursor) => Generator<Uint8Array, void, unknown>}
  */
-const r_ind_bstr = c => _chunks(c, 2, r_bstr)
+const r_ind_bytes = c => _chunks(c, 2, r_bytes)
 
 /**
- * The chunks of a text string, as `r_ind_bstr`. Each must be valid UTF-8 on its own: a
+ * The chunks of a text string, as `r_ind_bytes`. Each must be valid UTF-8 on its own: a
  * character split between two is replaced with U+FFFD, as other invalid UTF-8.
  *
- *     [...r_ind_tstr(c)].join('')
+ *     [...r_ind_text(c)].join('')
  *
  * @type {(c: CBOR_Cursor) => Generator<string, void, unknown>}
  */
-const r_ind_tstr = c => _chunks(c, 3, r_tstr)
+const r_ind_text = c => _chunks(c, 3, r_text)
 
 /** @type {CBOR_Reader<boolean>} */
 const r_bool = c => {
@@ -253,7 +253,7 @@ function r_array(c, fn) {
  * both. `vfn` is also given the key, to choose by. The last of any duplicate keys wins.
  *
  *     r_map(c, r_int)                       // Map {1 => 2}
- *     r_map(c, r_tstr, r_int)               // Map {'a' => 1}
+ *     r_map(c, r_text, r_int)               // Map {'a' => 1}
  *     r_map(c, r_int, (c, k) => 1===k ? r_int(c) : r_skip(c))
  *
  * @template K, V
@@ -272,7 +272,7 @@ function r_map(c, kfn, vfn=/** @type {any} */ (kfn)) {
  * Map, as `r_map`, but as an array of `[key, value]` pairs: keeps duplicate keys, and
  * can be given to `map` to write it back.
  *
- *     r_pairs(c, r_tstr, r_int)             // [['a', 1]]
+ *     r_pairs(c, r_text, r_int)             // [['a', 1]]
  *
  * @template K, V
  * @param {CBOR_Cursor} c
@@ -357,9 +357,10 @@ const as_map = z => new Map(z)
 const as_obj = z => Object.fromEntries(z)
 
 /**
- * String from the chunks of a text string, for `text` of a `res`.
+ * String from the chunks of a text string, for `text` of a `res`. Not the encoder `text`,
+ * which gives an atom.
  *
- *     as_text([...r_ind_tstr(c)])
+ *     as_text([...r_ind_text(c)])
  *
  * @type {(z: string[]) => string}
  */
@@ -370,7 +371,7 @@ const as_text = z => z.join('')
  * Uint8Array. Copies the bytes.
  *
  *     r_one(c, {bytes: as_blob}, res_full)
- *     as_blob([...r_ind_bstr(c)])
+ *     as_blob([...r_ind_bytes(c)])
  *
  * @type {(z: Uint8Array[]) => Blob}
  */
@@ -414,8 +415,8 @@ const res_full = { tag:I, array:I, map: as_map, text: as_text, bytes: as_bytes }
  */
 function r_next(c, res) {
   const b = c.u8[c.i], m = b >> 5
-  if (2 === m && 0x5f !== b) return _str(c, 2) // r_bstr(c)
-  if (3 === m && 0x7f !== b) return _utf8dec.decode(_str(c, 3)) // r_tstr(c)
+  if (2 === m && 0x5f !== b) return _str(c, 2) // r_bytes(c)
+  if (3 === m && 0x7f !== b) return _utf8dec.decode(_str(c, 3)) // r_text(c)
   if (b > 0xf8 && b < 0xfc) return r_float(c) // f9, fa, fb
 
   let /** @type {any} */ n // argument; undefined for an indefinite length
@@ -470,7 +471,7 @@ function r_next(c, res) {
  * call, so to read many small items, merge them once instead:
  *
  *     const res = {...res_full, tag: z => 1 === z[1] ? new Date(z[2] * 1000) : z}
- *     r_map(c, r_tstr, c => r_one(c, res))
+ *     r_map(c, r_text, c => r_one(c, res))
  *
  * Integers are read as a bigint when the encoded argument is above 2**53 - 1. Arrays and
  * maps may have indefinite length, and strings if `res` has `text` or `bytes` for them.
@@ -504,7 +505,7 @@ const r_one = (c, /** @type {any} */ res, /** @type {any} */ base) => {
  * last of any duplicate keys wins; array, map and byte string keys are compared by
  * identity, so are never duplicates.
  *
- *     r_map(c, r_tstr, r_any)
+ *     r_map(c, r_text, r_any)
  *
  * @type {CBOR_Reader<any>}
  */
@@ -554,7 +555,7 @@ const r_any_basic = c => r_one(c, res_basic)
  * thrown, as by `r_any`, only after the events before them. Ignores what follows the item;
  * the last event has its end, as `i1`.
  *
- *     for (let e of scan({}, flat_bytes(h_arr2, int(1), tstr('a')))) ...
+ *     for (let e of scan({}, flat_bytes(h_arr2, int(1), text('a')))) ...
  *     // {maj: 'array0', i0: 0, i1: 1, z: []}
  *     // {maj: 'uint', i0: 1, i1: 2, v: 1}
  *     // {maj: 'text', i0: 2, i1: 4, v: 'a'}
@@ -645,7 +646,7 @@ export {
   r_head, rh_arr, rh_map,
   r_tag, r_int,
   r_bool, r_float,
-  r_bstr, r_tstr, r_ind_bstr, r_ind_tstr,
+  r_bytes, r_text, r_ind_bytes, r_ind_text,
   r_array, r_map, r_pairs,
   r_skip, r_raw,
 

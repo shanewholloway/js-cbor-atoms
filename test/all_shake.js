@@ -59,8 +59,8 @@ const ENCODER = {
   U8: 40, AB: 40, DV: 40, bool: 60, neg_zero: 75, inf: 75, pos_inf: 80, neg_inf: 75, nan: 75,
   f16: 130, f32: 135, f64: 135, float: 280,
   mval: 285, tag: 305, int: 320, h_arr: 325, h_map: 325, simple: 370,
-  array: 365, map: 410, tstr: 425, bstr: 500, as_bytes: 425, flat_bytes: 460,
-  ind_bstr: 750, ind_tstr: 670,
+  array: 365, map: 410, text: 425, bytes: 500, as_bytes: 425, flat_bytes: 460,
+  ind_bytes: 750, ind_text: 670,
   mbig: 475, bigint: 515, number: 660,
   obj_entries: 575, obj: 900, obj_types: 765, by_typenames: 2000,
   bind_encoder: 840, encode: 2700, default: 2700,
@@ -68,7 +68,7 @@ const ENCODER = {
 const DECODER = {
   cbor_cursor: 50, r_end: 80, r_peek: 50,
   r_head: 280, rh_arr: 400, rh_map: 405, r_tag: 405,
-  r_int: 400, r_bstr: 510, r_tstr: 570, r_ind_bstr: 745, r_ind_tstr: 805, r_bool: 275, r_float: 435,
+  r_int: 400, r_bytes: 510, r_text: 570, r_ind_bytes: 745, r_ind_text: 805, r_bool: 275, r_float: 435,
   r_array: 470, r_map: 495, r_pairs: 495, r_skip: 460, r_raw: 520,
   r_next: 1540, r_one: 1740, r_any_basic: 1800, r_any_obj: 2270, r_any: 2220,
   res_basic: 90, as_map: 55, as_obj: 65, as_text: 60, as_blob: 60, as_bytes: 425,
@@ -116,7 +116,7 @@ export const budgets = Object.fromEntries(Object.entries(MODULES).map(([module, 
 const ENCODES = ['by_typenames', 'encode', 'encode_tagged', 'default']
 // feature -> [text in the bundle, the only encoder.js exports with it]
 const FEATURES = {
-  'UTF-8 encoding': ['TextEncoder', ['tstr', 'ind_tstr', 'tag_dt_str', 'tag_uri', 'obj', 'obj_entries', 'obj_types', ...ENCODES]],
+  'UTF-8 encoding': ['TextEncoder', ['text', 'ind_text', 'tag_dt_str', 'tag_uri', 'obj', 'obj_entries', 'obj_types', ...ENCODES]],
   'typed array tags': ['BigUint64Array', ['tag_typed_array', 'obj_types', ...ENCODES]],
   'date strings': ['toISOString', ['tag_dt_str', 'obj_types', ...ENCODES]],
   'epoch dates': ['getTime', ['tag_dt_epoch']],
@@ -165,11 +165,11 @@ export const comparisons = {
       under(await size_of(module, 'int'), await size_of(module, 'encode') / 5, `${module} int`)
   },
   async 'a hand-composed message is under half of encode'() {
-    const size = await size_of('encoder_core', 'int', 'tstr', 'bstr', 'map', 'flat_bytes')
-    under(size, await size_of('encoder_core', 'encode') / 2, 'int, tstr, bstr, map and flat_bytes')
+    const size = await size_of('encoder_core', 'int', 'text', 'bytes', 'map', 'flat_bytes')
+    under(size, await size_of('encoder_core', 'encode') / 2, 'int, text, bytes, map and flat_bytes')
   },
   async 'reading a known shape is under 950 B'() {
-    const size = await size_of('decoder_core', 'cbor_cursor', 'r_tag', 'rh_arr', 'r_map', 'r_int', 'r_bstr', 'r_skip', 'r_end')
+    const size = await size_of('decoder_core', 'cbor_cursor', 'r_tag', 'rh_arr', 'r_map', 'r_int', 'r_bytes', 'r_skip', 'r_end')
     under(size, 950, 'reading atoms for a COSE message')
   },
   async 'shared atoms cost the same from either encoder'() {
@@ -198,9 +198,9 @@ export const still_works = {
     const [int] = run(await bundle_of('encoder_core', 'int'))
     assert.bytes(int(1000), '1903e8')
   },
-  async 'tstr'() {
-    const [tstr] = run(await bundle_of('encoder_core', 'tstr'))
-    assert.bytes(tstr('ü'), '62c3bc')
+  async 'text'() {
+    const [text] = run(await bundle_of('encoder_core', 'text'))
+    assert.bytes(text('ü'), '62c3bc')
   },
   async 'encode, from both encoders'() {
     for (const module of ['encoder_core', 'encoder']) {

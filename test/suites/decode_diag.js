@@ -1,7 +1,7 @@
 // Diagnostic notation: diag, its renderers with color, and the tokens they share.
 import vectors from '../vectors/appendix_a.json' with {type: 'json'}
 import * as assert from '../assert.js'
-import { from_hex, cat, tag, arr, hex_bstr } from '../cbor.js'
+import { from_hex, cat, tag, array, hex_bytes } from '../cbor.js'
 import { encode } from '../../src/encoder_core.js'
 import { decode, is_tag_cbor, scan } from '../../src/decoder.js'
 import { tag_cbor } from '../../src/encoder.js'
@@ -139,17 +139,17 @@ export const width = {
 
 export const max_bytes = {
   'shortens above 64 by default, with the length'() {
-    assert.equal(diag1(hex_bstr('ab'.repeat(64))), `h'${'ab'.repeat(64)}'`)
-    assert.equal(diag1(hex_bstr('ab'.repeat(65))), `h'${'ab'.repeat(64)}...' /65 bytes/`)
+    assert.equal(diag1(hex_bytes('ab'.repeat(64))), `h'${'ab'.repeat(64)}'`)
+    assert.equal(diag1(hex_bytes('ab'.repeat(65))), `h'${'ab'.repeat(64)}...' /65 bytes/`)
   },
   'can be chosen'() {
-    assert.equal(diag1(hex_bstr('010203'), { max_bytes: 2 }), "h'0102...' /3 bytes/")
-    assert.equal(diag1(hex_bstr('01'), { max_bytes: 0 }), "h'...' /1 byte/")
-    assert.equal(diag1(hex_bstr(''), { max_bytes: 0 }), "h''")
+    assert.equal(diag1(hex_bytes('010203'), { max_bytes: 2 }), "h'0102...' /3 bytes/")
+    assert.equal(diag1(hex_bytes('01'), { max_bytes: 0 }), "h'...' /1 byte/")
+    assert.equal(diag1(hex_bytes(''), { max_bytes: 0 }), "h''")
   },
   'in full for Infinity, or an explicit null or undefined'() {
     for (const max_bytes of [Infinity, null, undefined])
-      assert.equal(diag1(hex_bstr('ab'.repeat(65)), { max_bytes }), `h'${'ab'.repeat(65)}'`)
+      assert.equal(diag1(hex_bytes('ab'.repeat(65)), { max_bytes }), `h'${'ab'.repeat(65)}'`)
   },
   'not for text'() { assert.equal(diag1(encode('a'.repeat(99)), { max_bytes: 1 }), `"${'a'.repeat(99)}"`) },
 }
@@ -209,7 +209,7 @@ export const errors = {
     assert.equal(diag(from_hex('5f')), '(_\n  /error at byte 1: truncated: at least 1 more byte needed/')
   },
   'every truncation ends in one error token'() {
-    const u8 = cat(tag(24, hex_bstr('a10102')), NESTED, from_hex('9f01bf02037f6161ff5f4101ffffff'))
+    const u8 = cat(tag(24, hex_bytes('a10102')), NESTED, from_hex('9f01bf02037f6161ff5f4101ffffff'))
     const ends = [6, 6 + NESTED.length] // between items
     for (let n = 1; n < u8.length; n++) {
       if (ends.includes(n)) continue
@@ -240,7 +240,7 @@ export const chunked_strings = {
   },
 }
 
-const EMBED = v => cat(0xd8, 24, hex_bstr(v))
+const EMBED = v => cat(0xd8, 24, hex_bytes(v))
 export const embedded = {
   'one item or several'() {
     assert.equal(diag1(EMBED('a10102')), '/tag/ 24 (<< /embedded CBOR, 3 bytes/ {1: 2} >>)')
@@ -252,13 +252,13 @@ export const embedded = {
       assert.equal(diag1(EMBED(h)), `/tag/ 24 (h'${h}')`)
   },
   'only directly in tag 24'() {
-    assert.equal(diag1(hex_bstr('01')), "h'01'")
-    assert.equal(diag1(tag(23, hex_bstr('01'))), "/tag/ 23 (h'01')")
-    assert.equal(diag1(tag(24, arr(hex_bstr('01')))), "/tag/ 24 ([h'01'])")
+    assert.equal(diag1(hex_bytes('01')), "h'01'")
+    assert.equal(diag1(tag(23, hex_bytes('01'))), "/tag/ 23 (h'01')")
+    assert.equal(diag1(tag(24, array(hex_bytes('01')))), "/tag/ 24 ([h'01'])")
   },
   'nested, with more after it'() {
     const inner = EMBED('01')
-    assert.equal(diag1(arr(tag_cbor(cat(inner, 2)), 3), { width: 200 }),
+    assert.equal(diag1(array(tag_cbor(cat(inner, 2)), 3), { width: 200 }),
       '[/tag/ 24 (<< /embedded CBOR, 5 bytes/ /tag/ 24 (<< /embedded CBOR, 1 byte/ 1 >>), 2 >>), 3]')
   },
   'max_bytes is for the strings inside'() {

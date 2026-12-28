@@ -6,7 +6,7 @@ import { expect, hex } from '../assert.js'
 import {
   decode_with, iter_decode_with, decode as decode_joined, cbor_cursor, r_one, r_any_basic, res_basic, res_full, as_map,
   as_text, as_bytes, r_skip,
-  r_ind_bstr, r_ind_tstr, scan,
+  r_ind_bytes, r_ind_text, scan,
 } from '../../src/decoder.js'
 import { prop, wire, chunked_bytes, chunked_text, malformed as malformed_cbor, well_formed as check } from './arbitraries.js'
 
@@ -78,13 +78,13 @@ export const well_formed = {
     assert.equal(e.i1, bytes.length)
   }),
   'chunks of any size are read as an array, and scan has each': prop(
-    fc.oneof(chunked_bytes.map(e => [e, r_ind_bstr]), chunked_text.map(e => [e, r_ind_tstr])),
+    fc.oneof(chunked_bytes.map(e => [e, r_ind_bytes]), chunked_text.map(e => [e, r_ind_text])),
     ([{ bytes, value }, r_ind]) => {
       const u8 = U8(bytes), c = cbor_cursor(u8)
       expect([...r_ind(c)], value)
       assert.equal(c.i, u8.length)
       expect(decode(u8), value)
-      expect(decode_joined(u8), (r_ind === r_ind_tstr ? as_text : as_bytes)(value))
+      expect(decode_joined(u8), (r_ind === r_ind_text ? as_text : as_bytes)(value))
       expect([...scan({}, u8)].slice(1).map(e => e.v), [...value, value])
     }),
   'r_skip moves past the same bytes, without indefinite lengths': prop(wire, ({ bytes }) => {

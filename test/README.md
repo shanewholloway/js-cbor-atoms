@@ -23,7 +23,7 @@ Browser: serve the repo root over HTTP and open `/test/browser.html`
 |---|---|
 | `harness.js` | suite contract, `register()` for describe/it frameworks, `run()` standalone runner, `skip()` |
 | `assert.js` | tiny portable assertions (`bytes`, `equal`, `expect`, `ok`, `throws`) |
-| `cbor.js` | composes library atoms into full items (`tstr`, `arr`, `map`, `tag`, indefinite `arr_` …) |
+| `cbor.js` | composes library atoms into full items (`text`, `array`, `map`, `tag`, indefinite `array_` …) |
 | `suites/*.js` | individual suites; each module's exports are its tests |
 | `all.js` | composite suite re-exporting every suite module |
 | `props/*.js` | property-based suites; `arbitraries.js` holds their generators and oracles |

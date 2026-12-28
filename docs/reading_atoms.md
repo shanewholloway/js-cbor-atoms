@@ -5,13 +5,13 @@ Read data whose shape you know, one item at a time. These are the reverse of the
 bundle. To decode arbitrary CBOR instead, see [Decoding](./decoding.md).
 
 ```js
-import { cbor_cursor, rh_arr, r_int, r_tstr, r_end } from 'cbor-atoms/decoder_core.js'
+import { cbor_cursor, rh_arr, r_int, r_text, r_end } from 'cbor-atoms/decoder_core.js'
 
 let c = cbor_cursor(Uint8Array.of(0x82, 1, 0x61, 0x61))
 rh_arr(c, 2)    // 2: an array of exactly 2 items
-r_int(c)        // 1
-r_tstr(c)       // 'a'
-r_end(c)        // throws if anything is left
+r_int(c)          // 1
+r_text(c)         // 'a'
+r_end(c)          // throws if anything is left
 ```
 
 `cbor_cursor(u8, i=0)` keeps the position in the input. Each reader reads one thing
@@ -23,10 +23,10 @@ there, and moves the cursor past it.
 |---|---|---|
 | `r_int(c)` | an integer, up to 2^53 - 1 either way | `int` |
 | `r_float(c)` | a float of any width | `f16`, `f32`, `f64`, `float` |
-| `r_tstr(c)` | a text string | `tstr` |
-| `r_bstr(c)` | a byte string, as a view of the input | `bstr` |
-| `r_ind_tstr(c)` | a text string, whole or in [chunks](#strings-in-chunks); yields each chunk | `ind_tstr` |
-| `r_ind_bstr(c)` | a byte string, the same way | `ind_bstr` |
+| `r_text(c)` | a text string | `text` |
+| `r_bytes(c)` | a byte string, as a view of the input | `bytes` |
+| `r_ind_text(c)` | a text string, whole or in [chunks](#strings-in-chunks); yields each chunk | `ind_text` |
+| `r_ind_bytes(c)` | a byte string, the same way | `ind_bytes` |
 | `r_bool(c)` | true or false | `bool` |
 | `r_array(c, fn)` | an array, with `fn` reading each item | `array` |
 | `r_map(c, kfn, vfn=kfn)` | a map, as a `Map` | `map` |
@@ -58,9 +58,9 @@ readers.
 A reader is any function that takes the cursor and reads one item, so they nest:
 
 ```js
-import { cbor_cursor, r_array, r_map, r_int, r_tstr } from 'cbor-atoms/decoder_core.js'
+import { cbor_cursor, r_array, r_map, r_int, r_text } from 'cbor-atoms/decoder_core.js'
 
-const r_scores = c => r_map(c, r_tstr, r_int)
+const r_scores = c => r_map(c, r_text, r_int)
 
 let u8 = Uint8Array.of(0x81, 0xa1, 0x61, 0x61, 1)
 r_array(cbor_cursor(u8), r_scores)    // [Map {'a' => 1}]
@@ -70,10 +70,10 @@ The value reader of `r_map` and `r_pairs` is also given the key, to choose by. U
 `r_skip` for what you don't need:
 
 ```js
-import { cbor_cursor, r_map, r_int, r_tstr, r_skip } from 'cbor-atoms/decoder_core.js'
+import { cbor_cursor, r_map, r_int, r_text, r_skip } from 'cbor-atoms/decoder_core.js'
 
 let u8 = Uint8Array.of(0xa2, 1, 0x61, 0x61, 2, 0x80)
-r_map(cbor_cursor(u8), r_int, (c, key) => 1 === key ? r_tstr(c) : r_skip(c))
+r_map(cbor_cursor(u8), r_int, (c, key) => 1 === key ? r_text(c) : r_skip(c))
 // Map {1 => 'a', 2 => undefined}
 ```
 
@@ -82,25 +82,25 @@ In a `Map`, the last of any duplicate keys wins. `r_pairs` keeps them all.
 ## Strings in chunks
 
 A string of indefinite length is written as chunks, each a string of definite length.
-`r_tstr` and `r_bstr` refuse these. Where your data may have them, use `r_ind_tstr` and
-`r_ind_bstr`. They are generators that yield each chunk, for you to join or use as they
+`r_text` and `r_bytes` refuse these. Where your data may have them, use `r_ind_text` and
+`r_ind_bytes`. They are generators that yield each chunk, for you to join or use as they
 are. A string of definite length is yielded as a single chunk:
 
 ```js
 import {
-  cbor_cursor, r_ind_bstr, r_ind_tstr, as_text, as_bytes,
+  cbor_cursor, r_ind_bytes, r_ind_text, as_text, as_bytes,
 } from 'cbor-atoms/decoder_core.js'
 
 let c = cbor_cursor(Uint8Array.of(0x5f, 0x41, 1, 0x41, 2, 0xff))
-as_bytes([...r_ind_bstr(c)])     // Uint8Array [1, 2]; or as_blob(..) for a Blob
+as_bytes([...r_ind_bytes(c)])    // Uint8Array [1, 2]; or as_blob(..) for a Blob
 
 c = cbor_cursor(Uint8Array.of(0x7f, 0x61, 0x61, 0x61, 0x62, 0xff))
-as_text([...r_ind_tstr(c)])      // 'ab'
+as_text([...r_ind_text(c)])      // 'ab'
 ```
 
 The cursor moves only as you take chunks, so take them all before you read the next item.
 In `r_array` and `r_map`, wrap them in a reader that does:
-`c => as_text([...r_ind_tstr(c)])`.
+`c => as_text([...r_ind_text(c)])`.
 
 Chunks of bytes are [views of the input](#views-of-the-input). Each chunk of text is
 decoded on its own, so a character split between two becomes U+FFFD, as invalid UTF-8 does.
@@ -111,10 +111,10 @@ When only part of the data has a known shape, read the rest with `r_any`. It giv
 same values as [`decode`](./decoding.md#how-values-are-decoded):
 
 ```js
-import { cbor_cursor, r_map, r_tstr, r_any } from 'cbor-atoms/decoder_core.js'
+import { cbor_cursor, r_map, r_text, r_any } from 'cbor-atoms/decoder_core.js'
 
 let u8 = Uint8Array.of(0xa1, 0x61, 0x61, 0x82, 1, 0xf5)
-r_map(cbor_cursor(u8), r_tstr, r_any)    // Map {'a' => [1, true]}
+r_map(cbor_cursor(u8), r_text, r_any)    // Map {'a' => [1, true]}
 ```
 
 `r_any_obj` builds objects for maps. `r_any_basic` builds only arrays: of pairs for maps, and
@@ -135,7 +135,7 @@ r_one(cbor_cursor(Uint8Array.of(0xa1, 0x61, 0x61, 0xc1, 0)), res, res_full)
 // {a: 1970-01-01T00:00:00.000Z}
 ```
 
-To use it in place of a reader, wrap it: `r_map(c, r_tstr, c => r_one(c, res, res_full))`.
+To use it in place of a reader, wrap it: `r_map(c, r_text, c => r_one(c, res, res_full))`.
 
 | | is given | `res_full` | `res_basic` |
 |---|---|---|---|
@@ -171,6 +171,11 @@ let c = cbor_cursor(Uint8Array.of(0x5f, 0x41, 1, 0xff, 0x61, 0x61))
 r_one(c, { bytes: as_blob }, res_full)              // a Blob for a byte string in chunks
 r_one(c, { text: null, bytes: null }, res_full)  // 'a', but refuses strings in chunks
 ```
+
+Do not pass the encoders `text` and `bytes` here by mistake, as the shorthand
+`r_one(c, { text }, res_full)` does when they are in scope. For a string in chunks, `text`
+then builds atoms, without an error, and `bytes` throws `TypeError`. Write `text: as_text`
+and `bytes: as_bytes`.
 
 These may return anything but a function. Other items are always read as the values that
 `decode` gives, such as `['simple', n]` for an unassigned simple value.
@@ -255,7 +260,7 @@ fn(r_next(c, res_full))         // [5]
 
 ## Views of the input
 
-`r_bstr` and `r_raw` do not copy: what they return shares the memory of the input. Do
+`r_bytes` and `r_raw` do not copy: what they return shares the memory of the input. Do
 not change the input's bytes, or reuse its buffer, while you use it. Call `slice()`
 on it to get a copy of your own.
 
@@ -268,7 +273,7 @@ on it to get a copy of your own.
 | `RangeError` | `r_end`, when bytes are left |
 
 Only the `r_any` readers, `r_one`, `r_next` and `scan` read indefinite lengths, and
-`r_ind_bstr` and `r_ind_tstr` those of strings.
+`r_ind_bytes` and `r_ind_text` those of strings.
 
 After a `SyntaxError`, `c.i > c.u8.length` tells truncated input from malformed, and the
 difference is how many more bytes are needed, at least; see

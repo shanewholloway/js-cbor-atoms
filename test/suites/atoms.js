@@ -94,8 +94,8 @@ export const float_selection = {
 // `h_*` headers: indefinite-length starts and the break that ends them, and
 // `h_arr#` and `h_map#`, which need # items or pairs after them. Those with a
 // length suffix are checked against `mval`.
-const SIZED = { bstr: 0x40, tstr: 0x60, arr: 0x80, map: 0xa0 }
-const sized = name => /^(?:v_(?=[bt]str)|h_(?=arr|map))(bstr|tstr|arr|map)(\d+)$/.exec(name)
+const SIZED = { bytes: 0x40, text: 0x60, arr: 0x80, map: 0xa0 }
+const sized = name => /^(?:v_(?=bytes|text)|h_(?=arr|map))(bytes|text|arr|map)(\d+)$/.exec(name)
 
 export const sized_constants = {
   ...Object.fromEntries(Object.entries(encode).filter(([name]) => sized(name)).map(([name, b]) => {
@@ -115,7 +115,7 @@ const well_formed_single_byte = b =>
 
 const indefinite_header = b =>
   b === 0xff // break code: terminates an indefinite-length item
-  || ((b >> 5) >= 2 && (b >> 5) <= 5 && (b & 31) === 31) // bstr, tstr, array, map start
+  || ((b >> 5) >= 2 && (b >> 5) <= 5 && (b & 31) === 31) // byte string, text string, array, map start
 
 export const single_byte_constants = Object.fromEntries(
   Object.entries(encode)
@@ -182,15 +182,15 @@ export const simple_encoding = {
 
 // map(): one encoder, or separate key and value encoders; entries in iteration order.
 export const map_encoding = {
-  'empty map': () => assert.bytes(encode.map(new Map(), int, encode.tstr), 'a0'),
+  'empty map': () => assert.bytes(encode.map(new Map(), int, encode.text), 'a0'),
   'one encoder for keys and values': () =>
     assert.bytes(encode.map(new Map([[1, 2]]), int), 'a10102'),
-  'Map with int keys, tstr values': () =>
-    assert.bytes(encode.map(new Map([[1, 'a']]), int, encode.tstr), 'a1016161'),
-  'object entries with tstr keys, int values': () =>
-    assert.bytes(encode.map(Object.entries({ a: 1 }), encode.tstr, int), 'a1616101'),
+  'Map with int keys, text values': () =>
+    assert.bytes(encode.map(new Map([[1, 'a']]), int, encode.text), 'a1016161'),
+  'object entries with text keys, int values': () =>
+    assert.bytes(encode.map(Object.entries({ a: 1 }), encode.text, int), 'a1616101'),
   'entries keep iteration order, unsorted': () =>
-    assert.bytes(encode.map([[2, 'b'], [1, 'a']], int, encode.tstr), 'a2026162016161'),
+    assert.bytes(encode.map([[2, 'b'], [1, 'a']], int, encode.text), 'a2026162016161'),
 }
 
 export const runtime = {
@@ -199,54 +199,54 @@ export const runtime = {
       'this runtime lacks DataView#setFloat16 (ES2025); f16() cannot work here'),
 }
 
-// bstr(): Uint8Array, ArrayBuffer or DataView only, referenced without copying.
+// bytes(): Uint8Array, ArrayBuffer or DataView only, referenced without copying.
 const seq = n => Uint8Array.from({ length: n }, (_, i) => i & 0xff)
 const seq_hex = n => [...seq(n)].map(h2).join('')
-export const bstr_encoding = {
+export const bytes_encoding = {
   ...Object.fromEntries([
     [23, '57'], [24, '5818'], [255, '58ff'], [256, '590100'], [65536, '5a00010000'],
-  ].map(([n, head]) => [`bstr() of length ${n} has header 0x${head}`,
-    () => assert.bytes(encode.bstr(seq(n)), head + seq_hex(n))])),
+  ].map(([n, head]) => [`bytes() of length ${n} has header 0x${head}`,
+    () => assert.bytes(encode.bytes(seq(n)), head + seq_hex(n))])),
 
   'Uint8Array subarray encodes only the viewed bytes': () =>
-    assert.bytes(encode.bstr(seq(8).subarray(2, 5)), '43020304'),
+    assert.bytes(encode.bytes(seq(8).subarray(2, 5)), '43020304'),
   'ArrayBuffer encodes all of its bytes': () =>
-    assert.bytes(encode.bstr(seq(4).buffer), '4400010203'),
+    assert.bytes(encode.bytes(seq(4).buffer), '4400010203'),
   'DataView encodes only the viewed bytes': () =>
-    assert.bytes(encode.bstr(new DataView(seq(8).buffer, 2, 3)), '43020304'),
+    assert.bytes(encode.bytes(new DataView(seq(8).buffer, 2, 3)), '43020304'),
 }
 
 const payload = atom => atom.find(p => p instanceof Uint8Array)
-export const bstr_references = {
+export const bytes_references = {
   'a Uint8Array is used as-is, not copied'() {
     const src = seq(4)
-    assert.equal(payload(encode.bstr(src)), src)
+    assert.equal(payload(encode.bytes(src)), src)
   },
   'an ArrayBuffer is viewed, not copied'() {
-    const src = seq(4), z = payload(encode.bstr(src.buffer))
+    const src = seq(4), z = payload(encode.bytes(src.buffer))
     assert.equal(z.buffer, src.buffer)
     assert.equal(z.byteOffset, 0)
     assert.equal(z.byteLength, 4)
   },
   'a DataView is viewed over the same memory, not copied'() {
-    const src = seq(8), z = payload(encode.bstr(new DataView(src.buffer, 2, 3)))
+    const src = seq(8), z = payload(encode.bytes(new DataView(src.buffer, 2, 3)))
     assert.equal(z.buffer, src.buffer)
     assert.equal(z.byteOffset, 2)
     assert.equal(z.byteLength, 3)
   },
   'changes to the input before serializing appear in the output'() {
-    const src = seq(4), atom = encode.bstr(src)
+    const src = seq(4), atom = encode.bytes(src)
     src.fill(0xee)
     assert.bytes(atom, '44eeeeeeee')
   },
   'callers can snapshot by passing a copy'() {
-    const src = seq(4), atom = encode.bstr(src.slice())
+    const src = seq(4), atom = encode.bytes(src.slice())
     src.fill(0xee)
     assert.bytes(atom, '4400010203')
   },
 }
 
-export const bstr_rejects = Object.fromEntries([
+export const bytes_rejects = Object.fromEntries([
   ['Uint8ClampedArray', () => new Uint8ClampedArray(4)],
   ['Int8Array', () => new Int8Array(4)],
   ['Uint16Array', () => new Uint16Array(4)],
@@ -256,86 +256,86 @@ export const bstr_rejects = Object.fromEntries([
   ['null', () => null],
   ['undefined', () => undefined],
   ['number', () => 4],
-].map(([name, make]) => [`bstr(${name}) throws TypeError`,
-  () => assert.throws(() => encode.bstr(make()), TypeError)]))
+].map(([name, make]) => [`bytes(${name}) throws TypeError`,
+  () => assert.throws(() => encode.bytes(make()), TypeError)]))
 
-// tstr(): UTF-8 text; strings that are not well-formed UTF-16 are rejected
+// text(): UTF-8 text; strings that are not well-formed UTF-16 are rejected
 // rather than silently replaced with U+FFFD.
-export const tstr_encoding = {
+export const text_encoding = {
   ...Object.fromEntries([
     [23, '77'], [24, '7818'], [255, '78ff'], [256, '790100'],
-  ].map(([n, head]) => [`tstr() of ${n} ASCII chars has header 0x${head}`,
-    () => assert.bytes(encode.tstr('a'.repeat(n)), head + '61'.repeat(n))])),
+  ].map(([n, head]) => [`text() of ${n} ASCII chars has header 0x${head}`,
+    () => assert.bytes(encode.text('a'.repeat(n)), head + '61'.repeat(n))])),
   'length counts UTF-8 bytes, not UTF-16 units': () =>
-    assert.bytes(encode.tstr('ü水𐅑'), '69c3bce6b0b4f0908591'),
+    assert.bytes(encode.text('ü水𐅑'), '69c3bce6b0b4f0908591'),
   'surrogate pair encodes as one 4-byte character': () =>
-    assert.bytes(encode.tstr('\ud800\udd51'), '64f0908591'),
-  'U+FFFD itself is allowed': () => assert.bytes(encode.tstr('\ufffd'), '63efbfbd'),
-  'NUL is allowed': () => assert.bytes(encode.tstr('\0'), '6100'),
+    assert.bytes(encode.text('\ud800\udd51'), '64f0908591'),
+  'U+FFFD itself is allowed': () => assert.bytes(encode.text('\ufffd'), '63efbfbd'),
+  'NUL is allowed': () => assert.bytes(encode.text('\0'), '6100'),
 }
 
-export const tstr_rejects = Object.fromEntries([
+export const text_rejects = Object.fromEntries([
   ['lone high surrogate', '\ud800'],
   ['lone low surrogate', '\udc00'],
   ['high surrogate mid-string', 'a\ud800b'],
   ['reversed pair', '\udd51\ud800'],
   ['high surrogate at end', 'abc\udbff'],
-].map(([name, s]) => [`tstr(${name}) throws TypeError`,
-  () => assert.throws(() => encode.tstr(s), TypeError)]))
+].map(([name, s]) => [`text(${name}) throws TypeError`,
+  () => assert.throws(() => encode.text(s), TypeError)]))
 
-// ind_bstr() and ind_tstr(): strings in the chunks given
+// ind_bytes() and ind_text(): strings in the chunks given
 const { U8 } = encode
 export const indefinite_strings = {
   'no chunks, and empty chunks'() {
-    assert.bytes([...encode.ind_bstr([])], '5fff')
-    assert.bytes([...encode.ind_tstr([])], '7fff')
-    assert.bytes([...encode.ind_bstr([U8.of(), U8.of(1), U8.of()])], '5f40410140ff')
-    assert.bytes([...encode.ind_tstr(['', 'a', ''])], '7f60616160ff')
+    assert.bytes([...encode.ind_bytes([])], '5fff')
+    assert.bytes([...encode.ind_text([])], '7fff')
+    assert.bytes([...encode.ind_bytes([U8.of(), U8.of(1), U8.of()])], '5f40410140ff')
+    assert.bytes([...encode.ind_text(['', 'a', ''])], '7f60616160ff')
   },
   'chunks from any iterable'() {
     const each = function * (...z) { yield * z }
-    assert.bytes([...encode.ind_bstr(each(U8.of(1), U8.of(2).buffer, new DataView(U8.of(3).buffer)))], '5f410141024103ff')
-    assert.bytes([...encode.ind_tstr(new Set(['a', 'ü']))], '7f616162c3bcff')
-    assert.bytes([...encode.ind_tstr('a𐅑')], '7f616164f0908591ff') // by character
+    assert.bytes([...encode.ind_bytes(each(U8.of(1), U8.of(2).buffer, new DataView(U8.of(3).buffer)))], '5f410141024103ff')
+    assert.bytes([...encode.ind_text(new Set(['a', 'ü']))], '7f616162c3bcff')
+    assert.bytes([...encode.ind_text('a𐅑')], '7f616164f0908591ff') // by character
   },
   'chunks keep their size, with a header of the width each needs': () =>
-    assert.bytes([...encode.ind_tstr(['a'.repeat(24), 'b'])], '7f7818' + '61'.repeat(24) + '6162ff'),
+    assert.bytes([...encode.ind_text(['a'.repeat(24), 'b'])], '7f7818' + '61'.repeat(24) + '6162ff'),
   'chunks of bytes are not copied'() {
-    const src = seq(2), atom = [...encode.ind_bstr([src])]
+    const src = seq(2), atom = [...encode.ind_bytes([src])]
     src.fill(0xee)
     assert.bytes(atom, '5f42eeeeff')
   },
   'chunks of another kind throw TypeError'() {
     for (const v of ['a', 1, null, [1], new Uint16Array(1)])
-      assert.throws(() => [...encode.ind_bstr([U8.of(1), v])], TypeError)
+      assert.throws(() => [...encode.ind_bytes([U8.of(1), v])], TypeError)
   },
   'a surrogate pair split between chunks throws TypeError'() {
-    assert.throws(() => [...encode.ind_tstr(['a\ud800', '\udd51'])], TypeError)
-    assert.bytes([...encode.ind_tstr(['a', '\ud800\udd51'])], '7f616164f0908591ff')
+    assert.throws(() => [...encode.ind_text(['a\ud800', '\udd51'])], TypeError)
+    assert.bytes([...encode.ind_text(['a', '\ud800\udd51'])], '7f616164f0908591ff')
   },
   'lazy: a chunk is only taken when its atom is'() {
     let taken = 0
-    const it = encode.ind_tstr({ * [Symbol.iterator]() { while (true) yield `${taken++}` } })
-    assert.equal(it.next().value, encode.h_ind_tstr)
+    const it = encode.ind_text({ * [Symbol.iterator]() { while (true) yield `${taken++}` } })
+    assert.equal(it.next().value, encode.h_ind_text)
     assert.equal(taken, 0)
     assert.bytes(it.next().value, '6130')
     assert.equal(taken, 1)
   },
   'not an atom unless spread, so it cannot be left out by mistake'() {
-    assert.throws(() => encode.flat_bytes(encode.ind_tstr(['a'])), TypeError)
-    assert.bytes([encode.tag(1), ...encode.ind_tstr(['a'])], 'c17f6161ff')
+    assert.throws(() => encode.flat_bytes(encode.ind_text(['a'])), TypeError)
+    assert.bytes([encode.tag(1), ...encode.ind_text(['a'])], 'c17f6161ff')
   },
   'what is not iterable throws TypeError'() {
-    for (const v of [null, undefined, 1, {}]) assert.throws(() => [...encode.ind_bstr(v)], TypeError)
+    for (const v of [null, undefined, 1, {}]) assert.throws(() => [...encode.ind_bytes(v)], TypeError)
   },
   async 'from an async iterable, async'() {
     const each = async function * (...z) { yield * z }
     const all = async it => { let z = []; for await (const atom of it) z.push(atom); return z }
-    assert.bytes(await all(encode.ind_bstr(each(U8.of(1, 2), U8.of(3)))), '5f4201024103ff')
-    assert.bytes(await all(encode.ind_tstr(each('a', 'ü'))), '7f616162c3bcff')
-    assert.bytes(await all(encode.ind_tstr(each())), '7fff')
+    assert.bytes(await all(encode.ind_bytes(each(U8.of(1, 2), U8.of(3)))), '5f4201024103ff')
+    assert.bytes(await all(encode.ind_text(each('a', 'ü'))), '7f616162c3bcff')
+    assert.bytes(await all(encode.ind_text(each())), '7fff')
     let err
-    try { await all(encode.ind_bstr(each('a'))) } catch (e) { err = e }
+    try { await all(encode.ind_bytes(each('a'))) } catch (e) { err = e }
     assert.ok(err instanceof TypeError)
   },
   'encode does not choose them'() {

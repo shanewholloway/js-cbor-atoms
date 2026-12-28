@@ -16,8 +16,8 @@ export { U8, AB, DV, flat_bytes, as_bytes } from './codec_common.js'
 // The following constants are valid single-point CBOR values, except the `h_*`
 // headers. `h_arr1` .. `h_arr4` must be followed by that many items, and `h_map1` ..
 // `h_map4` by that many key/value pairs; `h_arr0` and `h_map0` are complete, as the
-// empty array and map. The others are the pieces of indefinite-length items: `ind_bstr`
-// and `ind_tstr` assemble those of strings, and the rest is left to the caller, see
+// empty array and map. The others are the pieces of indefinite-length items: `ind_bytes`
+// and `ind_text` assemble those of strings, and the rest is left to the caller, see
 // "Indefinite-length items" in docs/atoms.md.
 export const
   v0=0,v_zero=0,
@@ -27,14 +27,14 @@ export const
   v_true=0xf5,
   v_null=0xf6,
   v_undefined=0xf7,
-  v_bstr0=0x40, // empty byte string
-  v_tstr0=0x60, // empty text string
+  v_bytes0=0x40, // empty byte string
+  v_text0=0x60, // empty text string
   h_arr0=0x80, // empty array
   h_arr1=0x81,h_arr2=0x82,h_arr3=0x83,h_arr4=0x84, // headers for arrays (tuples) of 1..4 items
   h_map0=0xa0, // empty map
   h_map1=0xa1,h_map2=0xa2,h_map3=0xa3,h_map4=0xa4, // headers for maps of 1..4 pairs
-  h_ind_bstr=0x5f, // header for indefinite byte string
-  h_ind_tstr=0x7f, // header for indefinite text string
+  h_ind_bytes=0x5f, // header for indefinite byte string
+  h_ind_text=0x7f, // header for indefinite text string
   h_ind_array=0x9f, // header for indefinite array
   h_ind_map=0xbf, // header for indefinite map
   h_brk=0xff; // break for indefinite collections
@@ -130,7 +130,7 @@ const h_arr = z => mval(0x80, 'number' === typeof z ? z :
  * encoded by `fn`, which must return exactly one data item per call.
  *
  *     array([1, 2, 3], int)            // 83 01 02 03
- *     array(new Set(['a']), tstr)      // 81 61 61
+ *     array(new Set(['a']), text)      // 81 61 61
  *
  * @template T
  * @param {readonly T[] | ReadonlySet<T>} z the items, in iteration order
@@ -161,8 +161,8 @@ const h_map = z => mval(0xa0, 'number' === typeof z ? z :
  * docs/atoms.md) or duplicate-key check.
  *
  *     map(new Map([[1, 2]]), int)                   // a1 01 02
- *     map(new Map([[1, 'a']]), int, tstr)           // a1 01 61 61
- *     map(Object.entries({a: 1}), tstr, int)        // a1 61 61 01
+ *     map(new Map([[1, 'a']]), int, text)           // a1 01 61 61
+ *     map(Object.entries({a: 1}), text, int)        // a1 61 61 01
  *
  * @template K, V
  * @param {readonly (readonly [K, V])[] | ReadonlyMap<K, V>} z the entries,
@@ -177,7 +177,7 @@ const map = (z, kfn, vfn=/** @type {any} */ (kfn)) => [h_map(z=[...z]), z.flatMa
  * Map of an object's own enumerable string keys, with `fn` for the values.
  * @type {(o: object, fn: (v: any) => CBOR_Atom) => CBOR_Atom}
  */
-const obj_entries = (o, fn) => map(Object.entries(o), tstr, fn)
+const obj_entries = (o, fn) => map(Object.entries(o), text, fn)
 
 
 //////////////////////////////////////////////////////
@@ -190,24 +190,27 @@ const obj_entries = (o, fn) => map(Object.entries(o), tstr, fn)
  * output. Pass a copy, e.g. `z.slice()`, if you need a snapshot. Other typed
  * arrays are rejected: RFC 8746 gives them their own tags, so encoding their
  * raw bytes here would lose meaning.
+ *
+ * Gives an atom, header included. For a plain Uint8Array, without a header, see
+ * `flat_bytes`, which serializes atoms, and `as_bytes`, which joins parts.
  * @param {Uint8Array | ArrayBuffer | DataView} z
  * @returns {CBOR_Atom}
  * @throws {TypeError} when `z` is not a Uint8Array, ArrayBuffer or DataView
  */
-const bstr = z => (z = _u8(z), [mval(0x40, z.byteLength), z])
+const bytes = z => (z = _u8(z), [mval(0x40, z.byteLength), z])
 
 
 const _utf8enc = /* @__PURE__ */ new TextEncoder()
 /**
  * Text string (major type 3), UTF-8 encoded. Other values are converted to
- * a string first.
+ * a string first. Gives an atom; `as_text` in decoder_core.js gives a string, from chunks.
  * @param {string} v
  * @returns {CBOR_Atom}
  * @throws {TypeError} for lone surrogates, which UTF-8 cannot represent
  */
-function tstr(v) {
+function text(v) {
   v = ''+v // .toString()
-  if (!v.isWellFormed()) throw new TypeError() // tstr() expects well-formed UTF-16
+  if (!v.isWellFormed()) throw new TypeError() // text() expects well-formed UTF-16
   let z = _utf8enc.encode(v)
   return [mval(0x60, z.byteLength), z]
 }
@@ -242,29 +245,29 @@ const _indef = (chunks, hdr, enc) =>
  */
 
 /**
- * Byte string of indefinite length, with each of `chunks` as a `bstr`: not copied, nor
- * split or merged. Never chosen by `encode`. A generator of atoms, not an atom: spread it
- * to compose, or write each as it comes.
+ * Byte string of indefinite length, with each of `chunks` written by `bytes`: not copied,
+ * nor split or merged. Never chosen by `encode`. A generator of atoms, not an atom: spread
+ * it to compose, or write each as it comes.
  *
- *     flat_bytes(...ind_bstr([U8.of(1, 2), U8.of(3)]))    // 5f 42 01 02 41 03 ff
- *     for await (let atom of ind_bstr(stream)) write(flat_bytes(atom))
+ *     flat_bytes(...ind_bytes([U8.of(1, 2), U8.of(3)]))    // 5f 42 01 02 41 03 ff
+ *     for await (let atom of ind_bytes(stream)) write(flat_bytes(atom))
  *
- * It throws TypeError, when it gets there, for a chunk that `bstr` rejects.
+ * It throws TypeError, when it gets there, for a chunk that `bytes` rejects.
  * @type {CBOR_IndEncoder<Uint8Array | ArrayBuffer | DataView>}
  */
-const ind_bstr = chunks => _indef(chunks, h_ind_bstr, bstr)
+const ind_bytes = chunks => _indef(chunks, h_ind_bytes, bytes)
 
 /**
- * Text string of indefinite length, with each of `chunks` as a `tstr`; otherwise as
- * `ind_bstr`. A string is iterable, by character: give `[s]` for one chunk.
+ * Text string of indefinite length, with each of `chunks` written by `text`; otherwise
+ * as `ind_bytes`. A string is iterable, by character: give `[s]` for one chunk.
  *
- *     flat_bytes(...ind_tstr(['strea', 'ming']))          // 7f 65 .. 64 .. ff
+ *     flat_bytes(...ind_text(['strea', 'ming']))          // 7f 65 .. 64 .. ff
  *
  * It throws TypeError, when it gets there, for a chunk with lone surrogates, so also when
  * a surrogate pair is split between two: each chunk must be valid UTF-8 on its own.
  * @type {CBOR_IndEncoder<string>}
  */
-const ind_tstr = chunks => _indef(chunks, h_ind_tstr, tstr)
+const ind_text = chunks => _indef(chunks, h_ind_text, text)
 
 //////////////////////////////////////////////////////
 // BigInt support
@@ -450,9 +453,9 @@ const obj_types = [
   [Array, array],
   [Set, array],
   [Map, map],
-  [U8, bstr],
-  [AB, bstr],
-  [DataView, bstr],
+  [U8, bytes],
+  [AB, bytes],
+  [DataView, bytes],
 ];
 
 /**
@@ -467,7 +470,7 @@ const by_typenames = /** @type {any} */ ({ // cast: TS reads `__proto__: null` a
   boolean: bool,
   number,
   bigint,
-  string: tstr,
+  string: text,
   object: obj,
   obj_types,
   function: undef,
@@ -494,7 +497,7 @@ const by_typenames = /** @type {any} */ ({ // cast: TS reads `__proto__: null` a
  *
  *     let encode = bind_encoder({
  *       __proto__: by_typenames,
- *       obj_types: [...obj_types, [URL, o => [tag(32), tstr(o.href)]]],
+ *       obj_types: [...obj_types, [URL, o => [tag(32), text(o.href)]]],
  *     })
  *
  * `obj_types` is read once, here; later changes to it have no effect. Each call
@@ -576,7 +579,7 @@ export {
   tag,
   h_arr, array,
   h_map, map, obj_entries,
-  bstr, tstr, ind_bstr, ind_tstr,
+  bytes, text, ind_bytes, ind_text,
   bigint,
   float, f64, f32, f16,
   number,

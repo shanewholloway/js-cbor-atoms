@@ -356,7 +356,7 @@ export const proto_overrides = {
   },
   'encoders can be nested, and used again after a cycle throws'() {
     const outer = bind_encoder({
-      __proto__: by_typenames, obj_types: [...obj_types, [Point, o => atoms.bstr(outer([o.x]))]],
+      __proto__: by_typenames, obj_types: [...obj_types, [Point, o => atoms.bytes(outer([o.x]))]],
     })
     const cyc = []; cyc.push(cyc)
     assert.bytes(outer([new Point(1), 2]), '8242810102')
@@ -392,5 +392,5 @@ export const proto_overrides = {
       __proto__: by_typenames, obj_types: [...obj_types, [Plain, atoms.obj_entries]],
     }), '81a1616101'),
   'atoms work as handlers': () =>
-    assert.bytes(encode_with(['a', 1], { number: atoms.int, string: atoms.tstr, object: atoms.array }), '82616101'),
+    assert.bytes(encode_with(['a', 1], { number: atoms.int, string: atoms.text, object: atoms.array }), '82616101'),
 }

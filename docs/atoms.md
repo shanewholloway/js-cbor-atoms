@@ -12,10 +12,10 @@ just putting them in arrays, in order. `flat_bytes` then writes them into one ne
 `Uint8Array`:
 
 ```js
-import { flat_bytes, int, tstr, v_true } from 'cbor-atoms/encoder_core.js'
+import { flat_bytes, int, text, v_true } from 'cbor-atoms/encoder_core.js'
 
 flat_bytes(v_true)                  // f5
-flat_bytes([int(500), tstr('a')])   // 19 01 f4 61 61
+flat_bytes([int(500), text('a')])   // 19 01 f4 61 61
 ```
 
 The second result is two CBOR items in a row. To make them one item, put them in
@@ -32,27 +32,27 @@ In TypeScript, the type is `CBOR_Atom`.
 | `number(v)` | any number: `int` for safe integers, else `float` |
 | `float(v)` | 32 bits when exact, else 64 |
 | `f16(v)`, `f32(v)`, `f64(v)` | a float of that width, rounded to nearest |
-| `tstr(v)` | a text string |
-| `bstr(v)` | a byte string, from a `Uint8Array`, `ArrayBuffer` or `DataView` |
-| `ind_tstr(chunks)`, `ind_bstr(chunks)` | a string in [chunks](#indefinite-length-items) |
+| `text(v)` | a text string |
+| `bytes(v)` | a byte string, from a `Uint8Array`, `ArrayBuffer` or `DataView` |
+| `ind_text(chunks)`, `ind_bytes(chunks)` | a string in [chunks](#indefinite-length-items) |
 | `bool(v)` | `v_true` or `v_false` |
 | `simple(n)` | a simple value by number |
 
 `v_true`, `v_false`, `v_null` and `v_undefined` are constants, as are the small
 integers: `p1` to `p23`, `n1` to `n24` for -1 to -24, and `v0`. So are the empty
-strings, `v_bstr0` and `v_tstr0`, and the empty array and map, `h_arr0` and `h_map0`.
+strings, `v_bytes0` and `v_text0`, and the empty array and map, `h_arr0` and `h_map0`.
 
 `h_arr0` to `h_arr4` and `h_map0` to `h_map4` are headers, for tuples and small
 maps. Follow one with exactly that many items, or key/value pairs:
 
 ```js
-flat_bytes(h_arr2, int(1), tstr('a'))   // 82 01 61 61
-flat_bytes(h_map1, int(1), tstr('a'))   // a1 01 61 61
+flat_bytes(h_arr2, int(1), text('a'))   // 82 01 61 61
+flat_bytes(h_map1, int(1), text('a'))   // a1 01 61 61
 ```
 
 16-bit floats are never chosen for you: call `f16` where you want one.
 
-`bstr` does not copy. Changes to the bytes before `flat_bytes` show up in the output,
+`bytes` does not copy. Changes to the bytes before `flat_bytes` show up in the output,
 so pass `v.slice()` if you need a snapshot.
 
 ## Arrays and maps
@@ -61,11 +61,11 @@ so pass `v.slice()` if you need a snapshot.
 or one for each:
 
 ```js
-import { flat_bytes, array, map, int, tstr } from 'cbor-atoms/encoder_core.js'
+import { flat_bytes, array, map, int, text } from 'cbor-atoms/encoder_core.js'
 
 flat_bytes(array([1, 2, 3], int))                  // 83 01 02 03
 flat_bytes(map([[1, 2]], int))                     // a1 01 02
-flat_bytes(map(Object.entries({a: 1}), tstr, int))  // a1 61 61 01
+flat_bytes(map(Object.entries({a: 1}), text, int))  // a1 61 61 01
 ```
 
 `array` accepts an array or `Set`; `map` accepts a `Map` or an array of entries.
@@ -74,11 +74,11 @@ When items differ in type, write the header with `h_arr` or `h_map`, then exactl
 that many items (for a map, pairs):
 
 ```js
-import { flat_bytes, h_arr, array, float, tstr } from 'cbor-atoms/encoder_core.js'
+import { flat_bytes, h_arr, array, float, text } from 'cbor-atoms/encoder_core.js'
 
 const reading = ({id, temps}) => [
   h_arr(2),
-  tstr(id),
+  text(id),
   array(temps, float),
 ]
 
@@ -120,18 +120,18 @@ Duplicate keys are not checked either.
 
 ## Indefinite-length items
 
-`ind_bstr` and `ind_tstr` write a string in the chunks you give them. They are generators
+`ind_bytes` and `ind_text` write a string in the chunks you give them. They are generators
 of atoms, so spread them to compose:
 
 ```js
-import { ind_bstr, ind_tstr, flat_bytes } from 'cbor-atoms/encoder_core.js'
+import { ind_bytes, ind_text, flat_bytes } from 'cbor-atoms/encoder_core.js'
 
-flat_bytes(...ind_tstr(['strea', 'ming']))                         // 7f 65 .. 64 .. ff
-flat_bytes(...ind_bstr([Uint8Array.of(1, 2), Uint8Array.of(3)]))  // 5f 42 01 02 41 03 ff
+flat_bytes(...ind_text(['strea', 'ming']))                          // 7f 65 .. 64 .. ff
+flat_bytes(...ind_bytes([Uint8Array.of(1, 2), Uint8Array.of(3)]))  // 5f 42 01 02 41 03 ff
 ```
 
 They do not split or merge chunks, and `encode` never chooses them. Each chunk of text
-must be valid on its own: `tstr` throws `TypeError` for a lone surrogate, and so for a
+must be valid on its own: `text` throws `TypeError` for a lone surrogate, and so for a
 surrogate pair split between two chunks.
 
 There are no builders for arrays and maps, but there are the headers `h_ind_array` and
@@ -147,10 +147,10 @@ From an async iterable, they are async generators. Write each atom when it comes
 waiting for the whole string:
 
 ```js
-import { ind_bstr, flat_bytes } from 'cbor-atoms/encoder_core.js'
+import { ind_bytes, flat_bytes } from 'cbor-atoms/encoder_core.js'
 
 async function * encode_chunks(source) {  // an async iterable of Uint8Arrays
-  for await (let atom of ind_bstr(source)) yield flat_bytes(atom)
+  for await (let atom of ind_bytes(source)) yield flat_bytes(atom)
 }
 ```
 

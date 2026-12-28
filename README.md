@@ -29,9 +29,9 @@ When you know the shape of your data, compose just the pieces it needs. Each ato
 encodes one thing, `flat_bytes` joins them into bytes, and a bundler drops the rest:
 
 ```js
-import { flat_bytes, map, int, tstr } from 'cbor-atoms/encoder_core.js'
+import { flat_bytes, map, int, text } from 'cbor-atoms/encoder_core.js'
 
-flat_bytes(map([[1, 'a'], [2, 'b']], int, tstr))   // a2 01 61 61 02 61 62
+flat_bytes(map([[1, 'a'], [2, 'b']], int, text))   // a2 01 61 61 02 61 62
 ```
 
 ## Modules

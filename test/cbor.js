@@ -11,9 +11,9 @@ export const cat = (...parts) => Uint8Array.from(atom_bytes(parts))
 export const from_hex = h =>
   Uint8Array.from(h.match(/../g) ?? [], b => parseInt(b, 16))
 
-export const hex_bstr = h => { const b = from_hex(h); return cat(mval(0x40, b.length), b) }
-export const utf8_tstr = s => { const b = utf8.encode(s); return cat(mval(0x60, b.length), b) }
-export const arr = (...items) => cat(mval(0x80, items.length), ...items)
+export const hex_bytes = h => { const b = from_hex(h); return cat(mval(0x40, b.length), b) }
+export const utf8_text = s => { const b = utf8.encode(s); return cat(mval(0x60, b.length), b) }
+export const array = (...items) => cat(mval(0x80, items.length), ...items)
 export const map = (...kv) => cat(mval(0xa0, kv.length / 2), ...kv)
 export const tag = (n, item) => cat(mval(0xc0, n), item)
 // Unchecked, unlike the library's simple(): also builds the 24..31 forms that
@@ -22,7 +22,7 @@ export const raw_simple = n => mval(0xe0, n)
 
 // Indefinite-length: header with additional info 31, terminated by break
 const indef = m => (...items) => cat(m | 31, ...items, h_brk)
-export const bstr_ = indef(0x40)
-export const tstr_ = indef(0x60)
-export const arr_ = indef(0x80)
+export const bytes_ = indef(0x40)
+export const text_ = indef(0x60)
+export const array_ = indef(0x80)
 export const map_ = indef(0xa0)

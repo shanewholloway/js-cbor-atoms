@@ -1,5 +1,5 @@
 import {
-  U8, mval, mbig, int, float, bstr, tstr, flat_bytes,
+  U8, mval, mbig, int, float, bytes, text, flat_bytes,
   by_typenames as base_by_typenames, obj_types as base_obj_types, bind_encoder,
 } from './encoder_core.js'
 
@@ -72,7 +72,7 @@ function tag_dt_str(v) {
     v = v.toISOString()
     if (v.length > 24) throw new RangeError() // RFC 3339 has no expanded years, e.g. +010000
   }
-  return [0xc0, tstr(v)]
+  return [0xc0, text(v)]
 }
 
 /**
@@ -92,12 +92,12 @@ function tag_dt_epoch(v) {
 /**
  * Tag 24: encoded CBOR data item, wrapped in a byte string. Takes the bytes of
  * one serialized item, unchecked, e.g. `tag_cbor(encode(v))`; serialize atoms
- * with `flat_bytes` first. The bytes are not copied, as with `bstr`.
+ * with `flat_bytes` first. The bytes are not copied, as with `bytes`.
  * @param {Uint8Array | ArrayBuffer} v the serialized item to embed
  * @returns {CBOR_Atom}
  * @throws {TypeError} for anything else, such as other atoms
  */
-const tag_cbor = v => [0xd8, 24, bstr(v)]
+const tag_cbor = v => [0xd8, 24, bytes(v)]
 
 /**
  * Tag 32: URI (RFC 3986), as a text string. Accepts a URL or a string; the
@@ -105,7 +105,7 @@ const tag_cbor = v => [0xd8, 24, bstr(v)]
  * @param {URL | string} v
  * @returns {CBOR_Atom}
  */
-const tag_uri = v => [0xd8, 32, tstr(''+v)]
+const tag_uri = v => [0xd8, 32, text(''+v)]
 
 /**
  * Tag 55799: self-described CBOR. Prefixes `d9 d9 f7`, which marks the bytes
@@ -119,7 +119,7 @@ const tag_self_describe = v => [0xd9, 0xd9, 0xf7, v]
 /**
  * RFC 8746 typed array (tags 64..87, except 76 and the f128 tags 83, 87):
  * a byte string holding the elements in host byte order, tagged with their
- * element type and endianness. No bytes are copied, as with `bstr`.
+ * element type and endianness. No bytes are copied, as with `bytes`.
  * Float16Array is supported where the runtime provides it.
  * @param {ArrayBufferView} v any TypedArray (not DataView)
  * @returns {CBOR_Atom}

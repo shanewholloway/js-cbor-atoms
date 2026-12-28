@@ -4,10 +4,10 @@
 //
 //     node examples/cose_mac0.js       # or: deno run, bun
 //
-//     COSE_Mac0 = 17([ protected: bstr, unprotected: map, payload: bstr, tag: bstr ])
-import { flat_bytes, h_arr4, bstr, tstr, int, map, tag } from 'cbor-atoms/encoder_core.js'
+//     COSE_Mac0 = 17([ protected: bytes, unprotected: map, payload: bytes, tag: bytes ])
+import { flat_bytes, h_arr4, bytes, text, int, map, tag } from 'cbor-atoms/encoder_core.js'
 import {
-  cbor_cursor, r_end, r_tag, rh_arr, r_map, r_int, r_bstr, r_skip,
+  cbor_cursor, r_end, r_tag, rh_arr, r_map, r_int, r_bytes, r_skip,
 } from 'cbor-atoms/decoder_core.js'
 
 const { subtle } = globalThis.crypto
@@ -77,7 +77,7 @@ export const
 // The bytes actually MACed. Never transmitted: the verifier rebuilds them.
 const mac_structure = (protected_hdr, aad, payload) =>
   flat_bytes(h_arr4,
-    tstr('MAC0'), bstr(protected_hdr), bstr(aad), bstr(payload))
+    text('MAC0'), bytes(protected_hdr), bytes(aad), bytes(payload))
 
 export async function cose_mac0(alg, key, kid, payload, aad=NO_AAD) {
   // Serialized once: these exact bytes are both MACed and sent.
@@ -85,10 +85,10 @@ export async function cose_mac0(alg, key, kid, payload, aad=NO_AAD) {
   let mac = await alg.mac(key, mac_structure(protected_hdr, aad, payload))
 
   return flat_bytes(tag(TAG_MAC0), h_arr4,
-    bstr(protected_hdr),
-    map([[HDR_KID, kid]], int, bstr), // a lookup hint, not authenticated
-    bstr(payload),
-    bstr(mac))
+    bytes(protected_hdr),
+    map([[HDR_KID, kid]], int, bytes), // a lookup hint, not authenticated
+    bytes(payload),
+    bytes(mac))
 }
 
 // Returns the payload, as a view of `message`, or throws if it is not authentic.
@@ -99,9 +99,9 @@ export async function cose_verify_mac0(alg, key, message, aad=NO_AAD) {
   let c = cbor_cursor(message)
   r_tag(c, TAG_MAC0)
   rh_arr(c, 4)
-  let protected_hdr = r_bstr(c)
+  let protected_hdr = r_bytes(c)
   r_skip(c) // unprotected headers
-  let payload = r_bstr(c), mac = r_bstr(c)
+  let payload = r_bytes(c), mac = r_bytes(c)
   r_end(c)
 
   let h = cbor_cursor(protected_hdr)

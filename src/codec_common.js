@@ -38,7 +38,8 @@ const _dv = z => new DV(z.buffer, z.byteOffset, z.byteLength)
 /**
  * Concatenate bytes and Uint8Arrays, in order, into one new Uint8Array.
  * ArrayBuffers and DataViews are accepted too, as their bytes. Parts must be
- * flat already: use `flat_bytes` for nested atoms.
+ * flat already: use `flat_bytes` for nested atoms. The result is plain bytes, with no
+ * header: `bytes` in encoder_core.js encodes a CBOR byte string.
  * @param {readonly (CBOR_Part | ArrayBuffer | DataView)[]} parts
  * @returns {Uint8Array}
  * @throws {TypeError} for any other part, including null and undefined
@@ -65,7 +66,8 @@ function as_bytes(parts) {
  * Serialize atoms -- single bytes, Uint8Arrays, or nested arrays of atoms --
  * into one new Uint8Array, in argument order. Single bytes are written in
  * place, so no per-byte arrays are allocated; Uint8Array parts are copied in.
- * The result never aliases an input.
+ * The result never aliases an input, and is plain bytes, with no header added: `bytes`
+ * in encoder_core.js encodes a CBOR byte string, as an atom.
  *
  *     flat_bytes(v_true)                          // Uint8Array [0xf5]
  *     flat_bytes(mval(0x80, 2), int(1), int(2))   // Uint8Array [0x82, 1, 2]

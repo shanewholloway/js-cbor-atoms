@@ -86,13 +86,13 @@ flat_bytes(tag_dt_epoch(new Date(0)))   // c1 00
 `[class, encoder]` pairs:
 
 ```js
-import { bind_encoder, by_typenames, obj_types, tag, tstr } from 'cbor-atoms/encoder_core.js'
+import { bind_encoder, by_typenames, obj_types, tag, text } from 'cbor-atoms/encoder_core.js'
 
 const encode = bind_encoder({
   __proto__: by_typenames,
   obj_types: [
     ...obj_types,
-    [URL, o => [tag(32), tstr(o.href)]],
+    [URL, o => [tag(32), text(o.href)]],
   ],
 })
 
@@ -127,9 +127,9 @@ Leave out `by_typenames` to bundle only the handlers you name. Any other type, e
 `null`, throws `TypeError`:
 
 ```js
-import { bind_encoder, int, tstr, array } from 'cbor-atoms/encoder_core.js'
+import { bind_encoder, int, text, array } from 'cbor-atoms/encoder_core.js'
 
-const encode = bind_encoder({ number: int, string: tstr, object: array })
+const encode = bind_encoder({ number: int, string: text, object: array })
 
 encode(['a', 1])   // 82 61 61 01
 ```
