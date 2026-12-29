@@ -2,7 +2,8 @@
 import vectors from '../vectors/appendix_a.json' with {type: 'json'}
 import * as assert from '../assert.js'
 import { from_hex, cat } from '../cbor.js'
-import { cbor_cursor, r_head, cbor_explain, decode, iter_atoms } from '../../src/decoder.js'
+import { cbor_cursor, r_head, cbor_explain, decode } from '../../src/decoder.js'
+import { iter_atoms } from '../../src/decoder_streams.js'
 
 const U8 = (...b) => Uint8Array.from(b)
 const by_byte = u8 => Array.from(u8, b => U8(b))

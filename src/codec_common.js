@@ -83,11 +83,32 @@ const flat_bytes = (...parts) =>
   // cast: the type of a recursive atom, flattened to any depth, is circular
   as_bytes(/** @type {any} */ (parts).flat(Infinity));
 
+/** @import { CBOR_Cursor } from './decoder_core.js' */
+
+/**
+ * The `err` of a cursor, by default. Throws the `CBOR_Error` for malformed or truncated
+ * input, in the item at `c.i0`. So what reads the first byte of an item must set that:
+ * `r_head`, or else the reader itself.
+ * @type {(c: Pick<CBOR_Cursor, 'i' | 'i0'>) => never}
+ */
+const _cbor_err = c => {
+  let e = /** @type {any} */ (SyntaxError('cbor'))
+  e.i0 = c.i0; e.i1 = c.i
+  throw e
+}
+
+/**
+ * Moves past `n` bytes, and returns the index they start at.
+ * @type {(c: CBOR_Cursor, n: number, i?: number) => number}
+ */
+const _skip = (c, n, i=c.i) => (c.i = i+n) > c.u8.length ? c.err(c) : i // past the end: truncated
+
 // single-argument identity function
 /** @type {<T>(x: T) => T} */
 const I = x=>x
 
 export {
   U8, AB, DV, _u8, _dv, _type_error, _utf8dec,
+  _cbor_err, _skip,
   I, flat_bytes, as_bytes,
 }

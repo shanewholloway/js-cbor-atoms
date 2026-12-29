@@ -9,6 +9,7 @@ import * as assert from './assert.js'
 import * as encoder_core from '../src/encoder_core.js'
 import * as encoder from '../src/encoder.js'
 import * as decoder_core from '../src/decoder_core.js'
+import * as decoder_streams from '../src/decoder_streams.js'
 import * as decoder from '../src/decoder.js'
 import * as tags from '../src/tags.js'
 import * as tag_16_COSE_Encrypt0 from '../src/cose/tag_16_COSE_Encrypt0.js'
@@ -19,7 +20,7 @@ import * as cose_key from '../src/cose/cose_key.js'
 import * as decode_diag from '../src/decode_diag.js'
 import { readdir, readFile } from 'node:fs/promises'
 
-const MODULES = { encoder_core, encoder, decoder_core, decoder, tags, tag_16_COSE_Encrypt0, tag_17_COSE_Mac0, tag_18_COSE_Sign1, tag_61_CWT, cose_key, decode_diag }
+const MODULES = { encoder_core, encoder, decoder_core, decoder_streams, decoder, tags, tag_16_COSE_Encrypt0, tag_17_COSE_Mac0, tag_18_COSE_Sign1, tag_61_CWT, cose_key, decode_diag }
 
 const path_of = module => `./src/${/COSE|CWT|^cose_/.test(module) ? 'cose/' : ''}${module}.js`
 
@@ -79,7 +80,7 @@ const DECODER = {
   r_array: 470, r_map: 495, r_pairs: 495, r_skip: 460, r_raw: 520,
   r_next: 1540, rdr_with: 1650, r_any_basic: 1800, r_any_std: 2160, decode_with: 240, iter_decode_with: 195,
   as_map: 55, as_obj: 65, as_text: 60, as_blob: 60, as_bytes: 425,
-  scan: 580, iter_atoms: 1035, cbor_explain: 550,
+  scan: 580, cbor_explain: 550,
 }
 const TAG_ENCODER = {
   tag_self_describe: 55, tag_uri: 455, tag_cbor: 510, tag_dt_str: 540,
@@ -101,6 +102,7 @@ const BUDGETS = {
     encode: 3750, encode_tagged: 3750, default: 3750,
   },
   decoder_core: DECODER,
+  decoder_streams: { iter_atoms: 1035, iter_docs: 1115 },
   decoder: { ...DECODER, 
     decode_with: 240, iter_decode_with: 195, r_any: 3800, r_any_obj: 3850, decode: 3960, iter_decode: 3960, default: 3960,
     ...TAGS },

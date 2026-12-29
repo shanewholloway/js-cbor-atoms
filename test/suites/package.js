@@ -14,6 +14,16 @@ export const parts = Object.fromEntries(supersets.map(([name, part_name, replace
       assert.equal(full[k] === part[k], !replaced.includes(k), k)
   }]))
 
+export const separate = {
+  async 'decoder_streams.js is only on its own'() {
+    const names = Object.keys(await import('../../src/decoder_streams.js'))
+    assert.equal(names.sort().join(), 'iter_atoms,iter_docs')
+    const { encode, decode } = await import('../../src/index.js')
+    for (const m of [encode, decode, await import('../../src/decoder_core.js')])
+      for (const k of names) assert.ok(!(k in m), k)
+  },
+}
+
 export const entry_point = {
   async 'index.js loads'() { await import('../../src/index.js') },
   async 'index.js exports encode and decode namespaces'() {

@@ -1,4 +1,4 @@
-import { U8, _dv, _type_error, _utf8dec, I, as_bytes } from './codec_common.js'
+import { _dv, _type_error, _utf8dec, _cbor_err, _skip, I, as_bytes } from './codec_common.js'
 
 // Reading atoms: the reverse of the atoms in encoder_core.js, for data whose shape you
 // know. Each reads one thing and moves the cursor past it: `r_int` reads what `int`
@@ -30,18 +30,6 @@ import { U8, _dv, _type_error, _utf8dec, I, as_bytes } from './codec_common.js'
  *   item they are reading, for errors, and call `err` for malformed or truncated input.
  *   Make one with `cbor_cursor`.
  */
-
-/**
- * The `err` of a cursor, by default. Throws the `CBOR_Error` for malformed or truncated
- * input, in the item at `c.i0`. So what reads the first byte of an item must set that:
- * `r_head`, or else the reader itself.
- * @type {(c: Pick<CBOR_Cursor, 'i' | 'i0'>) => never}
- */
-const _cbor_err = c => {
-  let e = /** @type {any} */ (SyntaxError('cbor'))
-  e.i0 = c.i0; e.i1 = c.i
-  throw e
-}
 
 /**
  * @template T
@@ -180,12 +168,6 @@ const r_int = c => {
   if (m) n = -1-n
   return m > 1 || !Number.isSafeInteger(n) ? _type_error() : n
 }
-
-/**
- * Moves past `n` bytes, and returns the index they start at.
- * @type {(c: CBOR_Cursor, n: number, i?: number) => number}
- */
-const _skip = (c, n, i=c.i) => (c.i = i+n) > c.u8.length ? c.err(c) : i // past the end: truncated
 
 /**
  * The bytes of a string that must have major type `m`, as a view of the input.
@@ -625,81 +607,6 @@ function * scan(r_scan, u8, i=0) {
 
 
 //////////////////////////////////////////////////////
-// Streams
-
-/**
- * Regroups a stream of bytes, split anywhere, so that no atom is cut but a long string.
- * Yields pairs, whose bytes joined are those of the source:
- *
- * - `[true, u8]`: one or more complete atoms. A string is one with its body, if that is
- *   all there; else its header is the last atom, and its body follows
- * - `[false, u8]`: a part of the body of that string, of any size but empty. The next
- *   `true` is after its end
- *
- *     // 83 01 43 aa | bb cc 61 61, where | is between chunks
- *     // [true, 83 01 43], [false, aa], [false, bb cc], [true, 61 61]
- *
- * Holds back only a header that is cut, so at most 8 bytes, and needs no limit for them.
- * Atoms are not matched up: neither documents, counts nor breaks are checked. The bytes
- * are copies, so the source may reuse its chunks.
- *
- * @param {AsyncIterable<Uint8Array> | Iterable<Uint8Array>} source chunks of any size
- * @returns {AsyncGenerator<[is_cbor: boolean, u8: Uint8Array], void, unknown>}
- * @throws {SyntaxError} for a malformed header, after all atoms before it, and when the
- *   source ends inside an atom. `i0` and `i1` count from the start of the stream
- * @throws {TypeError} for a chunk that is not a Uint8Array
- */
-async function * iter_atoms(source) {
-  let held = new U8(0) // start of a header that was cut
-  let base = 0 // where the bytes at hand start in the stream
-  let left = 0 // bytes to come of a string body
-  let /** @type {any} */ bad // the last atom that is cut or malformed, in the stream
-  let z = held, end = 0 // the bytes at hand
-
-  // in place of throwing: notes what is bad, and lets breaks and indefinite lengths pass
-  let note = (/** @type {CBOR_Cursor} */ c) => {
-    let i0 = /** @type {number} */ (c.i0), b = z[i0]
-    if (c.i > end || (b & 31) < 31 || b < 64 || 0xdf === b) bad = {i0: base + i0, i: base + c.i}
-    return 0
-  }
-
-  for await (let u8 of source) {
-    if (!(u8 instanceof U8)) _type_error()
-    // joined here, not by `as_bytes`, which would add a third to a bundle of this alone
-    z = new U8(end = held.length + u8.length)
-    z.set(held); z.set(u8, held.length)
-
-    let start = Math.min(left, end), i = start // up to `i` is complete
-    if (start) yield [false, z.slice(0, start)]
-    if (!(left -= start)) bad = 0
-
-    let c = cbor_cursor(z, i, note)
-    while (i < end) {
-      let [m, n] = r_head(c)
-      if (bad) break
-      if (1 === m >> 1) { // 2 or 3: a string
-        i = c.i
-        _skip(c, n)
-        if (bad) { left = c.i - end; break } // cut in the body
-      }
-      i = c.i
-    }
-
-    if (i > start) yield [true, z.slice(start, i)]
-    if (bad && !left && c.i <= end) _cbor_err(bad)
-    if (left && i < end) {
-      yield [false, z.slice(i)]
-      i = end
-    }
-    held = z.slice(i)
-    base += i
-  }
-
-  if (bad) _cbor_err(bad)
-}
-
-
-//////////////////////////////////////////////////////
 // Errors
 
 /**
@@ -758,6 +665,5 @@ export {
   rdr_with, r_any_basic, r_any_std,
 
   scan,
-  iter_atoms,
   cbor_explain,
 }

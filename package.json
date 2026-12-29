@@ -38,6 +38,10 @@
       "types": "./types/decoder_core.d.ts",
       "default": "./src/decoder_core.js"
     },
+    "./decoder_streams.js": {
+      "types": "./types/decoder_streams.d.ts",
+      "default": "./src/decoder_streams.js"
+    },
     "./decoder.js": {
       "types": "./types/decoder.d.ts",
       "default": "./src/decoder.js"

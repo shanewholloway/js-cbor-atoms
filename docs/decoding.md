@@ -108,40 +108,62 @@ c.i         // 3
 
 ## Streams
 
-When a reader throws `SyntaxError`, a cursor past the end of the input means that it
-was truncated, not malformed. `c.i - c.u8.length` is then how many more bytes are
-needed, at least. When reading from a stream, keep the bytes, wait for more, and try
-again:
+`iter_docs` decodes the documents in a stream, split anywhere. It builds each value as the
+bytes arrive, and yields it as soon as the last one does:
 
 ```js
-import { cbor_cursor, r_any } from 'cbor-atoms/decoder.js'
+import { r_any } from 'cbor-atoms/decoder.js'
+import { iter_docs } from 'cbor-atoms/decoder_streams.js'
 
-async function * decode_stream(chunks) {
-  let rest = new Uint8Array(0)
-  for await (let chunk of chunks) {
-    let u8 = new Uint8Array(rest.length + chunk.length)
-    u8.set(rest)
-    u8.set(chunk, rest.length)
+let source = [                  // or any iterable of Uint8Array, sync or async
+  Uint8Array.of(1, 0x82, 2),
+  Uint8Array.of(3, 0x81, 4)]
 
-    let i = 0
-    while (i < u8.length) {
-      let v, c = cbor_cursor(u8, i)
-      try { v = r_any(c) }
-      catch (err) {
-        if (c.i > u8.length) break // truncated: wait for more
-        throw err
-      }
-      yield v
-      i = c.i
+for await (let doc of iter_docs(r_any, source))
+  console.log(doc)                                     // 1, then [2, 3], then [4]
+```
+
+The `body` of a `fetch` response is such a source:
+
+```js
+let response = await fetch(url)
+for await (let doc of iter_docs(r_any, response.body))
+  console.log(doc)
+```
+
+The first argument is the reader: `r_any` gives the values of `decode`. It must be one that
+reads [any item](./reading_atoms.md#parts-of-any-shape), such as `r_any_std`, for a smaller
+bundle, or your own made with `.with()`; other reading atoms can't wait for more bytes.
+
+- Malformed input, or a source that ends inside a document, is a `SyntaxError`, after the
+  documents before it. Its `i0` and `i1` count from the start of the stream, so `cbor_explain`
+  needs all bytes of the stream so far.
+- The source may reuse its chunks. Byte strings are views of a copy, and a small one may keep
+  more than its own bytes in memory. `slice()` it to keep it for long.
+- Leaving the loop early stops the source.
+
+A document is held in memory until it is complete, and there is no limit on its size. That
+matters for a source that you don't trust, which may never finish one. For a single response
+or upload, a limit on the total bytes is simpler. For a stream that goes on, limit the bytes
+of each document:
+
+```js
+async function * iter_docs_max(r_any, source, max) {
+  let n = 0 // bytes received since the last document
+  async function * counted() {
+    for await (let u8 of source) {
+      n += u8.length
+      yield u8
+      if (n > max) throw new RangeError() // and still not complete
     }
-    rest = u8.subarray(i)
   }
-  if (rest.length) throw new SyntaxError('truncated')
+  for await (let doc of iter_docs(r_any, counted())) { n = 0; yield doc }
 }
 ```
 
-Each try starts again at the beginning of the document. If documents are much
-larger than chunks, collect at least the missing bytes before trying again.
+It never refuses a document of at most `max` bytes. One that is larger may still pass, and
+what is held may be over `max`, by less than two chunks: the count starts with the first chunk
+after the last document, and is checked once a chunk was not enough.
 
 ### Without collecting documents
 
@@ -154,7 +176,7 @@ however large the documents are. It yields pairs:
 | `[false, u8]` | a part of a string that was cut, whose header is at the end of the last `true` |
 
 ```js
-import { iter_atoms } from 'cbor-atoms/decoder.js'
+import { iter_atoms } from 'cbor-atoms/decoder_streams.js'
 
 let source = [                  // or any iterable of Uint8Array, sync or async
   Uint8Array.of(0x83, 1, 0x43, 0xaa),

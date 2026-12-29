@@ -43,6 +43,7 @@ flat_bytes(map([[1, 'a'], [2, 'b']], int, text))   // a2 01 61 61 02 61 62
 | `cbor-atoms/encoder_core.js` | atoms, and a smaller `encode` without specific tags |
 | `cbor-atoms/decoder.js` | `decode` and `iter_decode` for any document, with a `decode_tag()` on dates, URLs, typed arrays, large BigInts and sets; and all of `decoder_core.js` and `tags.js` |
 | `cbor-atoms/decoder_core.js` | atoms for reading data of a known shape, parts of any shape, and whole documents with a reader you choose |
+| `cbor-atoms/decoder_streams.js` | `iter_docs` decodes the documents in a [stream](./docs/decoding.md#streams) of bytes; `iter_atoms` regroups it into whole atoms |
 | `cbor-atoms/tags.js` | the encoder and the decoder of each [common tag](./docs/tags.md): dates, bignums, embedded CBOR, URLs, UUIDs, sets, typed arrays |
 | `cbor-atoms/cose/tag_18_COSE_Sign1.js` | create and verify [signed messages](./docs/cose.md), with cryptography that you supply |
 | `cbor-atoms/cose/tag_17_COSE_Mac0.js` | the same, for messages with a MAC |

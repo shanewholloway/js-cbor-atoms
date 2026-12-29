@@ -41,7 +41,8 @@ there, and moves the cursor past it.
 | `r_skip(c)` | nothing: moves past any one item, with all it contains | |
 | `r_raw(c)` | the bytes of any one item, as a view of the input | |
 | `scan(reader, u8, i=0)` | the parts of any one item, as [events](#scanning); takes the input, not a cursor | |
-| `iter_atoms(source)` | a stream of bytes, [regrouped](./decoding.md#without-collecting-documents) so that no atom is cut; takes the source, not a cursor | |
+| `iter_atoms(source)` | of `decoder_streams.js`: a stream of bytes, [regrouped](./decoding.md#without-collecting-documents) so that no atom is cut; takes the source, not a cursor | |
+| `iter_docs(reader, source)` | of `decoder_streams.js`: the value of [each document](./decoding.md#streams) in a stream of bytes; also takes the source | |
 | `cbor_explain(err, u8)` | nothing: adds [why](#errors-and-limits) to an error | |
 | `r_end(c)` | nothing: checks that the input ends here | |
 
@@ -284,7 +285,8 @@ Only the `r_any` readers, `r_next` and `scan` read indefinite lengths, and
 `r_ind_bytes` and `r_ind_text` those of strings.
 
 After a `SyntaxError`, `c.i > c.u8.length` tells truncated input from malformed, and the
-difference is how many more bytes are needed, at least; see
+difference is how many more bytes are needed, at least. To try again with more input, start
+over from the first byte of the item. `iter_docs` does not need to, for whole documents; see
 [Streams](./decoding.md#streams). Otherwise, don't use the cursor after an error.
 
 A `SyntaxError` from any reader, and so from `decode`, also has `i0`, where the item that

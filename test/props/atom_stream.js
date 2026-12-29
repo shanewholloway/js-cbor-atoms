@@ -2,7 +2,8 @@
 import * as fc from 'fast-check'
 import * as assert from '../assert.js'
 import { cat } from '../cbor.js'
-import { cbor_cursor, r_head, iter_atoms } from '../../src/decoder.js'
+import { cbor_cursor, r_head } from '../../src/decoder.js'
+import { iter_atoms } from '../../src/decoder_streams.js'
 import { wire, malformed } from './arbitraries.js'
 
 const prop = (...args) => async () => fc.assert(fc.asyncProperty(...args))
