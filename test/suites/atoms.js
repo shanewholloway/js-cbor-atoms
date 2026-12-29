@@ -47,7 +47,7 @@ export const int_negative = Object.fromEntries([
 
 // int() and mval() take Numbers: the domain is safe integers, unchecked by
 // design to keep the common path fast. BigInt goes through bigint(), or
-// bignum() in encoder.js.
+// tag_bignum() in encoder.js.
 
 // bigint(): any BigInt in the 64-bit CBOR argument range, major type 0/1.
 export const bigint_encoding = Object.fromEntries([

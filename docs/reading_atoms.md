@@ -36,11 +36,11 @@ there, and moves the cursor past it.
 | `r_tag(c, n)` | a tag header; returns the tag number | `tag` |
 | `r_any(c)` | any one item, as the value `decode` gives | `encode` |
 | `r_any_obj(c)` | the same, with maps as objects | `encode` |
-| `r_any_basic(c)` | the same, with maps as arrays of `[key, value]` pairs, and strings in chunks as arrays | `encode` |
-| `r_one(c, res, base)` | any one item, building [what you choose](#parts-of-any-shape) | `encode` |
+| `r_any_std(c)` | the same as `r_any`, without `decode_tag()` on tags | `encode` |
+| `r_any_basic(c)` | the same, with only arrays: of pairs for maps, and of chunks for strings in chunks | `encode` |
 | `r_skip(c)` | nothing: moves past any one item, with all it contains | |
 | `r_raw(c)` | the bytes of any one item, as a view of the input | |
-| `scan(as_res, u8, i=0)` | the parts of any one item, as [events](#scanning); takes the input, not a cursor | |
+| `scan(reader, u8, i=0)` | the parts of any one item, as [events](#scanning); takes the input, not a cursor | |
 | `iter_atoms(source)` | a stream of bytes, [regrouped](./decoding.md#without-collecting-documents) so that no atom is cut; takes the source, not a cursor | |
 | `cbor_explain(err, u8)` | nothing: adds [why](#errors-and-limits) to an error | |
 | `r_end(c)` | nothing: checks that the input ends here | |
@@ -50,6 +50,10 @@ header, read exactly the items it announces.
 
 `number` writes integers and floats differently. To read either, look at the major
 type of the next item with `r_peek(c)`: 0 or 1 for integers, 7 for floats.
+
+`r_tag(c, n)` reads only the header, so read the content next. To convert the content, for
+example to a `Date`, use one of the [`rtag_*` decoders](./tags.md) on it. After `r_tag(c, 1)`,
+that is `rtag_dt_epoch(r_int(c))`.
 
 `r_head(c)` reads any header, as `[major type, argument]`, for writing your own
 readers.
@@ -112,33 +116,44 @@ When only part of the data has a known shape, read the rest with `r_any`. It giv
 same values as [`decode`](./decoding.md#how-values-are-decoded):
 
 ```js
-import { cbor_cursor, r_map, r_text, r_any } from 'cbor-atoms/decoder_core.js'
+import { cbor_cursor, r_map, r_text, r_any } from 'cbor-atoms/decoder.js'
 
 let u8 = Uint8Array.of(0xa1, 0x61, 0x61, 0x82, 1, 0xf5)
 r_map(cbor_cursor(u8), r_text, r_any)    // Map {'a' => [1, true]}
 ```
 
-`r_any_obj` builds objects for maps. `r_any_basic` builds only arrays: of pairs for maps, and
-of chunks for a [string in chunks](#strings-in-chunks), which the others join.
+`r_any_obj` builds objects for maps. To build other values, make a reader of your own from one
+of these, by `with`. Give it functions for the kinds of items that contain others; those you
+leave out are inherited:
 
-To build other values, use `r_one(c, res, base)`. `res` has functions for the kinds of items
-that contain others, and `base` those that `res` leaves out. For example, maps as objects,
-and tag 1 as a `Date`:
+| | from | builds |
+|---|---|---|
+| `r_any` | `decoder.js` | as `r_any_std`, and adds `decode_tag()` to [common tags](./tags.md); used by `decode` |
+| `r_any_obj` | `decoder.js` | as `r_any`, with objects for maps |
+| `r_any_std` | `decoder_core.js` | a `Map`, joined [strings in chunks](#strings-in-chunks), and tags as `['tag', n, value]` |
+| `r_any_basic` | `decoder_core.js` | only arrays: also of pairs for maps, and of chunks for strings |
+
+For example, maps as objects, and tag 1 as a `Date`:
 
 ```js
-import { cbor_cursor, r_one, res_full, as_obj } from 'cbor-atoms/decoder_core.js'
+import { cbor_cursor, r_any_std, as_obj } from 'cbor-atoms/decoder_core.js'
 
-const res = {
+const r_mine = r_any_std.with({
   map: as_obj,
   tag: z => 1 === z[1] ? new Date(z[2] * 1000) : z,
-}
-r_one(cbor_cursor(Uint8Array.of(0xa1, 0x61, 0x61, 0xc1, 0)), res, res_full)
+})
+r_mine(cbor_cursor(Uint8Array.of(0xa1, 0x61, 0x61, 0xc1, 0)))
 // {a: 1970-01-01T00:00:00.000Z}
 ```
 
-To use it in place of a reader, wrap it: `r_map(c, r_text, c => r_one(c, res, res_full))`.
+It is a reader like any other: `r_map(c, r_text, r_mine)`, or `decode_with(r_mine, u8)`. Make it
+once, not for each item. `with` leaves the reader it is called on unchanged. To start from nothing,
+`rdr_with(res)` takes all the functions.
 
-| | is given | `res_full` | `res_basic` |
+For `tag`, [`by_tag`](./tags.md#data-of-any-shape) makes a function that adds a `decode_tag()`, from
+decoders of common tags: `{ tag: by_tag([[1, rtag_dt_epoch]]) }`.
+
+| | is given | `r_any_std` | `r_any_basic` |
 |---|---|---|---|
 | `array` | an array of the items | the array | the array |
 | `map` | an array of `[key, value]` pairs, duplicates included | `as_map` | the pairs |
@@ -147,13 +162,8 @@ To use it in place of a reader, wrap it: `r_map(c, r_text, c => r_one(c, res, re
 | `bytes` | the same, of a byte string | `as_bytes` | the chunks |
 | `open` | `(z, i1, m)`, at the start of each array, map, tag or string in chunks; its result is not used | | |
 
-`res_full` is what `r_any` and `decode` build, and `res_basic` what `r_any_basic` builds.
-`base` is optional, but there are no other defaults: without it, `res` itself must have
-`array`, `map` and `tag`. The two are merged on each call, so to read many small items, merge
-them once instead, with `res_full` first: `{ ...res_full, map: as_obj }`.
-
-Without `text` or `bytes`, or when it is null, such a string throws `SyntaxError`. They are
-not called for strings of definite length, which are always a string or a `Uint8Array`.
+When `text` or `bytes` is null, such a string throws `SyntaxError`. They are not called for
+strings of definite length, which are always a string or a `Uint8Array`.
 
 These are ready to use:
 
@@ -166,15 +176,14 @@ These are ready to use:
 | `as_blob` | `bytes` | a `Blob` |
 
 ```js
-import { cbor_cursor, r_one, res_full, as_blob } from 'cbor-atoms/decoder_core.js'
+import { r_any_std, as_blob } from 'cbor-atoms/decoder_core.js'
 
-let c = cbor_cursor(Uint8Array.of(0x5f, 0x41, 1, 0xff, 0x61, 0x61))
-r_one(c, { bytes: as_blob }, res_full)              // a Blob for a byte string in chunks
-r_one(c, { text: null, bytes: null }, res_full)  // 'a', but refuses strings in chunks
+const r_blobs = r_any_std.with({ bytes: as_blob })             // a Blob for a byte string in chunks
+const r_strict = r_any_std.with({ text: null, bytes: null })  // refuses strings in chunks
 ```
 
 Do not pass the encoders `text` and `bytes` here by mistake, as the shorthand
-`r_one(c, { text }, res_full)` does when they are in scope. For a string in chunks, `text`
+`r_any_std.with({ text })` does when they are in scope. For a string in chunks, `text`
 then builds atoms, without an error, and `bytes` throws `TypeError`. Write `text: as_text`
 and `bytes: as_bytes`.
 
@@ -195,9 +204,9 @@ with input you don't trust.
 string of indefinite length starts, and when any item is complete.
 
 ```js
-import { scan } from 'cbor-atoms/decoder_core.js'
+import { scan, r_any_basic } from 'cbor-atoms/decoder_core.js'
 
-for (let e of scan({}, Uint8Array.of(0x82, 1, 0x61, 0x61)))
+for (let e of scan(r_any_basic, Uint8Array.of(0x82, 1, 0x61, 0x61)))
   console.log(e)
 // {maj: 'array0', i0: 0, i1: 1, z: []}
 // {maj: 'uint', i0: 1, i1: 2, v: 1}
@@ -207,33 +216,28 @@ for (let e of scan({}, Uint8Array.of(0x82, 1, 0x61, 0x61)))
 
 | | |
 |---|---|
-| `maj` | the kind of item, with `'0'` appended when it starts |
+| `maj` | the kind of item: `uint`, `nint`, `bytes`, `text`, `array`, `map`, `tag`, `simple`, `literal` or `float`; with `'0'` appended when it starts |
 | `i0`, `i1` | where its bytes start and end in the input; only its header, when it starts |
 | `v` | its value, when complete |
 | `z` | when it starts: the array its content will be added to, empty or `['tag', n]` |
 
-The first argument chooses what is built, as the `res` of `r_one`, but only has to have what
-differs from `res_basic`: `{}` gives the values of `r_any_basic`. `v` is what your function returns, while `z` is what it is given: for a
-map, always an array of pairs. There is no `open`: `scan` uses its own, for the events
-of items that start.
+`literal` is false, true, null and undefined, and `simple` an unassigned simple value.
+
+The first argument is the reader that builds the values, such as `r_any_basic`, `r_any_std` or
+one of [your own](#parts-of-any-shape). It is required. `v` is what its functions
+return, while `z` is what they are given: for a map, always an array of pairs. Its `open` is not
+called: `scan` uses its own, for the events of items that start.
 
 The chunks of a string have events of their own, between its start and its value, which is
-an array of them unless `text` or `bytes` builds another:
+what the `text` or `bytes` of the reader builds from them:
 
 ```js
-for (let e of scan({ text: as_text }, Uint8Array.of(0x7f, 0x61, 0x61, 0x61, 0x62, 0xff)))
+for (let e of scan(r_any_std, Uint8Array.of(0x7f, 0x61, 0x61, 0x61, 0x62, 0xff)))
   console.log(e)
 // {maj: 'text0', i0: 0, i1: 1, z: []}
 // {maj: 'text', i0: 1, i1: 3, v: 'a'}
 // {maj: 'text', i0: 3, i1: 5, v: 'b'}
 // {maj: 'text', i0: 0, i1: 6, v: 'ab'}
-```
-
-`by_major` renames the kinds. The first eight are by major type, the last two for false,
-true, null and undefined, and for floats. The defaults are:
-
-```js
-scan({ by_major: ['uint', 'nint', 'bytes', 'text', 'array', 'map', 'tag', 'simple', 'literal', 'float'] }, u8)
 ```
 
 `scan` reads one item, and ignores what follows; the last event's `i1` is where that
@@ -245,19 +249,22 @@ it, as a debugger would.
 
 ## Your own loop
 
-`r_next(c, res)` is the single step that `r_one` and `scan` repeat. It reads one header,
+`step(c)` of a reader is the single step that it, and `scan`, repeat. It reads one header,
 with the body of a string, and returns the value if that completes it. For an array, map,
 tag or string of indefinite length that is still open, it returns a function: call it with
-the next value inside, or chunk, and it returns the same, a value or a function. `res` is as
-for `r_one` without `base`:
+the next value inside, or chunk, and it returns the same, a value or a function:
 
 ```js
-import { cbor_cursor, r_next, res_full } from 'cbor-atoms/decoder_core.js'
+import { cbor_cursor, r_any_std } from 'cbor-atoms/decoder_core.js'
 
+let { step } = r_any_std
 let c = cbor_cursor(Uint8Array.of(0x81, 5))
-let fn = r_next(c, res_full)    // a function: the array is open
-fn(r_next(c, res_full))         // [5]
+let fn = step(c)    // a function: the array is open
+fn(step(c))         // [5]
 ```
+
+`r_next(c, res)` is the same without a reader: `res` is an object with the functions above, of
+which `array`, `map` and `tag` are required.
 
 ## Views of the input
 
@@ -273,7 +280,7 @@ on it to get a copy of your own.
 | `SyntaxError` | malformed or truncated input, or an indefinite length |
 | `RangeError` | `r_end`, when bytes are left |
 
-Only the `r_any` readers, `r_one`, `r_next` and `scan` read indefinite lengths, and
+Only the `r_any` readers, `r_next` and `scan` read indefinite lengths, and
 `r_ind_bytes` and `r_ind_text` those of strings.
 
 After a `SyntaxError`, `c.i > c.u8.length` tells truncated input from malformed, and the

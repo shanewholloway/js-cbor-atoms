@@ -3,8 +3,8 @@ import * as assert from '../assert.js'
 import { expect } from '../assert.js'
 import { from_hex } from '../cbor.js'
 import {
-  decode, decode_with, iter_decode, cbor_cursor, cbor_explain, scan, r_one, r_next, res_basic,
-  r_any, r_any_obj, r_any_basic, res_full, as_obj, as_text, as_bytes, as_blob, r_int, r_bytes, r_text, r_ind_bytes, r_ind_text, r_skip, r_raw, r_map, r_array,
+  decode, decode_with, iter_decode, cbor_cursor, cbor_explain, scan, r_any_basic,
+  r_any, r_any_obj, r_any_std, as_obj, as_text, as_bytes, as_blob, r_int, r_bytes, r_text, r_ind_bytes, r_ind_text, r_skip, r_raw, r_map, r_array,
 } from '../../src/decoder.js'
 
 const U8 = (...bytes) => Uint8Array.from(bytes)
@@ -33,7 +33,7 @@ const TEXTS = {
 }
 const ALL = { ...BYTES, ...TEXTS }
 // a reader that builds `res`, and else as r_any_basic
-const one = res => c => r_one(c, res, res_basic)
+const one = res => r_any_basic.with(res)
 const JOIN = { text: as_text, bytes: as_bytes }
 const r_join = r_any, r_decode = c => decode(c.u8.subarray(c.i, c.i = c.u8.length))
 const KINDS = [[j_bytes, BYTES], [j_text, TEXTS]]
@@ -41,7 +41,7 @@ const cases = (table, fns) => Object.fromEntries(Object.entries(table).map(
   ([h, want]) => [h, () => { for (const fn of fns) expect(read(fn, h), want) }]))
 
 export const joined = {
-  'by r_any, decode, and as_text and as_bytes': cases(ALL, [r_any, r_decode, r_any_obj, one(JOIN), one(res_full)]),
+  'by r_any, decode, and as_text and as_bytes': cases(ALL, [r_any, r_decode, r_any_obj, one(JOIN), r_any_std]),
   'by iter_decode'() { expect([...iter_decode(from_hex('5f4101ff7f6161ff05'))], [U8(1), 'a', 5]) },
   'by r_ind_bytes': cases(BYTES, [j_bytes]),
   'by r_ind_text': cases(TEXTS, [j_text]),
@@ -52,7 +52,7 @@ export const joined = {
     }
   },
   'nested in other items'() {
-    expect(read(r_join, '9f5f4101ff827f6161ff02c17f6162ffff'), [U8(1), ['a', 2], ['tag', 1, 'b']])
+    expect(read(r_join, '9f5f4101ff827f6161ff02c67f6162ffff'), [U8(1), ['a', 2], ['tag', 6, 'b']])
   },
   'as map keys and values'() {
     expect(read(r_join, 'a27f61616162ff015f4101ff7f6163ff'), new Map([['ab', 1], [U8(1), 'c']]))
@@ -77,12 +77,12 @@ export const joined = {
   },
 }
 
-const { tag, array, map } = res_basic, NONE = { text: null, bytes: null }
-const STRICT = [one(NONE), one({ text: undefined, bytes: undefined }), c => r_one(c, { tag, array, map }), c => r_one(c, { ...res_full, ...NONE }), c => r_one(c, NONE, res_full)]
+const NONE = { text: null, bytes: null }
+const STRICT = [one(NONE), one({ text: undefined, bytes: undefined }), r_any_std.with(NONE), r_any_obj.with(NONE)]
 export const built = {
-  'by r_any_basic, scan and res_basic, arrays of the chunks'() {
-    const scanned = c => { let e; for (e of scan({}, c.u8)) c.i = e.i1; return e.v }
-    for (const fn of [r_any_basic, scanned, c => r_one(c, res_basic)]) {
+  'by scan and r_any_basic, arrays of the chunks'() {
+    const scanned = c => { let e; for (e of scan(r_any_basic, c.u8)) c.i = e.i1; return e.v }
+    for (const fn of [scanned, r_any_basic]) {
       expect(read(fn, '5f42010240ff'), [U8(1, 2), U8()])
       expect(read(fn, '7f6161ff'), ['a']) // also a single one
       expect(read(fn, 'a17fff5fff'), [[[], []]])
@@ -93,7 +93,7 @@ export const built = {
   },
   'without text and bytes they throw, at their header'() {
     for (const [h, at] of [['5f4101ff', 0], ['7f6161ff', 0], ['5fff', 0], ['7fff', 0], ['5f', 0], ['82017f6161ff', 2], ['a17fff01', 1]])
-      for (const fn of [...STRICT, c => { for (const e of scan(NONE, c.u8)) c.i = e.i1 }]) {
+      for (const fn of [...STRICT, c => { for (const e of scan(one(NONE), c.u8)) c.i = e.i1 }]) {
         const u8 = from_hex(h), err = thrown(() => fn(cbor_cursor(u8)))
         assert.ok(err instanceof SyntaxError, h)
         assert.equal(`${err.i0},${err.i1}`, `${at},${at + 1}`, h)
@@ -152,7 +152,7 @@ export const chunks = {
   },
   async 'make a Blob'() {
     const u8 = from_hex('5f42010243030405ff')
-    for (const blob of [as_blob([...r_ind_bytes(cbor_cursor(u8))]), decode_with(c => r_one(c, { bytes: as_blob }, res_full), u8)]) {
+    for (const blob of [as_blob([...r_ind_bytes(cbor_cursor(u8))]), decode_with(r_any_std.with({ bytes: as_blob }), u8)]) {
       assert.ok(blob instanceof Blob)
       expect(new Uint8Array(await blob.arrayBuffer()), U8(1, 2, 3, 4, 5))
     }
@@ -188,27 +188,24 @@ export const definite = {
   },
 }
 
-const events = (h, res = {}) => [...scan(res, from_hex(h))].map(e => `${e.maj} ${e.i0}-${e.i1} ${'v' in e ? assert.show(e.v) : 'z'}`).join('; ')
+const events = (h, r_scan = r_any_basic) => [...scan(r_scan, from_hex(h))].map(e => `${e.maj} ${e.i0}-${e.i1} ${'v' in e ? assert.show(e.v) : 'z'}`).join('; ')
 
 export const steps = {
   'scan has the start, each chunk, and the value'() {
-    assert.equal(events('5f42010240ff', JOIN), "bytes0 0-1 z; bytes 1-4 h'0102'; bytes 4-5 h''; bytes 0-6 h'0102'")
-    assert.equal(events('5f42010240ff', { bytes: z => z }), "bytes0 0-1 z; bytes 1-4 h'0102'; bytes 4-5 h''; bytes 0-6 [h'0102', h'']")
-    assert.equal(events('817f61616162ff', JOIN),
+    assert.equal(events('5f42010240ff', r_any_std), "bytes0 0-1 z; bytes 1-4 h'0102'; bytes 4-5 h''; bytes 0-6 h'0102'")
+    assert.equal(events('5f42010240ff'), "bytes0 0-1 z; bytes 1-4 h'0102'; bytes 4-5 h''; bytes 0-6 [h'0102', h'']")
+    assert.equal(events('817f61616162ff', r_any_std),
       'array0 0-1 z; text0 1-2 z; text 2-4 "a"; text 4-6 "b"; text 1-7 "ab"; array 0-7 ["ab"]')
-    assert.equal(events('7fff', JOIN), 'text0 0-1 z; text 0-2 ""')
+    assert.equal(events('7fff', r_any_std), 'text0 0-1 z; text 0-2 ""')
   },
   'scan gives the array of chunks, as they are added'() {
-    const it = scan(JOIN, from_hex('7f61616162ff')), { z } = it.next().value, seen = []
+    const it = scan(r_any_std, from_hex('7f61616162ff')), { z } = it.next().value, seen = []
     for (const e of it) seen.push(`${e.v}:${z}`)
     assert.equal(seen.join(' '), 'a: b:a ab:a,b')
   },
-  'scan uses the names of by_major'() {
-    assert.equal([...scan({ ...JOIN, by_major: 'abcdefghij' }, from_hex('825f40ff7f60ff'))].map(e => e.maj).join(), 'e0,c0,c,c,d0,d,d,e')
-  },
   'scan has the start before the error of a bad first chunk'() {
     for (const [h, maj] of [['5f01', 'bytes0'], ['7f5f', 'text0'], ['5f', 'bytes0']]) {
-      const it = scan(JOIN, from_hex(h))
+      const it = scan(r_any_std, from_hex(h))
       assert.equal(it.next().value.maj, maj)
       assert.throws(() => it.next(), SyntaxError, h)
       assert.ok(it.next().done)
@@ -223,18 +220,18 @@ export const steps = {
     const no = () => assert.fail('called')
     expect(read(one({ array: no, map: no, tag: no, ...JOIN }), '5f4101ff'), U8(1))
   },
-  'r_next returns a closure that takes the chunks'() {
-    const res = { ...res_basic, bytes: z => z }
-    const c = cbor_cursor(from_hex('5f41014102ff')), fn = r_next(c, res)
+  'step returns a closure that takes the chunks'() {
+    const { step } = r_any_basic
+    const c = cbor_cursor(from_hex('5f41014102ff')), fn = step(c)
     assert.equal(typeof fn, 'function')
-    assert.equal(fn(r_next(c, res)), fn)
-    expect(fn(r_next(c, res)), [U8(1), U8(2)])
+    assert.equal(fn(step(c)), fn)
+    expect(fn(step(c)), [U8(1), U8(2)])
     assert.equal(c.i, 6)
   },
 }
 
 const BAD = 'chunk that is not a definite-length string of the same kind'
-const readers_of = h => [r_join, c => { for (const e of scan(JOIN, c.u8)) c.i = e.i1 }, h.startsWith('5f') ? j_bytes : j_text]
+const readers_of = h => [r_join, c => { for (const e of scan(r_any_std, c.u8)) c.i = e.i1 }, h.startsWith('5f') ? j_bytes : j_text]
 
 export const errors = {
   // each kind of item in place of the first chunk, and of the second

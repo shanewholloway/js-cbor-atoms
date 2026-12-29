@@ -4,7 +4,7 @@ import * as fc from 'fast-check'
 import * as assert from '../assert.js'
 import { expect, hex } from '../assert.js'
 import {
-  decode_with, iter_decode_with, decode as decode_joined, cbor_cursor, r_one, r_any_basic, res_basic, res_full, as_map,
+  decode_with, iter_decode_with, cbor_cursor, r_any_basic, r_any_std, as_map,
   as_text, as_bytes, r_skip,
   r_ind_bytes, r_ind_text, scan,
 } from '../../src/decoder.js'
@@ -12,18 +12,19 @@ import { prop, wire, chunked_bytes, chunked_text, malformed as malformed_cbor, w
 
 const U8 = bytes => Uint8Array.from(bytes)
 // as decode, iter_decode and r_any, but strings of indefinite length are arrays of chunks
-const r_any = c => r_one(c, { ...res_basic, map: as_map }), decode = u8 => decode_with(r_any, u8)
+const r_any = r_any_basic.with({ map: as_map }), decode = u8 => decode_with(r_any, u8)
 const iter_decode = u8 => iter_decode_with(r_any, u8), all = u8 => [...iter_decode(u8)]
-const r_strict = c => r_one(c, { ...res_full, text: null, bytes: null })
+const decode_joined = u8 => decode_with(r_any_std, u8)
+const r_strict = r_any_std.with({ text: null, bytes: null })
 const junk = fc.uint8Array({ minLength: 1, maxLength: 12 })
 
 export const well_formed = {
   'decode returns the value of any valid serialization': prop(wire, ({ bytes, value }) =>
     expect(decode(U8(bytes)), value)),
-  'only strings of indefinite length are refused without text and bytes, and decode accepts them': prop(wire, ({ bytes, value }) => {
+  'only strings of indefinite length are refused without text and bytes, and r_any_std accepts them': prop(wire, ({ bytes, value }) => {
     const u8 = U8(bytes)
     let chunked = false
-    for (const e of scan({}, u8)) chunked ||= 'bytes0' === e.maj || 'text0' === e.maj
+    for (const e of scan(r_any_basic, u8)) chunked ||= 'bytes0' === e.maj || 'text0' === e.maj
     if (chunked) assert.throws(() => decode_with(r_strict, u8), SyntaxError)
     else expect(decode_with(r_strict, u8), value)
     const v = decode_joined(u8)
@@ -69,7 +70,7 @@ export const well_formed = {
   'scan gives each item the value and bytes that r_any_basic reads': prop(wire, ({ bytes }) => {
     const u8 = U8(bytes)
     let e
-    for (e of scan({}, u8)) if ('v' in e) {
+    for (e of scan(r_any_basic, u8)) if ('v' in e) {
       const c = cbor_cursor(u8, e.i0)
       expect(e.v, r_any_basic(c))
       assert.equal(e.i1, c.i)
@@ -85,7 +86,7 @@ export const well_formed = {
       assert.equal(c.i, u8.length)
       expect(decode(u8), value)
       expect(decode_joined(u8), (r_ind === r_ind_text ? as_text : as_bytes)(value))
-      expect([...scan({}, u8)].slice(1).map(e => e.v), [...value, value])
+      expect([...scan(r_any_basic, u8)].slice(1).map(e => e.v), [...value, value])
     }),
   'r_skip moves past the same bytes, without indefinite lengths': prop(wire, ({ bytes }) => {
     const c = cbor_cursor(U8(bytes))

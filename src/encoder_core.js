@@ -107,7 +107,7 @@ function simple(n) {
 /**
  * Tag header (major type 6) for tag number `n`. Follow it with exactly one
  * data item, the tag content: `[tag(1), int(t)]`.
- * For tag numbers beyond safe integers, see `bigtag` in encoder.js.
+ * For tag numbers beyond safe integers, see `bigtag` in tags.js.
  * @type {(n: number) => CBOR_Atom}
  */
 const tag = n => mval(0xc0, n)
@@ -274,7 +274,7 @@ const ind_text = chunks => _indef(chunks, h_ind_text, text)
 
 /**
  * Integer (major type 0 or 1) from a BigInt in the 64-bit argument range.
- * For larger values, see `bignum` in encoder.js.
+ * For larger values, see `tag_bignum` in tags.js.
  * @param {bigint} v -2n**64n .. 2n**64n-1n
  * @returns {CBOR_Atom}
  * @throws {RangeError} outside the 64-bit argument range

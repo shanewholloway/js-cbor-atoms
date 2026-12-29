@@ -11,7 +11,7 @@ import {
   v_bytes0, v_text0, h_arr0, h_map0,
   inf, pos_inf, neg_inf, nan,
 } from '../../src/encoder_core.js'
-import { bignum } from '../../src/encoder.js'
+import { tag_bignum } from '../../src/encoder.js'
 import {
   cat, from_hex, hex_bytes, utf8_text, array, map, tag, raw_simple,
   bytes_, text_, array_, map_,
@@ -36,23 +36,23 @@ const ENCODINGS = {
   '1b000000e8d4a51000': { 'int(1000000000000)': () => int(1000000000000) },
   '1bffffffffffffffff': {
     'bigint(2n**64n-1n)': () => bigint(2n ** 64n - 1n),
-    'bignum(2n**64n-1n)': () => bignum(2n ** 64n - 1n),
+    'tag_bignum(2n**64n-1n)': () => tag_bignum(2n ** 64n - 1n),
   },
 
   // Bignums (tags 2 and 3)
   'c249010000000000000000': {
     'tag(2, hex_bytes)': () => tag(2, hex_bytes('010000000000000000')),
-    'bignum(2n**64n)': () => bignum(2n ** 64n),
+    'tag_bignum(2n**64n)': () => tag_bignum(2n ** 64n),
   },
   'c349010000000000000000': {
     'tag(3, hex_bytes)': () => tag(3, hex_bytes('010000000000000000')),
-    'bignum(-(2n**64n)-1n)': () => bignum(-(2n ** 64n) - 1n),
+    'tag_bignum(-(2n**64n)-1n)': () => tag_bignum(-(2n ** 64n) - 1n),
   },
 
   // Negative integers (major type 1)
   '3bffffffffffffffff': {
     'bigint(-(2n**64n))': () => bigint(-(2n ** 64n)),
-    'bignum(-(2n**64n))': () => bignum(-(2n ** 64n)),
+    'tag_bignum(-(2n**64n))': () => tag_bignum(-(2n ** 64n)),
   },
   '20': { 'int(-1)': () => int(-1), 'n1': () => b(n1) },
   '29': { 'int(-10)': () => int(-10), 'n10': () => b(n10) },

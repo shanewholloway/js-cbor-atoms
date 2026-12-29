@@ -35,21 +35,21 @@ export const headers = {
 }
 
 export const integers = {
-  'int, bigint and bignum agree on safe integers': prop(safe_int, n => {
+  'int, bigint and tag_bignum agree on safe integers': prop(safe_int, n => {
     const want = int_bytes(BigInt(n))
     is_bytes(cbor.int(n), want)
     is_bytes(cbor.bigint(BigInt(n)), want)
-    is_bytes(cbor.bignum(BigInt(n)), want)
+    is_bytes(cbor.tag_bignum(BigInt(n)), want)
   }),
   'bigint: 64-bit arguments, else RangeError': prop(any_bigint, n => {
     if (n <= U64_MAX && n >= -1n - U64_MAX) is_bytes(cbor.bigint(n), int_bytes(n))
     else assert.throws(() => cbor.bigint(n), RangeError)
   }),
-  'bignum: an integer when it fits, else a minimal tag 2 or 3': prop(any_bigint, n => {
+  'tag_bignum: an integer when it fits, else a minimal tag 2 or 3': prop(any_bigint, n => {
     const arg = n < 0n ? -1n - n : n
-    if (arg <= U64_MAX) return is_bytes(cbor.bignum(n), int_bytes(n))
+    if (arg <= U64_MAX) return is_bytes(cbor.tag_bignum(n), int_bytes(n))
     const mag = be_bytes(arg)
-    is_bytes(cbor.bignum(n), [n < 0n ? 0xc3 : 0xc2, ...header(2, mag.length), ...mag])
+    is_bytes(cbor.tag_bignum(n), [n < 0n ? 0xc3 : 0xc2, ...header(2, mag.length), ...mag])
   }),
 }
 

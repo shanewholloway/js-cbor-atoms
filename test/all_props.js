@@ -2,5 +2,6 @@
 // these need fast-check from node_modules.
 export * as 'encode properties' from './props/encode.js'
 export * as 'decode properties' from './props/decode.js'
+export * as 'tag properties' from './props/tags.js'
 export * as 'roundtrip properties' from './props/roundtrip.js'
 export * as 'atom stream properties' from './props/atom_stream.js'

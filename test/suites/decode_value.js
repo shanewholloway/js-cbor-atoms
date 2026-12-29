@@ -4,8 +4,9 @@ import * as assert from '../assert.js'
 import { expect } from '../assert.js'
 import { from_hex } from '../cbor.js'
 import { encode } from '../../src/encoder_core.js'
+import { encode_tagged as encode_tags } from '../../src/encoder.js'
 import decode_map, {
-  decode, decode_with, iter_decode, iter_decode_with, cbor_cursor, r_one, res_basic, r_any, r_any_obj, r_any_basic,
+  decode, decode_with, iter_decode, iter_decode_with, cbor_cursor, r_any_basic, r_any, r_any_obj, r_any_std,
   r_head, r_int, r_text, r_array, r_skip,
 } from '../../src/decoder.js'
 
@@ -15,8 +16,11 @@ const all_map = u8 => [...iter_decode(u8)]
 
 const U8 = (...bytes) => Uint8Array.from(bytes)
 
+/** A tag, converted by its `decode_tag()` if it has one. */
+const converted = v => v?.decode_tag ? v.decode_tag() : v
+
 const cases = table => Object.fromEntries(Object.entries(table).map(
-  ([h, want]) => [h, () => expect(decode_map(from_hex(h)), want)]))
+  ([h, want]) => [h, () => expect(converted(decode_map(from_hex(h))), want)]))
 
 // Malformed however it is read
 const rejects = (...hexes) => Object.fromEntries(hexes.map(h => [h, () => {
@@ -32,8 +36,8 @@ const rejects = (...hexes) => Object.fromEntries(hexes.map(h => [h, () => {
 const VALUES = {
   '1bffffffffffffffff': 2n ** 64n - 1n,
   '3bffffffffffffffff': -(2n ** 64n),
-  'c249010000000000000000': ['tag', 2, U8(1, 0, 0, 0, 0, 0, 0, 0, 0)],
-  'c349010000000000000000': ['tag', 3, U8(1, 0, 0, 0, 0, 0, 0, 0, 0)],
+  'c249010000000000000000': 2n ** 64n,
+  'c349010000000000000000': -1n - 2n ** 64n,
   'f97c00': Infinity, 'fa7f800000': Infinity, 'fb7ff0000000000000': Infinity,
   'f9fc00': -Infinity, 'faff800000': -Infinity, 'fbfff0000000000000': -Infinity,
   'f97e00': NaN, 'fa7fc00000': NaN, 'fb7ff8000000000000': NaN,
@@ -41,12 +45,12 @@ const VALUES = {
   'f7': undefined,
   'f0': ['simple', 16],
   'f8ff': ['simple', 255],
-  'c074323031332d30332d32315432303a30343a30305a': ['tag', 0, '2013-03-21T20:04:00Z'],
-  'c11a514b67b0': ['tag', 1, 1363896240],
-  'c1fb41d452d9ec200000': ['tag', 1, 1363896240.5],
+  'c074323031332d30332d32315432303a30343a30305a': new Date('2013-03-21T20:04:00Z'),
+  'c11a514b67b0': new Date(1363896240000),
+  'c1fb41d452d9ec200000': new Date(1363896240500),
   'd74401020304': ['tag', 23, U8(1, 2, 3, 4)],
   'd818456449455446': ['tag', 24, U8(0x64, 0x49, 0x45, 0x54, 0x46)],
-  'd82076687474703a2f2f7777772e6578616d706c652e636f6d': ['tag', 32, 'http://www.example.com'],
+  'd82076687474703a2f2f7777772e6578616d706c652e636f6d': new URL('http://www.example.com'),
   '40': U8(),
   '4401020304': U8(1, 2, 3, 4),
   'a201020304': new Map([[1, 2], [3, 4]]),
@@ -64,7 +68,7 @@ export const appendix_a = Object.fromEntries(vectors.map(({ hex, decoded, ...res
     const err = assert.throws(() => decode_map(u8))
     assert.ok(err.constructor === THROWS[hex], `unexpected ${err.name}: ${err.message}`)
   } else if (Object.hasOwn(VALUES, hex)) {
-    expect(decode_map(u8), VALUES[hex])
+    expect(converted(decode_map(u8)), VALUES[hex])
   } else {
     assert.ok(decoded !== undefined, `no expected value for ${hex} ${rest.diagnostic}`)
     expect(decode_with(r_any_obj, u8), decoded) // upstream writes maps as objects
@@ -113,7 +117,7 @@ export const strings = {
 export const tags_and_specials = cases({
   'd9d9f700': ['tag', 55799, 0],
   'da0001000000': ['tag', 65536, 0],
-  'db000000000000000100': ['tag', 1, 0],
+  'db000000000000000600': ['tag', 6, 0], 'db000000000000000105': new Date(5000),
   'dbffffffffffffffff00': ['tag', 2n ** 64n - 1n, 0],
   'e0': ['simple', 0], 'f3': ['simple', 19], 'f820': ['simple', 32],
 })
@@ -136,10 +140,10 @@ export const containers = cases({
   'a1f7f7': new Map([[undefined, undefined]]),
   'a1810102': new Map([[[1], 2]]), // any item can be a key
   'bf0180a0f5ff': new Map([[1, []], [new Map(), true]]),
-  'c1f7': ['tag', 1, undefined],
-  '9fc1f7ff': [['tag', 1, undefined]],
-  'c1c28101': ['tag', 1, ['tag', 2, [1]]],
-  '82c10102': [['tag', 1, 1], 2],
+  'c6f7': ['tag', 6, undefined],
+  '9fc6f7ff': [['tag', 6, undefined]],
+  'c6c78101': ['tag', 6, ['tag', 7, [1]]],
+  '82c60102': [['tag', 6, 1], 2],
   // wider counts
   '990001f6': [null], '9a00000001f6': [null],
   'b801f5f4': new Map([[true, false]]), 'b90001f5f4': new Map([[true, false]]),
@@ -294,7 +298,33 @@ export const underflow = {
 // Choosing what is built
 
 // a reader that builds `res`, and else as r_any_basic
-const one = res => c => r_one(c, res, res_basic)
+const one = res => r_any_basic.with(res)
+
+const BAD_TAGS = {
+  'c06662616e616e61': RangeError, 'c001': RangeError, // 'banana', and an integer, as a date
+  'c16161': TypeError, 'c1f97e00': RangeError, 'c26161': TypeError,
+  'd8206161': TypeError, 'd8411a05f5e100': TypeError, 'd84143010203': RangeError,
+}
+export const tags = {
+  'common tags have decode_tag() from decode, iter_decode, r_any and r_any_obj'() {
+    const v = [new Date(1500), new URL('http://a.example/'), 2n ** 70n, -(2n ** 70n), Float32Array.of(1.5), Uint8Array.of(1)]
+    const u8 = encode_tags(v)
+    for (const got of [decode(u8), decode_with(r_any, u8), decode_with(r_any_obj, u8), ...iter_decode(u8)]) expect(got.map(converted), v)
+    expect(decode_with(r_any_obj, encode_tags({ a: { b: new Date(0) } })).a.b.decode_tag(), new Date(0))
+  },
+  'tag 24, and others that are not common, stay as they are'() {
+    expect(decode(from_hex('82d8184101c601')), [['tag', 24, U8(1)], ['tag', 6, 1]])
+  },
+  'bad content of a common tag throws only from decode_tag()'() {
+    for (const [h, ErrorType] of Object.entries(BAD_TAGS)) {
+      const u8 = from_hex(h)
+      for (const v of [decode(u8), ...iter_decode(u8), decode_with(r_any_obj, u8)]) {
+        expect(v.slice(0, 3), decode_with(r_any_std, u8))
+        assert.throws(() => v.decode_tag(), ErrorType, h)
+      }
+    }
+  },
+}
 
 export const readers = {
   'r_any_obj decodes maps as objects, nested too'() {

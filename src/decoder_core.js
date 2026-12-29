@@ -3,7 +3,7 @@ import { U8, _dv, _type_error, _utf8dec, I, as_bytes } from './codec_common.js'
 // Reading atoms: the reverse of the atoms in encoder_core.js, for data whose shape you
 // know. Each reads one thing and moves the cursor past it: `r_int` reads what `int`
 // writes, and `rh_arr` the header that `h_arr` writes. A bundle has only the readers you
-// name; `r_any` is the one for parts of unknown shape.
+// name; `r_any_std` is the one for parts of unknown shape, or `r_any` of decoder.js.
 //
 //     let c = cbor_cursor(flat_bytes(h_arr2, int(1), text('a')))
 //     rh_arr(c, 2); r_int(c); r_text(c); r_end(c)    // 2, 1, 'a'
@@ -13,8 +13,7 @@ import { U8, _dv, _type_error, _utf8dec, I, as_bytes } from './codec_common.js'
 // one to keep it apart, or to not keep the whole input in memory.
 //
 // All of them throw SyntaxError for malformed or truncated input, and for
-// indefinite lengths, which only the `r_any` readers, `r_one`, `r_next` and `scan` support, and for
-// strings `r_ind_bytes` and `r_ind_text`. And TypeError for an item of another kind.
+// indefinite lengths, which only the `r_any` readers, `r_next` and `scan` support, and for strings `r_ind_bytes` and `r_ind_text`. And TypeError for an item of another kind.
 //
 // After a SyntaxError, `c.i > c.u8.length` tells truncated input from malformed. The
 // difference is how many more bytes are needed, at least: a header may turn out to need
@@ -71,6 +70,51 @@ const r_end = c => { if (c.i !== c.u8.length) throw new RangeError() }
  * @type {(c: CBOR_Cursor) => number}
  */
 const r_peek = c => c.u8[c.i] >> 5
+
+
+//////////////////////////////////////////////////////
+// Whole documents
+
+/**
+ * Decode `u8` as exactly one document, with the reader `r_fn`. Byte strings are views of
+ * `u8`, not copies, unless joined from chunks: do not change its bytes while the result is
+ * in use.
+ *
+ *     decode_with(r_any_std, u8)                 // any item
+ *     decode_with(c => r_array(c, r_int), u8)    // only an array of integers
+ *
+ * @template T
+ * @param {CBOR_Reader<T>} r_fn must read exactly one item
+ * @param {Uint8Array} u8
+ * @returns {T}
+ * @throws {SyntaxError} for malformed, truncated or empty input, and indefinite lengths
+ *   that `r_fn` does not support
+ * @throws {RangeError} when bytes follow the document
+ * @throws {TypeError} when `r_fn` does, for an item of another kind
+ */
+function decode_with(r_fn, u8) {
+  let c = cbor_cursor(u8)
+  let v = r_fn(c)
+  r_end(c)
+  return v
+}
+
+/**
+ * Iterate over the documents in `u8`, yielding the value of each, as read by `r_fn`.
+ * Empty input yields nothing. Lazy: errors are thrown only after every earlier document
+ * was yielded. For the position of each document, use a cursor instead.
+ * @template T
+ * @param {CBOR_Reader<T>} r_fn must read exactly one item
+ * @param {Uint8Array} u8
+ * @returns {Generator<T, void, unknown>}
+ * @throws {SyntaxError} for malformed or truncated input, and indefinite lengths that
+ *   `r_fn` does not support
+ * @throws {TypeError} when `r_fn` does, for an item of another kind
+ */
+function * iter_decode_with(r_fn, u8) {
+  for (let c=cbor_cursor(u8); c.i < u8.length;)
+    yield r_fn(c)
+}
 
 
 //////////////////////////////////////////////////////
@@ -328,7 +372,7 @@ const r_raw = c => {
  *   bytes?: ((z: Uint8Array[]) => any) | null,
  *   open?: (z: any[], i1: number, m: number) => void,
  * }} CBOR_AnyResults
- *   What `r_one`, `r_next` and `scan` build, each from what was read: a tag with its
+ *   What a `CBOR_AnyReader`, `r_next` and `scan` build, each from what was read: a tag with its
  *   content, the items of an array, and the pairs of a map, duplicate keys included. The
  *   result is used whatever it is, null and undefined included, but must not be a function,
  *   which is not checked: it would be taken for an item that is still open. Other items are
@@ -345,18 +389,18 @@ const r_raw = c => {
  */
 /**
  * @typedef {Required<Pick<CBOR_AnyResults, 'tag' | 'array' | 'map'>> & Pick<CBOR_AnyResults, 'text' | 'bytes' | 'open'>} CBOR_AllResults
- *   The `res` of `r_one` and `r_next`: as `CBOR_AnyResults`, but `tag`, `array` and `map`
- *   are required. `res_basic` and `res_full` are complete.
+ *   The `res` of `r_next`: as `CBOR_AnyResults`, but `tag`, `array` and `map` are
+ *   required.
  */
 
 /**
- * Map from the pairs of a map, for `map` of a `res`; see `r_any`.
+ * Map from the pairs of a map, for `map` of a `res`; see `r_any_std`.
  * @type {(z: [any, any][]) => Map<any, any>}
  */
 const as_map = z => new Map(z)
 
 /**
- * Object from the pairs of a map, for `map` of a `res`; see `r_any_obj`.
+ * Object from the pairs of a map, for `map` of a `res`; see `r_any_obj` in decoder.js.
  * @type {(z: [any, any][]) => {[k: string]: any}}
  */
 const as_obj = z => Object.fromEntries(z)
@@ -375,7 +419,7 @@ const as_text = z => z.join('')
  * Blob from the chunks of a byte string, for `bytes` of a `res`; `as_bytes` makes a
  * Uint8Array. Copies the bytes.
  *
- *     r_one(c, {bytes: as_blob}, res_full)
+ *     r_any_std.with({bytes: as_blob})
  *     as_blob([...r_ind_bytes(c)])
  *
  * @type {(z: Uint8Array[]) => Blob}
@@ -383,37 +427,17 @@ const as_text = z => z.join('')
 const as_blob = z => new Blob(/** @type {any} */ (z))
 
 /**
- * Builds nothing more than arrays: maps are their `[key, value]` pairs, and strings of
- * indefinite length their chunks. What `r_any_basic` builds, and the defaults of `scan`.
- * @type {CBOR_AllResults}
- */
-const res_basic = { tag:I, array:I, map: I, text: I, bytes: I }
-
-/**
- * Builds maps as Map, and joins the chunks of strings of indefinite length: what `r_any`
- * builds, and so `decode`. To replace a part, give it as the `base` of `r_one`, or spread
- * it first:
- *
- *     r_one(c, {map: as_obj}, res_full)
- *     r_one(c, {text: null, bytes: null}, res_full)  // refuses strings of indefinite length
- *     {...res_full, map: as_obj}
- *
- * @type {CBOR_AllResults}
- */
-const res_full = { tag:I, array:I, map: as_map, text: as_text, bytes: as_bytes }
-
-/**
  * Reads one header, with the body of a string: a single item, or the start of a tag,
- * array, map or string of indefinite length. The step that `r_one` and `scan` repeat,
+ * array, map or string of indefinite length. The step that a `CBOR_AnyReader` and `scan` repeat,
  * for loops of your own.
  *
- *     const res = {...res_full, map: as_obj}
- *     let fn = r_next(c, res)    // at 81 05: a closure, as the array is open
- *     fn(r_next(c, res))         // [5]
+ *     let fn = r_any_std.step(c)    // at 81 05: a closure, as the array is open
+ *     fn(r_any_std.step(c))         // [5]
+ *
+ * `step` of a `CBOR_AnyReader` is this, with its `res`.
  *
  * @param {CBOR_Cursor} c
- * @param {CBOR_AllResults} res what to build, with no defaults: `res_full` is a good
- *   starting point, as is or spread into your own
+ * @param {CBOR_AllResults} res what to build, with no defaults
  * @returns {any} the value when complete; else a closure to call with the next value
  *   inside it, or chunk of a string, which returns the same
  * @throws {SyntaxError} for malformed or truncated input, as a `CBOR_Error`
@@ -464,73 +488,75 @@ function r_next(c, res) {
   return next()
 }
 
+
 /**
- * Reads any one item, with all it contains, building what `res` says; the `r_any` readers
- * are this with a `res` of their own. Without `base`, `res` must be complete, as for
- * `r_next`; with it, `res` only needs what differs:
+ * @typedef {CBOR_Reader<any> & {
+ *   with: (kw: CBOR_AnyResults) => CBOR_AnyReader,
+ *   step: (c: CBOR_Cursor) => any,
+ * }} CBOR_AnyReader
+ *   Reads any one item, with all it contains, building what the `res` it was made with says.
+ *   `r_any_std`, `r_any_basic`, `r_any` and `r_any_obj` of decoder.js, or made by `rdr_with`.
  *
- *     r_one(c, res_full)
- *     r_one(c, {map: as_obj}, res_full)
+ *   `with(kw)` makes another, with the functions of `kw`, and those of this one for the
+ *   rest. Make it once, not for each item:
  *
- * In place of a reader, wrap it, to give it `res`. With `base`, the two are merged on each
- * call, so to read many small items, merge them once instead:
+ *       const r_mine = r_any_std.with({map: as_obj})
+ *       r_map(c, r_text, r_mine)
  *
- *     const res = {...res_full, tag: z => 1 === z[1] ? new Date(z[2] * 1000) : z}
- *     r_map(c, r_text, c => r_one(c, res))
+ *   `step(c)` is `r_next` with its `res`, for loops of your own.
+ */
+
+/**
+ * Makes a reader of any one item, that builds what `res` says. `r_any_std.with` is the same,
+ * for a `res` with only what differs.
  *
  * Integers are read as a bigint when the encoded argument is above 2**53 - 1. Arrays and
- * maps may have indefinite length, and strings if `res` has `text` or `bytes` for them.
+ * maps may have indefinite length, and strings if there is a `text` or `bytes` for them.
  *
- * Nesting is not limited, and does not use the call stack: this is a loop with its own
- * stack of open items. Code that then walks the result by recursion may still overflow
- * it, as `JSON.stringify` does.
- * @type {{
- *   (c: CBOR_Cursor, res: CBOR_AllResults, base?: null): any,
- *   (c: CBOR_Cursor, res: CBOR_AnyResults, base: CBOR_AllResults): any,
- * }}
- * @throws {SyntaxError} for malformed or truncated input, as a `CBOR_Error`
+ * Nesting is not limited, and does not use the call stack: the reader is a loop with its own
+ * stack of open items. Code that then walks the result by recursion may still overflow it,
+ * as `JSON.stringify` does.
+ * @param {CBOR_AllResults} res complete, as for `r_next`
+ * @returns {CBOR_AnyReader}
  */
-const r_one = (c, /** @type {any} */ res, /** @type {any} */ base) => {
-  if (base) res = {...base, ...res}
-  let /** @type {((v: any) => any)[]} */ stack = []
-  for (;;) {
-    let v = r_next(c, res)
-    while ('function' !== typeof v) { // complete: give it to the item around it
-      let fn = stack.pop()
-      if (!fn) return v
-      v = fn(v)
+function rdr_with(res) {
+  one.with = (/** @type {CBOR_AnyResults} */ kw) => rdr_with({...res, ...kw})
+  one.step = (/** @type {CBOR_Cursor} */ c) => r_next(c, res)
+  return one
+
+  /** @param {CBOR_Cursor} c */
+  function one(c) {
+    let /** @type {((v: any) => any)[]} */ stack = []
+    for (;;) {
+      let v = r_next(c, res)
+      while ('function' !== typeof v) { // complete: give it to the item around it
+        let fn = stack.pop()
+        if (!fn) return v
+        v = fn(v)
+      }
+      stack.push(v) // open: waits for the next value
     }
-    stack.push(v) // open: waits for the next value
   }
 }
 
 /**
- * Any one item, with maps as Map, tags as `['tag', n, value]`, and unassigned simple
- * values as `['simple', n]`. The chunks of a string of indefinite length are joined. The
- * last of any duplicate keys wins; array, map and byte string keys are compared by
- * identity, so are never duplicates.
- *
- *     r_map(c, r_text, r_any)
- *
- * @type {CBOR_Reader<any>}
+ * Any one item, building nothing more than arrays: maps are their `[key, value]` pairs, so
+ * keep duplicate keys, and strings of indefinite length their chunks. Good for `scan`, to see
+ * what is there.
  */
-const r_any = c => r_one(c, res_full)
+const r_any_basic = /* @__PURE__ */ rdr_with({tag: I, array: I, map: I, text: I, bytes: I})
 
 /**
- * Any one item, with maps as objects, by `Object.fromEntries`. Keys become property
- * names, so 1 and '1' collide, and integer-like keys move to the front. Otherwise as
- * `r_any`.
- * @type {CBOR_Reader<any>}
+ * Any one item, with maps as Map, tags as `['tag', n, value]`, and unassigned simple values
+ * as `['simple', n]`. The chunks of a string of indefinite length are joined. The last of any
+ * duplicate keys wins; keys that are objects, such as arrays, byte strings and tags, are
+ * compared by identity, so are never duplicates.
+ *
+ *     r_map(c, r_text, r_any_std)
+ *     r_any_std.with({bytes: as_blob})
+ *     r_any_std.with({text: null, bytes: null})    // refuses strings of indefinite length
  */
-const r_any_obj = c => r_one(c, {map: as_obj}, res_full)
-
-/**
- * Any one item, with maps as arrays of `[key, value]` pairs, as `r_pairs`: keeps
- * duplicate keys. Strings of indefinite length are arrays of their chunks. Otherwise as
- * `r_any`.
- * @type {CBOR_Reader<any>}
- */
-const r_any_basic = c => r_one(c, res_basic)
+const r_any_std = /* @__PURE__ */ rdr_with({tag: I, array: I, map: as_map, text: as_text, bytes: as_bytes})
 
 
 //////////////////////////////////////////////////////
@@ -538,53 +564,47 @@ const r_any_basic = c => r_one(c, res_basic)
 
 /**
  * @typedef {{maj: string, i0: number, i1: number, v?: any, z?: any[]}} CBOR_ScanEvent
- *   One step of a scan. For an item that is complete: its kind, its value `v` as
- *   built, by default as `r_any_basic` does, and its bytes, from `i0` up to `i1`. For the
+ *   One step of a scan. For an item that is complete: its kind, `maj`, one of 'uint',
+ *   'nint', 'bytes', 'text', 'array', 'map', 'tag', 'simple', 'literal' and 'float'; its
+ *   value `v` as the reader builds it; and its bytes, from `i0` up to `i1`. For the
  *   start of a tag, array, map or string of indefinite length: its kind with '0' appended,
  *   the bytes of its header, and `z`, the array that its content will be added to, and its
  *   `v` built from: empty, or `['tag', n]`. For a map, that is of `[key, value]` pairs,
  *   whatever `map` builds; for a string, of its chunks, each also an event of its own.
  */
-/**
- * @typedef {Omit<CBOR_AnyResults, 'open'> & {by_major?: Iterable<string>}} CBOR_ScanResults
- *   What a scan builds, by default as `res_basic`, but without `open`, which `scan` replaces
- *   with its own. `by_major` names the kinds of items: by major type, 0..7, then 8 for false,
- *   true, null and undefined, and 9 for floats; so 7 is only for unassigned simple values.
- *   By default `['uint','nint','bytes','text','array','map','tag','simple','literal','float']`.
- */
+// The kinds of items: by major type, 0..7, then 8 for false, true, null and undefined, and 9
+// for floats; so 7 is only for unassigned simple values
+const _by_major = ['uint','nint','bytes','text','array','map','tag','simple','literal','float']
 
 /**
  * Iterate over the parts of the one item at `i`, in order: each tag, array, map and string
  * of indefinite length as it starts, and every item or chunk as it completes, so after
- * those inside it. Lazy: errors are
- * thrown, as by `r_any`, only after the events before them. Ignores what follows the item;
- * the last event has its end, as `i1`.
+ * those inside it. Lazy: errors are thrown, as by `r_any_std`, only after the events before
+ * them. Ignores what follows the item; the last event has its end, as `i1`.
  *
- *     for (let e of scan({}, flat_bytes(h_arr2, int(1), text('a')))) ...
+ *     for (let e of scan(r_any_basic, flat_bytes(h_arr2, int(1), text('a')))) ...
  *     // {maj: 'array0', i0: 0, i1: 1, z: []}
  *     // {maj: 'uint', i0: 1, i1: 2, v: 1}
  *     // {maj: 'text', i0: 2, i1: 4, v: 'a'}
  *     // {maj: 'array', i0: 0, i1: 4, v: [1, 'a']}
  *
- * @param {CBOR_ScanResults} as_res what to build, where not the default, and the names of
- *   the kinds; `{}` for all the defaults
+ * @param {CBOR_AnyReader} r_scan the reader that builds the values, but for its `open`, which
+ *   `scan` replaces. Required, so that a bundle has only the one you choose
  * @param {Uint8Array} u8
  * @param {number} [i] where the item starts
  * @returns {Generator<CBOR_ScanEvent, any, unknown>} returns the value of the item, the
  *   same as the last `v`
  */
-function * scan(as_res, u8, i=0) {
+function * scan(r_scan, u8, i=0) {
   let /** @type {{i1: number, z: any[]} | null | undefined} */ _opener
-  let /** @type {CBOR_AllResults} */ res = {...res_basic, ...as_res, open(z,i1) { _opener = {i1,z} }}
-  let _by_major = [... as_res?.by_major ??
-    ['uint','nint','bytes','text','array','map','tag','simple','literal','float'] ]
+  let {step} = r_scan.with({open(z,i1) { _opener = {i1,z} }})
 
   let c = cbor_cursor(u8, i) // self-contained cursor for independent iteration
   let /** @type {[fn: (v: any) => any, maj: string, i0: number][]} */ stack = []
   for (;;) {
     let i0 = c.i, b = u8[i0]
     let v, maj = _by_major[b < 0xf4 || 0xf8 === b ? b >> 5 : b < 0xf8 ? 8 : 9]
-    try { v = r_next(c, res) }
+    try { v = step(c) }
     finally { // even if it threw: a string starts before its first chunk is found bad
       if (_opener) {
         yield {maj: maj+'0', i0, ..._opener}
@@ -723,18 +743,21 @@ function cbor_explain(err, u8) {
 
 export {
   cbor_cursor, r_end, r_peek,
+  decode_with,
+  iter_decode_with,
+
   r_head, rh_arr, rh_map,
   r_tag, r_int,
   r_bool, r_float,
   r_bytes, r_text, r_ind_bytes, r_ind_text,
   r_array, r_map, r_pairs,
   r_skip, r_raw,
-
-  r_next, r_one,
-  r_any, r_any_basic, r_any_obj,
+  r_next,
 
   as_map, as_obj, as_text, as_bytes, as_blob,
-  res_basic, res_full,
+  rdr_with, r_any_basic, r_any_std,
 
-  scan, iter_atoms, cbor_explain,
+  scan,
+  iter_atoms,
+  cbor_explain,
 }

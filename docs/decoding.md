@@ -20,25 +20,36 @@ decode(Uint8Array.of(0x82, 1, 2))              // [1, 2]
 | text string | string |
 | array | array |
 | map | `Map` |
-| tag | `['tag', n, value]` |
+| tag | `['tag', n, value]`; a [common one](./tags.md) also has a `decode_tag()` |
 | false, true, null, undefined | the same |
 | unassigned simple value | `['simple', n]` |
 
-Tags are not interpreted, so what `encode` writes with a tag, such as a `Date`,
-does not come back as one: you get `['tag', 0, '1970-01-01T00:00:00.000Z']`. See
-[Parts of any shape](./reading_atoms.md#parts-of-any-shape) to convert them while decoding.
-
-Tag 24 holds embedded CBOR, as `tag_cbor` writes it, and is left as bytes too.
-`is_tag_cbor(v)` tells whether a decoded value is one, so that you can decode its content:
+Call the `decode_tag()` of a tag to convert it to what `encode` wrote it for: a `Date`, `URL`,
+large `BigInt` or typed array.
 
 ```js
-import { decode, is_tag_cbor } from 'cbor-atoms/decoder.js'
+import { encode } from 'cbor-atoms/encoder.js'
+import decode from 'cbor-atoms/decoder.js'
 
-let v = decode(Uint8Array.of(0xd8, 24, 0x42, 0x81, 1))  // ['tag', 24, Uint8Array [0x81, 1]]
-if (is_tag_cbor(v)) v = decode(v[2])                    // [1]
+let v = decode(encode({ at: new Date(0) }))
+v.get('at')            // ['tag', 0, '1970-01-01T00:00:00.000Z']
+v.get('at').decode_tag()   // 1970-01-01T00:00:00.000Z
 ```
 
-It does not check that the bytes are CBOR.
+When the content of a tag is not valid, as for a date that does not exist, only its `decode_tag()`
+throws, so you still get the rest of the document.
+
+A `decode_tag()` is a function, so `structuredClone` and `postMessage` refuse values that have one.
+For tags without it, and a smaller bundle, use `r_any_std`:
+
+```js
+import { decode_with, r_any_std } from 'cbor-atoms/decoder_core.js'
+
+decode_with(r_any_std, Uint8Array.of(0xc1, 0))   // ['tag', 1, 0]
+```
+
+Tag 24 holds embedded CBOR, as `tag_cbor` writes it, and is left as bytes. Decode them
+with `rtag_cbor`, or see [Embedded CBOR](./tags.md#embedded-cbor).
 
 Byte strings are not copied: they share the memory of the input. Do not change the
 input's bytes, or reuse its buffer, while you use what was decoded from it. Call
@@ -49,8 +60,8 @@ without keeping the whole input in memory. If you need its `buffer`, use its
 ## Maps as objects
 
 `decode_with` takes the reader to use as its first argument: `r_any_obj` to decode maps
-to objects, or `r_any_basic` for arrays of `[key, value]` pairs, which keep duplicate
-keys. `decode` uses `r_any`. `r_any_basic` also gives
+to objects. `decode` uses `r_any`. For arrays of `[key, value]` pairs, which keep duplicate
+keys, use `r_any_basic`; it also has no `decode_tag()` on tags, and leaves
 strings in [chunks](#limits) as arrays of them.
 
 ```js
@@ -63,7 +74,7 @@ With objects, the keys `1` and `'1'` collide, and integer-like keys move to the
 front.
 
 To build other values, make [your own reader](./reading_atoms.md#parts-of-any-shape)
-with `r_one`. Any [reading atom](./reading_atoms.md) for one item works too:
+from `r_any_std`. Any [reading atom](./reading_atoms.md) for one item works too:
 
 ```js
 import { decode_with, r_array, r_int } from 'cbor-atoms/decoder.js'

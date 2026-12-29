@@ -5,7 +5,7 @@ import * as assert from '../assert.js'
 import * as lean from '../../src/encoder_core.js'
 import * as tagged from '../../src/encoder.js'
 import {
-  encode, bind_encoder, by_typenames, bignum, bigtag, int, text, v_null,
+  encode, bind_encoder, by_typenames, tag_bignum, bigtag, int, text, v_null,
   tag_dt_str, tag_dt_epoch, tag_cbor, tag_uri, tag_self_describe, tag_typed_array,
 } from '../../src/encoder.js'
 
@@ -84,7 +84,7 @@ export const tag_helpers = {
   'bigtag(2n**64n) throws RangeError': () => assert.throws(() => bigtag(2n ** 64n), RangeError),
 }
 
-// bignum(): preferred serialization -- major type 0/1 when the value fits a
+// tag_bignum(): preferred serialization -- major type 0/1 when the value fits a
 // 64-bit argument, otherwise tag 2/3 + minimal big-endian byte string.
 const zeros = n => '00'.repeat(n)
 export const bignum_encoding = Object.fromEntries([
@@ -99,8 +99,8 @@ export const bignum_encoding = Object.fromEntries([
   [2n ** 128n, 'c251' + '01' + zeros(16)],
   [-(2n ** 128n) - 1n, 'c351' + '01' + zeros(16)],
   [2n ** 184n, 'c25818' + '01' + zeros(23)], // 24-byte string: 1-byte length
-].map(([v, expect]) => [`bignum(${v < 0n ? '-' : ''}0x${(v < 0n ? -v : v).toString(16)}n)`,
-  () => assert.bytes(bignum(v), expect)]))
+].map(([v, expect]) => [`tag_bignum(${v < 0n ? '-' : ''}0x${(v < 0n ? -v : v).toString(16)}n)`,
+  () => assert.bytes(tag_bignum(v), expect)]))
 
 
 //////////////////////////////////////////////////////

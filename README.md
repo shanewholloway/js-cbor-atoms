@@ -21,7 +21,8 @@ decode(u8)                        // Map {'a' => [1, true]}
 ```
 
 Maps decode to `Map` by default; [Decoding](./docs/decoding.md) shows how to get
-objects instead.
+objects instead. Dates, URLs, typed arrays and large BigInts are written with a
+[tag](./docs/tags.md), and come back as one with a `decode_tag()`.
 
 ## Atoms
 
@@ -40,8 +41,9 @@ flat_bytes(map([[1, 'a'], [2, 'b']], int, text))   // a2 01 61 61 02 61 62
 |---|---|
 | `cbor-atoms/encoder.js` | `encode` for any value, with dates, URLs, typed arrays and large BigInts |
 | `cbor-atoms/encoder_core.js` | atoms, and a smaller `encode` without specific tags |
-| `cbor-atoms/decoder.js` | `decode` and `iter_decode` for whole documents, `decode_with` and `iter_decode_with` to choose the reader, and all the reading atoms |
-| `cbor-atoms/decoder_core.js` | atoms for reading data of a known shape, and parts of any shape |
+| `cbor-atoms/decoder.js` | `decode` and `iter_decode` for any document, with a `decode_tag()` on dates, URLs, typed arrays and large BigInts; and all of `decoder_core.js` and `tags.js` |
+| `cbor-atoms/decoder_core.js` | atoms for reading data of a known shape, parts of any shape, and whole documents with a reader you choose |
+| `cbor-atoms/tags.js` | the encoder and the decoder of each [common tag](./docs/tags.md): dates, bignums, embedded CBOR, URLs, typed arrays |
 | `cbor-atoms/decode_diag.js` | `diag`: CBOR as readable [diagnostic notation](./docs/diagnostics.md), with optional colors |
 
 Sizes are listed in [Module Size](./docs/compressed.md). TypeScript declarations
@@ -60,7 +62,7 @@ are included.
 
 Or later. Node.js, Deno and Bun are tested at these versions. Browser versions are
 the first with every built-in the library uses; the newest are
-`Uint8Array.fromHex`, for BigInts beyond 64 bits, and `getFloat16` and `setFloat16`
+`fromHex` and `toHex` of `Uint8Array`, for BigInts beyond 64 bits, and `getFloat16` and `setFloat16`
 of `DataView`, for 16-bit floats.
 
 ## Documentation
@@ -70,6 +72,7 @@ of `DataView`, for 16-bit floats.
 - [Decoding](./docs/decoding.md): decode documents, sequences and streams
 - [Reading atoms](./docs/reading_atoms.md): read your own data structure, item by item,
   or choose what decoding builds
+- [Tags](./docs/tags.md): write and read dates, bignums, URLs, typed arrays and embedded CBOR
 - [Diagnostics](./docs/diagnostics.md): print CBOR for people to read, in a terminal or browser
 
 For complete programs, see the COSE examples:

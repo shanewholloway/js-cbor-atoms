@@ -6,7 +6,7 @@
 // an `export {a as b}` list, about 10% larger compressed for encoder_core.js.
 import { brotliCompressSync, constants, gzipSync, zstdCompressSync } from 'node:zlib'
 
-const modules = ['encoder_core', 'encoder', 'decoder_core', 'decoder', 'decode_diag', 'codec_common']
+const modules = ['encoder_core', 'encoder', 'decoder_core', 'decoder', 'tags', 'decode_diag', 'codec_common']
 const root = new URL('../', import.meta.url)
 const minifier = new Bun.Transpiler({ loader: 'js', target: 'browser', minify: true })
 

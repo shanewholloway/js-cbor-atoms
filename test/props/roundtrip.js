@@ -3,16 +3,22 @@
 import * as fc from 'fast-check'
 import { expect, equal, hex } from '../assert.js'
 import { encode, tag_self_describe, tag_cbor, flat_bytes, ind_bytes, ind_text } from '../../src/encoder.js'
-import { decode, decode_with, r_any_obj, r_one, res_basic, as_map, r_ind_bytes, r_ind_text } from '../../src/decoder.js'
+import { decode as decode_tags, decode_with, r_any_std, r_any_basic, as_obj, as_map, r_ind_bytes, r_ind_text } from '../../src/decoder.js'
 import { prop, decoded, js_value, wire, text } from './arbitraries.js'
 
 // strings of indefinite length as arrays of chunks
-const r_chunks = c => r_one(c, { ...res_basic, map: as_map })
+// with tags as they are
+const decode = u8 => decode_with(r_any_std, u8), r_obj = r_any_std.with({ map: as_obj })
+const r_chunks = r_any_basic.with({ map: as_map })
 
 export const values = {
   'any JavaScript value': prop(js_value, v => expect(decode(encode(v)), decoded(v))),
-  'JSON values, with r_any_obj': prop(fc.jsonValue(), v =>
-    expect(decode_with(r_any_obj, encode(v)), decoded(v, Object.fromEntries))),
+  'dates, big integers and typed arrays come back by decode_tag()': prop(fc.array(fc.oneof(
+    fc.date({ min: new Date(-62167219200000), max: new Date(253402300799999), noInvalidDate: true }), fc.bigInt({ min: 2n ** 65n }), fc.bigInt({ max: -(2n ** 65n) }),
+    fc.float32Array(), fc.int16Array(), fc.bigInt64Array(), fc.uint8Array())), z =>
+      expect(decode_tags(encode(z)).map(v => v.decode_tag?.() ?? v), z)),
+  'JSON values, with maps as objects': prop(fc.jsonValue(), v =>
+    expect(decode_with(r_obj, encode(v)), decoded(v, Object.fromEntries))),
   'tag_self_describe and tag_cbor keep the item': prop(js_value, v => {
     expect(decode(flat_bytes(tag_self_describe(encode.enc(v)))), ['tag', 55799, decoded(v)])
     const [, n, item] = decode(flat_bytes(tag_cbor(encode(v))))

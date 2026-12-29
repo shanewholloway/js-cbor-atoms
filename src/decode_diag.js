@@ -1,5 +1,5 @@
 import { _u8 } from './codec_common.js'
-import { cbor_cursor, r_head, scan, cbor_explain } from './decoder_core.js'
+import { cbor_cursor, r_head, rdr_with, scan, cbor_explain } from './decoder_core.js'
 
 /** @import { CBOR_Error } from './decoder_core.js' */
 
@@ -116,12 +116,13 @@ function * _layout(doc, width) {
 //////////////////////////////////////////////////////
 // Items
 
-// Kinds of items, as `scan` names them: major types, or as here. '0' is appended at the
-// start of a container, so 4 becomes 40.
-const _by_major = '0123456789', LITERAL = 8, FLOAT = 9
+// Kinds of items by their `maj` from `scan`: major types, or as here
+/** @type {{[maj: string]: number}} */
+const _kinds = {uint: 0, nint: 1, bytes: 2, text: 3, array: 4, map: 5, tag: 6, simple: 7, literal: 8, float: 9}
+const LITERAL = 8, FLOAT = 9
 const _nothing = () => 0
 // build nothing for containers, to not keep the whole item in memory
-const _scan_as = {by_major: _by_major, array: _nothing, map: _nothing, tag: _nothing, text: _nothing, bytes: _nothing}
+const _r_scan = /* @__PURE__ */ rdr_with({array: _nothing, map: _nothing, tag: _nothing, text: _nothing, bytes: _nothing})
 
 /**
  * Whether `u8` is one or more complete items.
@@ -131,7 +132,7 @@ function _is_cbor(u8) {
   let i = 0
   try {
     while (i < u8.length)
-      for (let e of scan(_scan_as, u8, i)) i = e.i1
+      for (let e of scan(_r_scan, u8, i)) i = e.i1
   } catch (err) {
     if (undefined === /** @type {any} */ (err).i0) throw err
     return false
@@ -185,7 +186,7 @@ function _item(u8, i, opts) {
   // Embedded CBOR is scanned on its own, in place of the byte string; `outer` has what to
   // return to after it
   let /** @type {[u8: Uint8Array, i: number, it: ReturnType<typeof scan>, enc: string][]} */ outer = []
-  let it = scan(_scan_as, u8, i)
+  let it = scan(_r_scan, u8, i)
   for (;;) {
     let r
     try { r = it.next() }
@@ -197,7 +198,7 @@ function _item(u8, i, opts) {
 
     if (r.done) {
       if (!outer.length) return [doc, i]
-      if (i < u8.length) it = scan(_scan_as, u8, i) // the next item in the same bytes
+      if (i < u8.length) it = scan(_r_scan, u8, i) // the next item in the same bytes
       else {
         let enc
         close('embed', '>>')
@@ -207,7 +208,8 @@ function _item(u8, i, opts) {
       continue
     }
 
-    let {maj, i0, v, z} = r.value, m = +maj
+    // ten times the kind at the start of a container, where `maj` has '0' appended
+    let {maj, i0, v, z} = r.value, m = z ? 10*_kinds[maj.slice(0, -1)] : _kinds[maj]
     i = r.value.i1
     if (4 === m) close('punct', ']')
     else if (5 === m) close('punct', '}')
@@ -256,7 +258,7 @@ function _item(u8, i, opts) {
         stack.push({m: 2, n: 0, pad: ' '})
         outer.push([u8, i, it, enc])
         u8 = v; i = 0
-        it = scan(_scan_as, u8, i)
+        it = scan(_r_scan, u8, i)
         continue
       }
 

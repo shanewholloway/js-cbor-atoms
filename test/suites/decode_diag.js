@@ -3,7 +3,6 @@ import vectors from '../vectors/appendix_a.json' with {type: 'json'}
 import * as assert from '../assert.js'
 import { from_hex, cat, tag, array, hex_bytes } from '../cbor.js'
 import { encode } from '../../src/encoder_core.js'
-import { decode, is_tag_cbor, scan } from '../../src/decoder.js'
 import { tag_cbor } from '../../src/encoder.js'
 import {
   diag, diag_ansi, diag_console, diag_log, iter_diag, diag_tags,
@@ -263,15 +262,6 @@ export const embedded = {
   },
   'max_bytes is for the strings inside'() {
     assert.equal(diag1(EMBED('43010203'), { max_bytes: 2 }), "/tag/ 24 (<< /embedded CBOR, 4 bytes/ h'0102...' /3 bytes/ >>)")
-  },
-  'is_tag_cbor'() {
-    const u8 = tag_cbor(encode([1])), v = decode(cat(u8))
-    assert.equal(is_tag_cbor(v), true)
-    assert.expect(decode(v[2]), [1])
-    assert.equal([...scan({}, cat(u8))].filter(e => is_tag_cbor(e.v)).length, 1)
-    for (const v of [null, undefined, 24, 'tag', [], ['tag', 24], ['tag', 24, 'a'], ['tag', 23, new Uint8Array(1)],
-      ['tag', 24n, new Uint8Array(1)], { 0: 'tag', 1: 24, 2: new Uint8Array(1), length: 3 }])
-      assert.equal(is_tag_cbor(v), false)
   },
 }
 

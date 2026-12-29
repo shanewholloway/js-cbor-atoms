@@ -10,8 +10,8 @@ of import path:
 
 - `cbor-atoms/encoder_core.js` is the smaller one. It has `tag(n)` to write any tag
   header, but no specific tags.
-- `cbor-atoms/encoder.js` is a superset. It adds the `tag_*` helpers, `bigtag` and
-  `bignum`, and its `encode` uses them.
+- `cbor-atoms/encoder.js` is a superset. It adds the [`tag_*` encoders](./tags.md) and
+  `bigtag`, and its `encode` uses them.
 
 | `encode` of | `encoder_core.js` | `encoder.js` |
 |---|---|---|
@@ -58,17 +58,9 @@ For sorted keys, see [Map key order](./atoms.md#map-key-order).
 
 ## Tags
 
-These come from `cbor-atoms/encoder.js`:
-
-| helper | tag | content |
-|---|---|---|
-| `tag_dt_str(v)` | 0 | `Date` or string, as a date/time string |
-| `tag_dt_epoch(v)` | 1 | `Date` or number, as seconds since 1970 |
-| `bignum(v)` | 2, 3 | `BigInt` of any size; untagged when it fits 64 bits |
-| `tag_cbor(u8)` | 24 | an encoded item, as a `Uint8Array` or `ArrayBuffer` |
-| `tag_uri(v)` | 32 | `URL` or string |
-| `tag_typed_array(v)` | 64 to 86 | typed array, in host byte order |
-| `tag_self_describe(atom)` | 55799 | any item, marked as CBOR |
+`cbor-atoms/encoder.js` has an encoder for each common tag, such as `tag_dt_epoch` for tag 1.
+[Tags](./tags.md) lists them, each with its decoder. You can import them from
+`cbor-atoms/tags.js` too, where they are defined.
 
 They return atoms, so finish with `flat_bytes`. For any other tag, use `tag(n)`, or
 `bigtag(n)` when the tag number is a `BigInt`:

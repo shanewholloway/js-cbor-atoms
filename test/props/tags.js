@@ -1,0 +1,92 @@
+// Properties of tags.js: decoders against their encoders, and independent oracles.
+import * as fc from 'fast-check'
+import * as assert from '../assert.js'
+import { flat_bytes, encode } from '../../src/encoder.js'
+import { cbor_cursor, r_tag, r_end, r_any_std } from '../../src/decoder.js'
+import {
+  by_tag, lut_basic, lut_typed_array,
+  tag_dt_str, rtag_dt_str, tag_dt_epoch, rtag_dt_epoch, tag_bignum, rtag_bignum,
+  tag_cbor, rtag_cbor, tag_uri, rtag_uri, tag_typed_array, rtag_typed_array,
+} from '../../src/tags.js'
+import { prop, any_bigint, be_bytes, date, decoded, js_value, U64_MAX } from './arbitraries.js'
+
+const add = by_tag(lut_basic, lut_typed_array, [[24, rtag_cbor]]), at_once = z => add(z).decode_tag ? z.decode_tag() : z
+const r_values = r_any_std.with({ tag: at_once })
+/** Both ways to read a tag: by the table, and by hand. */
+function both(atom, rtag) {
+  const u8 = flat_bytes(atom), a = cbor_cursor(u8), b = cbor_cursor(u8)
+  const by_table = r_values(a), n = r_tag(b), by_hand = rtag(r_any_std(b), n)
+  r_end(a)
+  r_end(b)
+  return [by_table, by_hand]
+}
+
+const TYPED = [
+  [Uint8Array, 64, 64], [Uint8ClampedArray, 68, 68], [Int8Array, 72, 72],
+  [Uint16Array, 65, 69], [Uint32Array, 66, 70], [BigUint64Array, 67, 71],
+  [Int16Array, 73, 77], [Int32Array, 74, 78], [BigInt64Array, 75, 79],
+  [Float32Array, 81, 85], [Float64Array, 82, 86],
+  ...(globalThis.Float16Array ? [[Float16Array, 80, 84]] : []),
+]
+const pad2 = n => String(n).padStart(2, '0')
+
+export const pairs = {
+  'tag 0: any Date in the years 0000..9999': prop(date, d => {
+    for (const v of both(tag_dt_str(d), rtag_dt_str)) assert.equal(+v, +d)
+  }),
+  'tag 1: any Date': prop(fc.date({ noInvalidDate: true }), d => {
+    for (const v of both(tag_dt_epoch(d), rtag_dt_epoch)) assert.equal(+v, +d)
+  }),
+  'tags 2 and 3: any BigInt, tagged only beyond 64 bits': prop(any_bigint, n => {
+    if ((n < 0n ? -1n - n : n) <= U64_MAX)
+      return assert.equal(BigInt(r_values(cbor_cursor(flat_bytes(tag_bignum(n))))), n)
+    for (const v of both(tag_bignum(n), rtag_bignum)) assert.equal(v, n)
+  }),
+  'tag 24: any item': prop(js_value, x => {
+    for (const v of both(tag_cbor(encode(x)), rtag_cbor)) assert.expect(v, decoded(x))
+  }),
+  'tag 32: any URL': prop(fc.webUrl({ withQueryParameters: true, withFragments: true }), s => {
+    for (const v of both(tag_uri(s), rtag_uri)) assert.equal(v.href, new URL(s).href)
+  }),
+  'tags 64..86: any typed array, by its bits': prop(
+    fc.constantFrom(...TYPED), fc.uint8Array({ maxLength: 64 }), ([T], raw) => {
+      const v = new T(raw.slice(0, raw.length - raw.length % T.BYTES_PER_ELEMENT).buffer)
+      for (const z of both(tag_typed_array(v), rtag_typed_array)) {
+        assert.equal(Object.getPrototypeOf(z), T.prototype)
+        assert.expect(new Uint8Array(z.buffer), new Uint8Array(v.buffer))
+      }
+    }),
+}
+
+export const reading = {
+  'rtag_typed_array: as DataView reads the elements, in either order, at any offset': prop(
+    fc.constantFrom(...TYPED), fc.boolean(), fc.uint8Array({ maxLength: 64 }), fc.nat({ max: 9 }), (type, le, raw, offset) => {
+      const [T, be_tag, le_tag] = type, size = T.BYTES_PER_ELEMENT
+      const u8 = raw.subarray(Math.min(offset, raw.length)), n = le ? le_tag : be_tag
+      if (u8.length % size) return void assert.throws(() => rtag_typed_array(u8, n), RangeError)
+      const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength)
+      const get = `get${T.name.replace(/Clamped|Array/g, '')}`
+      assert.expect([...rtag_typed_array(u8, n)],
+        Array.from({ length: u8.length / size }, (_, i) => dv[get](i * size, le)))
+    }),
+  'rtag_bignum: any bytes, with leading zeros': prop(any_bigint, fc.nat({ max: 9 }), (n, zeros) => {
+    const mag = n < 0n ? -1n - n : n
+    const u8 = Uint8Array.of(...Array(zeros).fill(0), ...be_bytes(mag, 0))
+    assert.equal(rtag_bignum(u8, n < 0n ? 3 : 2), n)
+  }),
+  'rtag_dt_str: exactly the dates that exist, with any fraction and offset': prop(
+    fc.nat({ max: 9999 }), fc.nat({ max: 13 }), fc.nat({ max: 32 }), fc.nat({ max: 24 }), fc.nat({ max: 60 }), fc.nat({ max: 60 }),
+    fc.string({ unit: fc.constantFrom(...'0123456789'), maxLength: 12 }), fc.integer({ min: -1439, max: 1439 }),
+    (year, month, day, h, m, s, frac, offset) => {
+      const str = `${String(year).padStart(4, '0')}-${pad2(month)}-${pad2(day)}T${pad2(h)}:${pad2(m)}:${pad2(s)}`
+        + (frac && `.${frac}`) + (offset ? `${offset < 0 ? '-' : '+'}${pad2(Math.trunc(Math.abs(offset) / 60))}:${pad2(Math.abs(offset) % 60)}` : 'Z')
+      const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0)
+      const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1]
+      if (!(day > 0 && day <= days && h < 24 && m < 60 && s < 60)) // no days for a bad month
+        return void assert.throws(() => rtag_dt_str(str), RangeError, `${str} should throw RangeError`)
+      const want = new Date(0)
+      want.setUTCFullYear(year, month - 1, day)
+      want.setUTCHours(h, m - offset, s, Number(frac.slice(0, 3).padEnd(3, '0')))
+      assert.equal(+rtag_dt_str(str), +want, str)
+    }),
+}
