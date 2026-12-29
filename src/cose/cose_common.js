@@ -4,8 +4,8 @@ import { cbor_cursor, r_peek, r_tag, r_end, decode_with, rdr_with, as_text, as_b
 
 /** @import { CBOR_Atom } from '../encoder_core.js' */
 
-// What COSE_Mac0 and COSE_Sign1 (RFC 9052) share; use those modules, not this one. There is
-// no cryptography here: the caller supplies it, as a `COSE_Alg`.
+// What COSE_Mac0, COSE_Sign1 and COSE_Key (RFC 9052) share; use those modules, not this one.
+// There is no cryptography here: the caller supplies it, as a `COSE_Alg`.
 //
 // Content that was not checked is always called `unverified`. Only `cose_check` gives a
 // `verified`, and only after the `verify` of the algorithm resolved to `true`.
@@ -106,6 +106,14 @@ function _check_both(prot, unprot) {
   if (prot.has(HDR_CRIT) || unprot.has(HDR_CRIT)) _refuse('crit is not supported')
 }
 
+/**
+ * Map by label, from a map that was already read by any reader: also the pairs that
+ * `r_any_basic` gives, which must not have duplicates.
+ * @type {(z: any) => COSE_Headers}
+ */
+const cose_map = z => _headers(
+  Array.isArray(z) && z.every(kv => Array.isArray(kv) && 2 === kv.length) ? _unique_map(z) : z)
+
 /** @type {(v: any) => CBOR_Atom} */
 const _label = v => 'string' === typeof v ? text(v) : Number.isSafeInteger(v) ? int(v) : _type_error()
 
@@ -134,12 +142,10 @@ function _parts(z, as_headers=_headers) {
 }
 
 /**
- * The parts of content that was already read by any reader, for the `rtag_*`. The map may be
- * the pairs that `r_any_basic` gives.
+ * The parts of content that was already read by any reader, for the `rtag_*`.
  * @type {(z: any) => ReturnType<typeof _parts>}
  */
-const cose_parts = z => _parts(z, h => _headers(
-  Array.isArray(h) && h.every(kv => Array.isArray(kv) && 2 === kv.length) ? _unique_map(h) : h))
+const cose_parts = z => _parts(z, cose_map)
 
 /**
  * Atoms of a tagged message. `unprot` is the header map, already encoded.
@@ -233,4 +239,4 @@ async function cose_check(n, context, alg, key, u8, {aad=new U8(0), unverified}=
   return {protected: headers, unprotected: unprot, verified}
 }
 
-export { cose_value, cose_parts, cose_atoms, cose_create, cose_check }
+export { _refuse, _label, cose_map, cose_value, cose_parts, cose_atoms, cose_create, cose_check }

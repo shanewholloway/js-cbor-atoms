@@ -58,6 +58,10 @@
       "types": "./types/cose/tag_18_COSE_Sign1.d.ts",
       "default": "./src/cose/tag_18_COSE_Sign1.js"
     },
+    "./cose/cose_key.js": {
+      "types": "./types/cose/cose_key.d.ts",
+      "default": "./src/cose/cose_key.js"
+    },
     "./package.json": "./package.json"
   },
   "files": [

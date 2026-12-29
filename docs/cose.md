@@ -15,6 +15,8 @@ for the two simplest kinds:
 They have no cryptography: you supply it, as an [algorithm](#algorithms). A bundle that only
 verifies has no code for signing, nor the reverse.
 
+A third module, `cbor-atoms/cose/cose_key.js`, converts [keys](#keys) for WebCrypto.
+
 ## Example
 
 ```js
@@ -154,6 +156,121 @@ for which it then throws.
 supports header values that are bytes, text or integers; for others, pass an encoder such as
 `encode.enc` as the second argument.
 
+## Keys
+
+A COSE_Key is a key as a CBOR map. WebCrypto can't import one, but does import and export JWK, so
+`cbor-atoms/cose/cose_key.js` converts between the two:
+
+| | |
+|---|---|
+| `jwk_from_cose_key(map, options)` | gives `{ jwk, kid, alg }`, from a map that you read |
+| `jwks_from_cose_key_set(array, options)` | an array of the same, from a COSE_KeySet |
+| `cose_key_from_jwk(jwk, { kid, alg })` | the COSE_Key, as an [atom](./atoms.md) |
+
+This verifies a COSE_Sign1 with a public key that was received as a COSE_Key:
+
+```js
+import decode from 'cbor-atoms/decoder.js'
+import { jwk_from_cose_key } from 'cbor-atoms/cose/cose_key.js'
+import { cose_verify1 } from 'cbor-atoms/cose/tag_18_COSE_Sign1.js'
+
+const { subtle } = globalThis.crypto
+const Ed25519 = {
+  id: -19,
+  verify: (key, signature, data) => subtle.verify('Ed25519', key, signature, data),
+}
+
+async function verify_with(cose_key, message) {   // both are bytes
+  let { jwk, alg } = jwk_from_cose_key(decode(cose_key))
+  if (alg !== undefined && alg !== Ed25519.id) throw new Error('key is for another algorithm')
+  let key = await subtle.importKey('jwk', jwk, 'Ed25519', false, ['verify'])
+  let { verified } = await cose_verify1(Ed25519, key, message)
+  return verified
+}
+```
+
+It shows that the holder of that key made the message. Whether to trust the key is up to you: get it
+over a channel that you trust, never from the message that it verifies.
+
+And this writes the key that the other side needs:
+
+```js
+import { flat_bytes } from 'cbor-atoms/encoder_core.js'
+import { cose_key_from_jwk } from 'cbor-atoms/cose/cose_key.js'
+
+let jwk = await subtle.exportKey('jwk', publicKey)
+let cose_key = flat_bytes(cose_key_from_jwk(jwk, { kid, alg: Ed25519.id }))
+```
+
+`jwk_from_cose_key` takes what `decode`, `r_any_std` and `r_any_basic` read, but not `r_any_obj`, as
+objects can't have integer keys. Only `r_any_basic` keeps duplicate labels, for which it then
+throws.
+
+### Secret keys
+
+Private and symmetric keys throw, in every direction, unless you ask for them with `secret: true`:
+
+```js
+let { jwk } = jwk_from_cose_key(map, { secret: true })
+let atom = cose_key_from_jwk(jwk, { kid, alg, secret: true })
+```
+
+So a private key can't go out where you meant to send a public one. It is an error, and not a public
+key with the rest dropped, as it means that something is wrong. With the option, what you get is as
+secret as the key. Errors never have any part of a key in them.
+
+### `kid` and `alg`
+
+These are beside the JWK and not in it, as they are not the same there: the `kid` of a COSE_Key is
+bytes, and that of a JWK is text; and algorithms have other names. Both are undefined when the key
+has none.
+
+- `kid` helps to find the key for a message. It is not unique, and proves nothing.
+- `alg` never chooses the algorithm: you do. But it does restrict the key: when there is one, it
+  must be the algorithm that you use, as in the example. The library can't check that for you.
+
+`cose_key_from_jwk` writes only the `kid` and `alg` that you give it, and ignores a `kid` in the
+JWK. If the JWK has an `alg`, it throws unless you give yours, as that restriction would be lost.
+Some runtimes export an `alg` where others don't, so always give it, or remove it from the JWK.
+
+### Restrictions
+
+`key_ops`, the operations that a key is for, are converted both ways, and WebCrypto enforces them on
+import. Other restrictions have no equal on the other side, so they throw rather than get lost:
+
+- in a JWK, `use`, and `ext` when it is not `true`. If the key may go without, remove them first,
+  and give `key_ops` in place of `use`;
+- `key_ops` that are not known, or not for that type of key: those for MACs are only for symmetric
+  keys;
+- in a COSE_Key, a Base IV.
+
+Other labels and members that the library does not know are ignored.
+
+### Key sets
+
+As the RFC asks, `jwks_from_cose_key_set` skips keys that are malformed, or not supported, so the
+result may be shorter than the set, or empty. A key that holds a secret is not skipped: without
+`secret: true`, the whole set throws. This can't be known of a key whose type is missing or not
+supported, so such a key is skipped whatever it holds.
+
+### What is checked
+
+Supported are OKP keys (Ed25519, Ed448, X25519 and X448), EC2 keys (P-256, P-384 and P-521), RSA and
+symmetric keys. Your runtime may support fewer.
+
+Fields must be there, be of the right type, and have exactly the length for their curve; RSA
+integers may not have leading zeros, and base64url has only one valid form. Not checked is what
+takes cryptography: that a point is on its curve, or that a private key belongs to its public key.
+Nor is the size of an RSA or symmetric key: refuse RSA below 2048 bits yourself, and very large keys
+if you don't trust the sender.
+
+Not supported:
+
+- compressed EC2 points, with a boolean as `y`;
+- private keys without their public part, which COSE allows but JWK does not;
+- RSA with more than two primes, and RSA private keys as a JWK with only `d`;
+- other curves, such as secp256k1, and other key types, such as AKP for ML-DSA.
+
 ## Errors
 
 Every error means that you have nothing to trust. They differ in why:
@@ -168,7 +285,10 @@ Every error means that you have nothing to trust. They differ in why:
 What `sign` or `verify` of your algorithm throws is passed on. The other error classes above are
 subclasses of `Error`, so test the `name`, not `instanceof Error`.
 
-These are refused with a `RangeError`, even when correctly signed:
+For keys, a `TypeError` is for anything but a key, or a field of the wrong type; and a `RangeError`
+for a key that is [not valid or not supported](#what-is-checked), or [holds a secret](#secret-keys).
+
+These messages are refused with a `RangeError`, even when correctly signed:
 
 - an `alg` that is not the one you expect, or not in the protected headers;
 - a `crit` header, which lists headers that must be understood;
@@ -180,7 +300,7 @@ These are refused with a `RangeError`, even when correctly signed:
 
 - Messages with several signatures or recipients, and encrypted ones: tags 16, 96, 97 and 98.
 - Countersignatures. Those in `unprotected` headers are not checked.
-- Keys as COSE_Key.
+- Some [keys](#what-is-checked).
 - Checking the types of headers other than `alg`.
 - Tags around the message, such as 61 for a CWT. Read those first, and verify what is inside.
 - Streaming: a message is in memory as a whole, and so is a copy of its content.

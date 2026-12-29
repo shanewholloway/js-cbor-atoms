@@ -46,6 +46,7 @@ flat_bytes(map([[1, 'a'], [2, 'b']], int, text))   // a2 01 61 61 02 61 62
 | `cbor-atoms/tags.js` | the encoder and the decoder of each [common tag](./docs/tags.md): dates, bignums, embedded CBOR, URLs, typed arrays |
 | `cbor-atoms/cose/tag_18_COSE_Sign1.js` | create and verify [signed messages](./docs/cose.md), with cryptography that you supply |
 | `cbor-atoms/cose/tag_17_COSE_Mac0.js` | the same, for messages with a MAC |
+| `cbor-atoms/cose/cose_key.js` | convert [COSE keys](./docs/cose.md#keys) to and from JWK, for WebCrypto |
 | `cbor-atoms/decode_diag.js` | `diag`: CBOR as readable [diagnostic notation](./docs/diagnostics.md), with optional colors |
 
 Sizes are listed in [Module Size](./docs/compressed.md). TypeScript declarations
@@ -64,8 +65,8 @@ are included.
 
 Or later. Node.js, Deno and Bun are tested at these versions. Browser versions are
 the first with every built-in the library uses; the newest are
-`fromHex` and `toHex` of `Uint8Array`, for BigInts beyond 64 bits, and `getFloat16` and `setFloat16`
-of `DataView`, for 16-bit floats.
+`fromHex` and `toHex` of `Uint8Array`, for BigInts beyond 64 bits, its `fromBase64` and `toBase64`, for
+COSE keys, and `getFloat16` and `setFloat16` of `DataView`, for 16-bit floats.
 
 ## Documentation
 
@@ -75,7 +76,7 @@ of `DataView`, for 16-bit floats.
 - [Reading atoms](./docs/reading_atoms.md): read your own data structure, item by item,
   or choose what decoding builds
 - [Tags](./docs/tags.md): write and read dates, bignums, URLs, typed arrays and embedded CBOR
-- [COSE](./docs/cose.md): signed messages, and messages with a MAC
+- [COSE](./docs/cose.md): signed messages, messages with a MAC, and keys
 - [Diagnostics](./docs/diagnostics.md): print CBOR for people to read, in a terminal or browser
 
 For complete programs, see the COSE examples, which use WebCrypto:

@@ -12,7 +12,7 @@ process.chdir(fileURLToPath(new URL('..', import.meta.url)))
 await rm('types', { recursive: true, force: true })
 
 const { outputs } = await Bun.build({
-  entrypoints: ['./src/index.js', './src/encoder_core.js', './src/encoder.js', './src/decoder_core.js', './src/decoder.js', './src/decode_diag.js', './src/tags.js', './src/cose/tag_17_COSE_Mac0.js', './src/cose/tag_18_COSE_Sign1.js'],
+  entrypoints: ['./src/index.js', './src/encoder_core.js', './src/encoder.js', './src/decoder_core.js', './src/decoder.js', './src/decode_diag.js', './src/tags.js', './src/cose/tag_17_COSE_Mac0.js', './src/cose/tag_18_COSE_Sign1.js', './src/cose/cose_key.js'],
   root: './src', // else bun may choose the parent, and write types/src/
   dts: true,
 })

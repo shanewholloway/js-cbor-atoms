@@ -13,12 +13,13 @@ import * as decoder from '../src/decoder.js'
 import * as tags from '../src/tags.js'
 import * as tag_17_COSE_Mac0 from '../src/cose/tag_17_COSE_Mac0.js'
 import * as tag_18_COSE_Sign1 from '../src/cose/tag_18_COSE_Sign1.js'
+import * as cose_key from '../src/cose/cose_key.js'
 import * as decode_diag from '../src/decode_diag.js'
 import { readdir, readFile } from 'node:fs/promises'
 
-const MODULES = { encoder_core, encoder, decoder_core, decoder, tags, tag_17_COSE_Mac0, tag_18_COSE_Sign1, decode_diag }
+const MODULES = { encoder_core, encoder, decoder_core, decoder, tags, tag_17_COSE_Mac0, tag_18_COSE_Sign1, cose_key, decode_diag }
 
-const path_of = module => `./src/${/COSE/.test(module) ? 'cose/' : ''}${module}.js`
+const path_of = module => `./src/${/COSE|^cose_/.test(module) ? 'cose/' : ''}${module}.js`
 
 const entry = fileURLToPath(new URL('../__shake_entry.js', import.meta.url)) // in memory only
 
@@ -102,6 +103,7 @@ const BUDGETS = {
   tags: TAGS,
   tag_17_COSE_Mac0: { tag_cose_mac0: 1280, rtag_cose_mac0: 730, cose_mac0: 2010, cose_verify_mac0: 4160 },
   tag_18_COSE_Sign1: { tag_cose_sign1: 1280, rtag_cose_sign1: 730, cose_sign1: 2010, cose_verify1: 4160 },
+  cose_key: { jwk_from_cose_key: 2640, jwks_from_cose_key_set: 2860, cose_key_from_jwk: 3550 },
   decode_diag: { iter_diag: 6300, diag: 6365, diag_ansi: 6520, diag_console: 6745, diag_log: 7165, diag_tags: 1580 },
 }
 const CONSTANT_BUDGET = 35 // p1, v_true, h_brk...
@@ -172,6 +174,17 @@ const COSE_FEATURES = {
   'UTF-8 encoding': ['TextEncoder', ['tag_cose_mac0', 'tag_cose_sign1', 'cose_mac0', 'cose_sign1', 'cose_verify_mac0', 'cose_verify1']],
   'writing maps': ['Object.entries', ['tag_cose_mac0', 'tag_cose_sign1', 'cose_mac0', 'cose_sign1']],
 }
+// the same, for cose_key.js, which has nothing of messages: `[]` is for in none
+const COSE_KEY_FEATURES = {
+  'signing': ['.sign(', []],
+  'verifying': ['.verify(', []],
+  'errors of messages': ['COSE_VerifyError', []],
+  'reading any item': ['MAX_SAFE_INTEGER', []],
+  'UTF-8 decoding': ['TextDecoder', []],
+  'UTF-8 encoding': ['TextEncoder', ['cose_key_from_jwk']],
+  'writing base64url': ['toBase64', ['jwk_from_cose_key', 'jwks_from_cose_key_set', 'cose_key_from_jwk']],
+  'reading base64url': ['fromBase64', ['cose_key_from_jwk']],
+}
 const exports_with = async (module, text) => {
   const names = Object.keys(MODULES[module])
   const has = await Promise.all(names.map(async n => (await bundle_of(module, n)).includes(text)))
@@ -201,6 +214,13 @@ export const features = {
       const found = await Promise.all(['tag_17_COSE_Mac0', 'tag_18_COSE_Sign1'].map(m => exports_with(m, text)))
       assert.equal(found.flatMap(s => s.split(',')).sort().join(), [...names].sort().join())
     }])),
+  ...Object.fromEntries(Object.entries(COSE_KEY_FEATURES).map(([feature, [text, names]]) =>
+    [`cose_key.js, ${feature}: ${names.length ? `only in ${names.join(', ')}` : 'never'}`, async () =>
+      assert.equal(await exports_with('cose_key', text), [...names].sort().join())])),
+  async 'COSE messages never include keys'() {
+    for (const module of ['tag_17_COSE_Mac0', 'tag_18_COSE_Sign1'])
+      assert.equal(await exports_with(module, 'Base64') + await exports_with(module, 'key holds a secret'), '', module)
+  },
   async 'no other module includes COSE'() {
     for (const module of ['encoder', 'decoder', 'tags', 'index'])
       assert.ok(!/cose: /.test(await bundle(`import * as m from '${path_of(module)}'; globalThis.x=m`)), module)
@@ -303,6 +323,16 @@ export const still_works = {
       const [make] = run(await bundle_of(module, create)), [check] = run(await bundle_of(module, verify))
       const { verified } = await check(alg, null, await make(alg, null, Uint8Array.of(1, 2)))
       assert.expect(verified, Uint8Array.of(1, 2))
+    }
+  },
+  async 'COSE_Key, from separate bundles'() {
+    const jwk = { kty: 'oct', k: 'AQID' }, options = { secret: true }
+    const [write] = run(await bundle_of('cose_key', 'cose_key_from_jwk'))
+    const u8 = encoder_core.flat_bytes(write(jwk, options))
+    for (const name of ['jwk_from_cose_key', 'jwks_from_cose_key_set']) {
+      const [read] = run(await bundle_of('cose_key', name)), z = decoder.default(u8), is_set = name.includes('jwks')
+      assert.expect([read(is_set ? [z] : z, options)].flat()[0].jwk, jwk)
+      assert.throws(() => read(is_set ? [z] : z))
     }
   },
   async 'diag'() {
