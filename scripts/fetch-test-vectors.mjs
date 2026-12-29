@@ -1,11 +1,12 @@
-// Download the CBOR test vectors for RFC 8949 Appendix A, and the COSE_Sign1 and
-// COSE_Mac0 examples of the COSE working group.
+// Download the CBOR test vectors for RFC 8949 Appendix A, and the COSE_Sign1,
+// COSE_Mac0 and COSE_Encrypt0 examples of the COSE working group.
 //
 //   mise run vectors     (or: node scripts/fetch-test-vectors.mjs)
 //
 // Writes:
 //   test/vectors/appendix_a.json
 //   test/vectors/cose_examples.json    {[path]: example}
+//   test/vectors/cose_encrypt0_examples.json    the same
 //
 // Attribution:
 //   Test vectors are from https://github.com/cbor/test-vectors, maintained by
@@ -61,9 +62,28 @@ const COSE_PATHS = `
   sign1-tests/sign-pass-01.json sign1-tests/sign-pass-02.json sign1-tests/sign-pass-03.json
 `.trim().split(/\s+/)
 
-async function download_cose_examples(kw) {
+// Every example there with a COSE_Encrypt0
+const COSE_ENCRYPT0_PATHS = `
+  CWT/A_5.json CWT/A_6.json
+  RFC8152/Appendix_C_4_1.json RFC8152/Appendix_C_4_2.json
+  aes-ccm-examples/aes-ccm-enc-01.json aes-ccm-examples/aes-ccm-enc-02.json
+  aes-ccm-examples/aes-ccm-enc-03.json aes-ccm-examples/aes-ccm-enc-04.json
+  aes-ccm-examples/aes-ccm-enc-05.json aes-ccm-examples/aes-ccm-enc-06.json
+  aes-ccm-examples/aes-ccm-enc-07.json aes-ccm-examples/aes-ccm-enc-08.json
+  aes-gcm-examples/aes-gcm-enc-01.json aes-gcm-examples/aes-gcm-enc-02.json
+  aes-gcm-examples/aes-gcm-enc-03.json aes-gcm-examples/aes-gcm-enc-04.json
+  chacha-poly-examples/chacha-poly-enc-01.json
+  countersign/Encrypt-01.json countersign/Encrypt-02.json
+  countersign1/Encrypt-01.json
+  encrypted-tests/aes-gcm-01.json
+  encrypted-tests/enc-fail-01.json encrypted-tests/enc-fail-02.json encrypted-tests/enc-fail-03.json
+  encrypted-tests/enc-fail-04.json encrypted-tests/enc-fail-06.json encrypted-tests/enc-fail-07.json
+  encrypted-tests/enc-pass-01.json encrypted-tests/enc-pass-02.json encrypted-tests/enc-pass-03.json
+`.trim().split(/\s+/)
+
+async function download_cose_examples(paths, kw) {
   let base_url = raw_gh_url({...COSE_EXAMPLES, ...kw})
-  return Object.fromEntries(await Promise.all(COSE_PATHS.map(async p => {
+  return Object.fromEntries(await Promise.all(paths.map(async p => {
     let req = await fetch(new URL(p, base_url))
     if (!req.ok) throw new Error(`HTTP ${req.status} for ${p}`)
     let example = await req.json()
@@ -85,9 +105,11 @@ if (import.meta.main) {
 
   console.log("\nWrote %s", out_appendix_a)
 
-  const out_cose = path.join(out_dir, 'cose_examples.json')
-  await fsp.writeFile(out_cose,
-    JSON.stringify(await download_cose_examples(), null, 2))
-  console.log("Wrote %s", out_cose)
+  for (const [name, paths] of [['cose_examples', COSE_PATHS], ['cose_encrypt0_examples', COSE_ENCRYPT0_PATHS]]) {
+    const out_cose = path.join(out_dir, `${name}.json`)
+    await fsp.writeFile(out_cose,
+      JSON.stringify(await download_cose_examples(paths), null, 2))
+    console.log("Wrote %s", out_cose)
+  }
 }
 

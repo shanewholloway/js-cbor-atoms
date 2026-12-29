@@ -1,14 +1,16 @@
 import { U8, _u8, _type_error, I } from '../codec_common.js'
-import { flat_bytes, tag, h_arr4, v_null, int, text, bytes, map } from '../encoder_core.js'
+import { flat_bytes, tag, h_arr3, h_arr4, v_null, int, text, bytes, map } from '../encoder_core.js'
 import { cbor_cursor, r_peek, r_tag, r_end, decode_with, rdr_with, as_text, as_bytes } from '../decoder_core.js'
 
 /** @import { CBOR_Atom } from '../encoder_core.js' */
 
-// What COSE_Mac0, COSE_Sign1 and COSE_Key (RFC 9052) share; use those modules, not this one.
-// There is no cryptography here: the caller supplies it, as a `COSE_Alg`.
+// What COSE_Mac0, COSE_Sign1, COSE_Encrypt0 and COSE_Key (RFC 9052) share; use those modules,
+// not this one. Signing, MACs and encryption are always supplied by the caller, as a `COSE_Alg`
+// or `COSE_AEAD`. The library only makes random bytes, for IVs, in `cose_iv`.
 //
 // Content that was not checked is always called `unverified`. Only `cose_check` gives a
-// `verified`, and only after the `verify` of the algorithm resolved to `true`.
+// `verified`, and only after the `verify` of the algorithm resolved to `true`; and
+// `cose_decrypt0`, only after `decrypt` succeeded.
 //
 // Errors: as everywhere, SyntaxError is for malformed CBOR, TypeError for an item of the wrong
 // kind, and RangeError for a value that is not valid; here that includes messages that are
@@ -25,7 +27,25 @@ import { cbor_cursor, r_peek, r_tag, r_end, decode_with, rdr_with, as_text, as_b
  *   but `true` is a failure. Neither may change or transfer `data`. A `verify` for a MAC must
  *   compare in constant time, and refuse one of another length.
  */
+/**
+ * @typedef {{
+ *   id: number | string,
+ *   iv_length: number,
+ *   encrypt: (key: any, data: Uint8Array, params: {iv: Uint8Array, aad: Uint8Array}) => COSE_Bytes | Promise<COSE_Bytes>,
+ *   decrypt: (key: any, data: Uint8Array, params: {iv: Uint8Array, aad: Uint8Array}) => COSE_Bytes | Promise<COSE_Bytes>,
+ * }} COSE_AEAD
+ *   An algorithm for encryption, supplied by the caller. It MUST be authenticated (AEAD): one
+ *   such as AES-CTR or AES-CBC, RFC 9459, would give content that anyone could have changed, as
+ *   `verified`. `id` is its value in the IANA registry of COSE algorithms, and `iv_length` the
+ *   length of its IV, in bytes. `encrypt` gives the ciphertext with its authentication tag at the
+ *   end. `decrypt` takes the same, and must throw when `data`, `iv` or `aad` is not authentic.
+ */
 /** @typedef {Uint8Array | ArrayBuffer} COSE_Bytes */
+/**
+ * @typedef {COSE_Bytes | ((byte_length: number) => COSE_Bytes | Promise<COSE_Bytes>) | null} COSE_IV
+ *   Where the IV of a message comes from: the bytes; or a function that gives new ones for each
+ *   message; or null, for random ones. NEVER use the same IV twice with one key.
+ */
 /** @typedef {Map<number | bigint | string, any>} COSE_Headers  Header parameters, by label. */
 /**
  * @typedef {{
@@ -51,16 +71,18 @@ import { cbor_cursor, r_peek, r_tag, r_end, decode_with, rdr_with, as_text, as_b
  *   protected?: COSE_Headers | [any, any][],
  *   unprotected?: COSE_Headers | [any, any][],
  *   fn?: (v: any) => CBOR_Atom,
- *   kid?: COSE_Bytes, aad?: COSE_Bytes, detached?: boolean,
- * }} COSE_SignOptions
+ *   kid?: COSE_Bytes,
+ * }} COSE_HeaderOptions
  *   `protected` and `unprotected` are headers to write, by label, but not `alg`, which is
- *   always written from the algorithm. ONLY THE `protected` ONES ARE SIGNED: anyone can change
- *   the others on the way. `fn` encodes their values, by default only bytes, text and
- *   integers; for any value, use `encode.enc`.
- *
- *   `kid` is a hint for which key to use, written as an unprotected header. `aad` is data that
- *   is authenticated but not sent: the other side must give the same. With `detached`, the
- *   message holds null in place of the payload, to be sent separately.
+ *   always written from the algorithm. ONLY THE `protected` ONES ARE AUTHENTICATED: anyone can
+ *   change the others on the way; and neither is secret. `fn` encodes their values, by default
+ *   only bytes, text and integers; for any value, use `encode.enc`. `kid` is a hint for which
+ *   key to use, written as an unprotected header.
+ */
+/**
+ * @typedef {COSE_HeaderOptions & {aad?: COSE_Bytes, detached?: boolean}} COSE_SignOptions
+ *   `aad` is data that is authenticated but not sent: the other side must give the same. With
+ *   `detached`, the message holds null in place of the payload, to be sent separately.
  */
 /**
  * @typedef {{aad?: COSE_Bytes, unverified?: COSE_Bytes}} COSE_VerifyOptions
@@ -68,10 +90,20 @@ import { cbor_cursor, r_peek, r_tag, r_end, decode_with, rdr_with, as_text, as_b
  *   and refused for any other.
  */
 
-const HDR_ALG = 1, HDR_CRIT = 2, HDR_KID = 4 // header labels, RFC 9052 §3.1
+const HDR_ALG = 1, HDR_CRIT = 2, HDR_KID = 4, HDR_IV = 5, HDR_PARTIAL_IV = 6 // header labels, RFC 9052 §3.1
 
 /** @type {(why: string) => never} */
 const _refuse = why => { throw new RangeError('cose: ' + why) }
+
+/**
+ * For a check that failed. Always the same, so that it says nothing about why.
+ * @type {() => never}
+ */
+function cose_not_authentic() {
+  let err = new Error('cose: not authentic')
+  err.name = 'COSE_VerifyError'
+  throw err
+}
 
 
 //////////////////////////////////////////////////////
@@ -129,38 +161,58 @@ const cose_value = v => v instanceof U8 ? bytes(v) : _label(v)
 // Messages
 
 /**
- * The parts of a message: the array of four that both kinds are. Checks only their types.
- * @type {(z: any, as_headers?: (z: any) => COSE_Headers) =>
+ * The parts of a message: an array of `size`, which is 4, or 3 without a `sig`. Checks only
+ * their types.
+ * @type {(z: any, size: number, as_headers?: (z: any) => COSE_Headers) =>
  *   [prot: Uint8Array, unprot: COSE_Headers, content: Uint8Array | null, sig: Uint8Array]}
  */
-function _parts(z, as_headers=_headers) {
-  if (!Array.isArray(z) || 4 !== z.length) _type_error()
+function _parts(z, size, as_headers=_headers) {
+  if (!Array.isArray(z) || size !== z.length) _type_error()
   let [prot, unprot, content, sig] = z
-  for (let v of [prot, content ?? prot, sig]) if (!(v instanceof U8)) _type_error()
+  for (let v of [prot, content ?? prot, ...z.slice(3)]) if (!(v instanceof U8)) _type_error()
   if (undefined === content) _type_error() // only null is for detached content
   return [prot, as_headers(unprot), content, sig]
 }
 
 /**
  * The parts of content that was already read by any reader, for the `rtag_*`.
- * @type {(z: any) => ReturnType<typeof _parts>}
+ * @type {(z: any, size?: number) => ReturnType<typeof _parts>}
  */
-const cose_parts = z => _parts(z, cose_map)
+const cose_parts = (z, size=4) => _parts(z, size, cose_map)
 
 /**
- * Atoms of a tagged message. `unprot` is the header map, already encoded.
- * @type {(n: number, prot: COSE_Bytes, unprot: CBOR_Atom, content: COSE_Bytes | null, sig: COSE_Bytes) => CBOR_Atom}
+ * Atoms of a tagged message. `unprot` is the header map, already encoded. `sig` is one item, or
+ * none.
+ * @type {(n: number, prot: COSE_Bytes, unprot: CBOR_Atom, content: COSE_Bytes | null, ...sig: COSE_Bytes[]) => CBOR_Atom}
  */
-const _message = (n, prot, unprot, content, sig) =>
-  [tag(n), h_arr4, bytes(prot), unprot, null === content ? v_null : bytes(content), bytes(sig)]
+const cose_message = (n, prot, unprot, content, ...sig) =>
+  [tag(n), h_arr3 + sig.length, bytes(prot), unprot, null === content ? v_null : bytes(content), sig.map(v => bytes(v))]
 
 /**
- * Atoms of a tagged message, from parts that are already signed.
- * @type {(n: number, z: {protected_bytes: COSE_Bytes, unprotected: COSE_Headers | [any, any][], unverified: COSE_Bytes | null},
- *   sig: COSE_Bytes, fn?: (v: any) => CBOR_Atom) => CBOR_Atom}
+ * Atoms of a tagged message, from parts that are already signed or encrypted.
+ * @type {(n: number, z: {protected_bytes: COSE_Bytes, unprotected: COSE_Headers | [any, any][]},
+ *   fn: ((v: any) => CBOR_Atom) | undefined, content: COSE_Bytes | null, ...sig: COSE_Bytes[]) => CBOR_Atom}
  */
-const cose_atoms = (n, z, sig, fn=cose_value) =>
-  _message(n, z.protected_bytes, map(_unique_map([...z.unprotected]), _label, fn), z.unverified, sig)
+const cose_atoms = (n, z, fn=cose_value, content, ...sig) =>
+  cose_message(n, z.protected_bytes, map(_unique_map([...z.unprotected]), _label, fn), content, ...sig)
+
+/**
+ * The headers of a new message, checked and encoded: the protected ones, and the entries of the
+ * unprotected ones. Nothing of the caller is used after this.
+ * @param {number | string} id of the algorithm
+ * @param {COSE_HeaderOptions} options
+ * @param {number[]} [reserved] labels that may be in neither map
+ * @returns {[prot: Uint8Array, unprot: [Uint8Array, Uint8Array][]]}
+ */
+function cose_headers(id, {protected: p=[], unprotected: u=[], fn=cose_value, kid}, reserved=[]) {
+  _label(id) // throws for one that is not valid, which `fn` might take
+  p = _unique_map([[HDR_ALG, id], ...p])
+  if (undefined !== kid) u = [[HDR_KID, _u8(kid)], ...u]
+  u = _unique_map([...u])
+  _check_both(p, u)
+  for (let k of reserved) if (p.has(k) || u.has(k)) _refuse('iv is an option, not a header')
+  return [flat_bytes(map(p, _label, fn)), [...u].map(([k,v]) => [flat_bytes(_label(k)), flat_bytes(fn(v))])]
+}
 
 /**
  * What is signed or MACed, RFC 9052 §4.4 and §6.3, as one new buffer; and the content, as a
@@ -183,24 +235,48 @@ function _to_sign(context, prot, aad, content) {
  * @param {COSE_SignOptions} [options]
  * @returns {Promise<Uint8Array>}
  */
-async function cose_create(n, context, alg, key, payload,
-  {protected: p=[], unprotected: u=[], fn=cose_value, kid, aad=new U8(0), detached}={}) {
-
-  _label(alg.id) // throws for one that is not valid, which `fn` might take
-  p = _unique_map([[HDR_ALG, alg.id], ...p])
-  if (undefined !== kid) u = [[HDR_KID, _u8(kid)], ...u]
-  u = _unique_map([...u])
-  _check_both(p, u)
-
+async function cose_create(n, context, alg, key, payload, {aad=new U8(0), detached, ...headers}={}) {
   // Serialized once: these exact bytes are both signed and sent
-  let prot = flat_bytes(map(p, _label, fn)), unprot = flat_bytes(map(u, _label, fn))
+  let [prot, unprot] = cose_headers(alg.id, headers)
   let [data, content] = _to_sign(context, prot, aad, payload)
   let sig = await alg.sign(key, data)
-  return flat_bytes(_message(n, prot, unprot, detached ? null : content, sig))
+  return flat_bytes(cose_message(n, prot, map(unprot, I), detached ? null : content, sig))
 }
 
 // Any one item, as `r_any_std`, but refusing duplicate keys in every map, however deep
 const _r_unique = /* @__PURE__ */ rdr_with({tag: I, array: I, map: _unique_map, text: as_text, bytes: as_bytes})
+
+/**
+ * The parts of an encoded message, tagged or not, with the refusals of every kind. Nothing is
+ * authenticated yet.
+ * @param {number} n tag number
+ * @param {number} size as for `_parts`
+ * @param {number | string} id of the algorithm that is expected
+ * @param {COSE_Bytes} u8
+ * @param {string} name of the content, for errors
+ * @param {COSE_Bytes} [detached] the content of a detached message
+ * @returns {[prot: Uint8Array, headers: COSE_Headers, unprot: COSE_Headers, content: Uint8Array, sig: Uint8Array]}
+ *   `prot` is a copy, and `headers` the same decoded. The others are views of the input
+ */
+function cose_open(n, size, id, u8, name, detached) {
+  let c = cbor_cursor(_u8(u8))
+  if (6 === r_peek(c)) r_tag(c, n) // else untagged
+  let [prot, unprot, content, sig] = _parts(_r_unique(c), size)
+  r_end(c)
+
+  // A copy, as header values are views of it. Its bytes are never encoded again
+  prot = new U8(prot)
+  let headers = _headers(prot.length ? decode_with(_r_unique, prot) : new Map)
+  _check_both(headers, unprot)
+
+  // The caller chooses the algorithm; the message only gets to agree
+  let got = headers.get(HDR_ALG)
+  if (null == got || got !== id) _refuse('unexpected alg')
+
+  if (null == content) content = _u8(detached ?? _refuse(name + ' is detached'))
+  else if (null != detached) _refuse(name + ' is not detached')
+  return [prot, headers, unprot, content, sig]
+}
 
 /**
  * Checks a message, and only then gives its content.
@@ -213,30 +289,45 @@ const _r_unique = /* @__PURE__ */ rdr_with({tag: I, array: I, map: _unique_map, 
  * @returns {Promise<COSE_Verified>}
  */
 async function cose_check(n, context, alg, key, u8, {aad=new U8(0), unverified}={}) {
-  let c = cbor_cursor(_u8(u8))
-  if (6 === r_peek(c)) r_tag(c, n) // else untagged
-  let [prot, unprot, content, sig] = _parts(_r_unique(c))
-  r_end(c)
-
-  // A copy, as header values are views of it. Its bytes are never encoded again
-  prot = new U8(prot)
-  let headers = _headers(prot.length ? decode_with(_r_unique, prot) : new Map)
-  _check_both(headers, unprot)
-
-  // The caller chooses the algorithm; the message only gets to agree
-  let id = headers.get(HDR_ALG)
-  if (null == id || id !== alg.id) _refuse('unexpected alg')
-
-  if (null == content) content = _u8(unverified ?? _refuse('content is detached'))
-  else if (null != unverified) _refuse('content is not detached')
-
+  let [prot, headers, unprot, content, sig] = cose_open(n, 4, alg.id, u8, 'content', unverified)
   let [data, verified] = _to_sign(context, prot, aad, content)
-  if (true !== await alg.verify(key, sig, data)) {
-    let err = new Error('cose: not authentic')
-    err.name = 'COSE_VerifyError'
-    throw err
-  }
+  if (true !== await alg.verify(key, sig, data)) cose_not_authentic()
   return {protected: headers, unprotected: unprot, verified}
 }
 
-export { _refuse, _label, cose_map, cose_value, cose_parts, cose_atoms, cose_create, cose_check }
+
+//////////////////////////////////////////////////////
+// Encryption
+
+/**
+ * A copy of an IV, which must be bytes of exactly the length that the algorithm needs.
+ * @type {(iv: any, byte_length: number) => Uint8Array}
+ */
+function cose_as_iv(iv, byte_length) {
+  if (!Number.isInteger(byte_length) || byte_length < 1) _type_error()
+  iv = new U8(_u8(iv))
+  return byte_length === iv.length ? iv : _refuse('iv of the wrong length')
+}
+
+/**
+ * The IV of a new message.
+ *
+ * Not one `await` between calling a function that is not async and the copy: a counter may
+ * give the same buffer every time, and two messages that are made at once would share an IV.
+ * @type {(iv: COSE_IV | undefined, byte_length: number) => Promise<Uint8Array>}
+ */
+async function cose_iv(iv, byte_length) {
+  /** @type {any} */
+  let z = iv ?? crypto.getRandomValues(new U8(byte_length))
+  if ('function' === typeof z) {
+    z = z(byte_length)
+    if ('function' === typeof z?.then) z = await z
+  }
+  return cose_as_iv(z, byte_length)
+}
+
+export {
+  _refuse, _label, HDR_IV, HDR_PARTIAL_IV,
+  cose_map, cose_value, cose_parts, cose_message, cose_atoms, cose_headers, cose_not_authentic,
+  cose_create, cose_open, cose_check, cose_as_iv, cose_iv,
+}

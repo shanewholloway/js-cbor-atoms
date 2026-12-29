@@ -50,6 +50,10 @@
       "types": "./types/tags.d.ts",
       "default": "./src/tags.js"
     },
+    "./cose/tag_16_COSE_Encrypt0.js": {
+      "types": "./types/cose/tag_16_COSE_Encrypt0.d.ts",
+      "default": "./src/cose/tag_16_COSE_Encrypt0.js"
+    },
     "./cose/tag_17_COSE_Mac0.js": {
       "types": "./types/cose/tag_17_COSE_Mac0.d.ts",
       "default": "./src/cose/tag_17_COSE_Mac0.js"

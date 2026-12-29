@@ -8,8 +8,8 @@ import { cose_atoms, cose_parts, cose_create, cose_check } from './cose_common.j
 //
 //     COSE_Sign1 = [ protected: bytes, unprotected: map, payload: bytes / null, signature: bytes ]
 //
-// No cryptography: `cose_sign1` and `cose_verify1` are given it, as a `COSE_Alg`. The other two
-// only convert, and check nothing.
+// Signing is supplied by the caller: `cose_sign1` and `cose_verify1` are given it, as a
+// `COSE_Alg`. The other two only convert, and check nothing.
 
 /** @typedef {import('./cose_common.js').COSE_Alg} COSE_Alg */
 /** @typedef {COSE_Unverified & {signature: Uint8Array}} COSE_Sign1_Unverified */
@@ -25,7 +25,7 @@ import { cose_atoms, cose_parts, cose_create, cose_check } from './cose_common.j
  * @throws {TypeError} for a part of the wrong type, and a header value that `fn` does not support
  * @throws {RangeError} for duplicate labels
  */
-const tag_cose_sign1 = (z, fn) => cose_atoms(18, z, z.signature, fn)
+const tag_cose_sign1 = (z, fn) => cose_atoms(18, z, fn, z.unverified, z.signature)
 
 /**
  * The parts of the content of tag 18, WITHOUT CHECKING THE SIGNATURE: anyone could have made

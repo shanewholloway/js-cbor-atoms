@@ -8,8 +8,8 @@ import { cose_atoms, cose_parts, cose_create, cose_check } from './cose_common.j
 //
 //     COSE_Mac0 = [ protected: bytes, unprotected: map, payload: bytes / null, tag: bytes ]
 //
-// No cryptography: `cose_mac0` and `cose_verify_mac0` are given it, as a `COSE_Alg`. The
-// other two only convert, and check nothing.
+// The MAC is supplied by the caller: `cose_mac0` and `cose_verify_mac0` are given it, as a
+// `COSE_Alg`. The other two only convert, and check nothing.
 
 /** @typedef {import('./cose_common.js').COSE_Alg} COSE_Alg */
 /** @typedef {COSE_Unverified & {mac: Uint8Array}} COSE_Mac0_Unverified */
@@ -25,7 +25,7 @@ import { cose_atoms, cose_parts, cose_create, cose_check } from './cose_common.j
  * @throws {TypeError} for a part of the wrong type, and a header value that `fn` does not support
  * @throws {RangeError} for duplicate labels
  */
-const tag_cose_mac0 = (z, fn) => cose_atoms(17, z, z.mac, fn)
+const tag_cose_mac0 = (z, fn) => cose_atoms(17, z, fn, z.unverified, z.mac)
 
 /**
  * The parts of the content of tag 17, WITHOUT CHECKING THE MAC: anyone could have made

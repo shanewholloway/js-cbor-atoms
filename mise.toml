@@ -15,7 +15,7 @@ run = "node scripts/fetch-test-vectors.mjs"
 # skipped when the output exists and is newer than the script;
 # `mise run vectors --force` to re-download
 sources = ["scripts/fetch-test-vectors.mjs"]
-outputs = ["test/vectors/appendix_a.json", "test/vectors/cose_examples.json"]
+outputs = ["test/vectors/appendix_a.json", "test/vectors/cose_examples.json", "test/vectors/cose_encrypt0_examples.json"]
 
 [tasks.types]
 description = "Generate types/*.d.ts from JSDoc (and type-check it)"

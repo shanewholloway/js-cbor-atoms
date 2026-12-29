@@ -1,7 +1,7 @@
 # COSE
 
-COSE ([RFC 9052][]) wraps bytes in a CBOR message that shows who made them. There are modules
-for the two simplest kinds:
+COSE ([RFC 9052][]) wraps bytes in a CBOR message that shows who made them, or that only some can
+read. There are modules for the simplest kinds. Two of them don't hide the content:
 
 | | `cbor-atoms/cose/tag_18_COSE_Sign1.js` | `cbor-atoms/cose/tag_17_COSE_Mac0.js` |
 |---|---|---|
@@ -12,10 +12,12 @@ for the two simplest kinds:
 | look, without checking | `rtag_cose_sign1(content)` | `rtag_cose_mac0(content)` |
 | write what is already signed | `tag_cose_sign1(parts, fn)` | `tag_cose_mac0(parts, fn)` |
 
-They have no cryptography: you supply it, as an [algorithm](#algorithms). A bundle that only
-verifies has no code for signing, nor the reverse.
+The third, `cbor-atoms/cose/tag_16_COSE_Encrypt0.js`, is for [encrypted messages](#encryption). A
+fourth module, `cbor-atoms/cose/cose_key.js`, converts [keys](#keys) for WebCrypto.
 
-A third module, `cbor-atoms/cose/cose_key.js`, converts [keys](#keys) for WebCrypto.
+Signing, MACs and encryption are always supplied by you, as an [algorithm](#algorithms). The library
+only makes random bytes, for the [IVs](#ivs) of encrypted messages. A bundle that only verifies has
+no code for signing, nor the reverse; the same goes for decrypting and encrypting.
 
 ## Example
 
@@ -39,13 +41,14 @@ new TextDecoder().decode(verified)                         // 'hello'
 
 [`cose_sign1.js`](../examples/cose_sign1.js) is this as a program, and
 [`cose_mac0.js`](../examples/cose_mac0.js) has every HMAC that COSE defines.
+[`cose_encrypt0.js`](../examples/cose_encrypt0.js) encrypts, with AES-GCM.
 
 ## Verified and unverified
 
 Names tell you what you may trust:
 
-- `verified` is content that was checked. Only `cose_verify1` and `cose_verify_mac0` give it,
-  and only when the check passed; otherwise they throw.
+- `verified` is content that was checked. Only `cose_verify1`, `cose_verify_mac0` and
+  `cose_decrypt0` give it, and only when the check passed; otherwise they throw.
 - `unverified` is content that nobody checked. This is what `rtag_cose_sign1` and
   `rtag_cose_mac0` give.
 
@@ -155,6 +158,167 @@ for which it then throws.
 `tag_cose_sign1` is the reverse: it writes such parts as atoms, with `protected_bytes` as they are. It
 supports header values that are bytes, text or integers; for others, pass an encoder such as
 `encode.enc` as the second argument.
+
+## Encryption
+
+A COSE_Encrypt0 message is encrypted with one key, that both sides have. Who can decrypt can also
+create messages, so it does not show which of them made one.
+
+| | |
+|---|---|
+| `cose_encrypt0(alg, key, payload, options)` | gives the encoded message |
+| `cose_decrypt0(alg, key, u8, options)` | gives `{ protected, unprotected, verified }`, or throws |
+| `rtag_cose_encrypt0(content)` | look, without decrypting: `{ protected_bytes, unprotected, ciphertext }` |
+| `tag_cose_encrypt0(parts, fn)` | write what is already encrypted |
+
+```js
+import { cose_encrypt0, cose_decrypt0 } from 'cbor-atoms/cose/tag_16_COSE_Encrypt0.js'
+
+const { subtle } = globalThis.crypto
+const gcm = ({ iv, aad }) => ({ name: 'AES-GCM', iv, additionalData: aad, tagLength: 128 })
+const A256GCM = {
+  id: 3,
+  iv_length: 12,
+  encrypt: (key, data, options) => subtle.encrypt(gcm(options), key, data),
+  decrypt: (key, data, options) => subtle.decrypt(gcm(options), key, data),
+}
+
+let key = await subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt'])
+let u8 = await cose_encrypt0(A256GCM, key, new TextEncoder().encode('hello'))
+let { verified } = await cose_decrypt0(A256GCM, key, u8)   // or throws
+```
+
+The content is hidden, but not its length, nor any of the headers. "yes" and "no" can be told apart
+by their length: pad such content yourself.
+
+### IVs
+
+Each message needs an IV, also called a nonce, which is sent with it. It is not secret, but it must
+be new. **Never use the same IV twice with one key.** With AES-GCM, two messages with the same IV
+and key are enough ([RFC 5116, section 5.1.1][RFC 5116]) for anyone who sees them:
+
+- to learn the XOR of their contents, from which both can often be worked out;
+- to find the internal key that authenticates messages. From then on they can forge messages for
+  that key, and `cose_decrypt0` gives them as `verified`.
+
+Nothing can repair this but a new key, and neither side notices it.
+
+The `iv` option says where the IV comes from:
+
+| `iv` | |
+|---|---|
+| left out, or null | random, from `crypto.getRandomValues`. Use this unless you have a reason not to |
+| a function | called for each message with the length in bytes that the algorithm needs; may be async |
+| bytes | used as they are, for this one message |
+
+It must be bytes of exactly that length, or it throws before anything is encrypted. Never give bytes
+that are constant, or that come from the content, from a clock, or from `Math.random`.
+
+**Random IVs run out.** They are only unlikely to repeat, and less so with every message. For
+AES-GCM, with IVs of 96 bits, all senders with the same key together:
+
+- must not encrypt more than 2^32 messages, about 4 billion ([NIST SP 800-38D][], section 8.3, and
+  [RFC 9053][], section 4.1.1). The chance of a repeated IV is then about 1 in 2^33;
+- should not encrypt more than 2^24.5 messages, about 23 million, as the same section of RFC 9053
+  recommends for AES-GCM however the IVs are made.
+
+Then change the key. The library does not count for you.
+
+**Use a counter** when random IVs are not enough: for more messages than that, with an algorithm
+whose limit allows it, such as ChaCha20/Poly1305; for an algorithm with a shorter IV, as the AES-CCM
+ones with 7 bytes, where random IVs are only good for a few thousand messages; or without a good
+source of random bytes. A counter must never go back:
+
+- After a restart, a crash, or a restored backup or virtual machine, it has to go on from where it
+  was. So store the next value before you use this one. If you can't be sure of that, make a new key
+  each time you start, or use random IVs.
+- Two senders with one key, also two tabs or processes, must never give the same IV. Give each its
+  own key, or its own number in the first bytes.
+
+```js
+// For a key that is made when the program starts, never stored, and used by only this sender
+let count = 0n
+const next_iv = byte_length => {
+  let iv = new Uint8Array(byte_length)   // a new one each time
+  new DataView(iv.buffer).setBigUint64(byte_length - 8, count++)   // for an IV of 8 bytes or more
+  return iv
+}
+let u8 = await cose_encrypt0(A256GCM, key, payload, { iv: next_iv })
+```
+
+An async function must give a new array each time. If it reuses one, two messages that are made at the
+same time can get the same IV.
+
+Don't mix counters and random IVs with one key.
+
+### Algorithms for encryption
+
+**Only use authenticated encryption (AEAD)**: AES-GCM, AES-CCM or ChaCha20/Poly1305, from
+[RFC 9053][]. `verified` relies on it, and the library can't tell what your functions do.
+
+**Never use AES-CTR or AES-CBC**, which [RFC 9459][] has for COSE: A128CTR, A192CTR, A256CTR,
+A128CBC, A192CBC and A256CBC. They hide content, but check nothing: anyone can change a message, and
+you would get the result as `verified`. The library refuses their numbers, -65534 to -65529, but it
+can't notice the same algorithm with another `id`.
+
+An algorithm is an object with:
+
+| | |
+|---|---|
+| `id` | its number, or text, in the [registry of COSE algorithms][registry] |
+| `iv_length` | the length of its IV, in bytes: 12 for AES-GCM and ChaCha20/Poly1305, 13 or 7 for AES-CCM |
+| `encrypt(key, data, { iv, aad })` | gives the ciphertext, followed by its authentication tag |
+| `decrypt(key, data, { iv, aad })` | takes the same, and gives the content; throws when it is not authentic |
+
+Both may be async, and give an `ArrayBuffer` or `Uint8Array`. Only encrypting needs `encrypt`, and
+only decrypting needs `decrypt`. When you write one:
+
+- Always authenticate the `aad` that you are given, `additionalData` in WebCrypto. It is never
+  empty: it covers the protected headers, so also `alg`, and the `aad` option.
+- Never give content that was not authenticated, nor less of the authentication tag than the
+  algorithm has.
+- Check that the key is for this algorithm. WebCrypto takes the size of an AES key from the key, not
+  from the call; the example shows how.
+
+As when verifying, `alg` is the algorithm that you expect for this key, and the message only gets to
+agree.
+
+### Options for encryption
+
+To encrypt, `options` may have [`iv`](#ivs), and:
+
+| | |
+|---|---|
+| `protected` | headers that are authenticated, as a `Map` or pairs, by label. **Not encrypted** |
+| `unprotected` | headers that are only sent: anyone can read and change them. Not for the IV |
+| `fn` | encoder for the values of those headers, as for [signing](#options) |
+| `kid` | bytes that tell the other side which key to use, as an unprotected header. Not secret |
+| `aad` | bytes that are authenticated too, but not sent: the other side has to know them |
+| `detached` | `true` to leave the ciphertext out of the message, to send it separately |
+
+To decrypt:
+
+| | |
+|---|---|
+| `aad` | the same bytes as when it was encrypted |
+| `ciphertext` | the ciphertext, for a message without it |
+
+With `detached`, the result has both parts:
+
+```js
+let { message, ciphertext } = await cose_encrypt0(A256GCM, key, file, { detached: true })
+let { verified } = await cose_decrypt0(A256GCM, key, message, { ciphertext })
+```
+
+### When decrypting fails
+
+Whatever `decrypt` throws, and when it gives anything but bytes, `cose_decrypt0` throws the same
+[`'COSE_VerifyError'`](#errors), with nothing about why: such details can help to break the
+encryption. That also hides mistakes in your algorithm, or a key of the wrong kind. While you write
+one, catch and log errors inside your `decrypt`; don't show them to the sender.
+
+Many failed messages are a reason to change the key too: at the latest after 2^36 of them for
+AES-GCM and ChaCha20/Poly1305 ([RFC 9053][]). AES-CCM allows far fewer.
 
 ## Keys
 
@@ -275,37 +439,45 @@ Not supported:
 
 Every error means that you have nothing to trust. They differ in why:
 
-| error | when verifying |
+| error | when verifying or decrypting |
 |---|---|
-| `Error`, with the `name` `'COSE_VerifyError'` | the check failed: the message was changed, or the key, `aad` or detached content is another |
+| `Error`, with the `name` `'COSE_VerifyError'` | the check, or decrypting, failed: the message was changed, or the key, `aad` or detached content is another |
 | `SyntaxError` | malformed or truncated CBOR |
 | `TypeError` | not this kind of message, or another tag |
 | `RangeError` | refused, before the key is used |
 
-What `sign` or `verify` of your algorithm throws is passed on. The other error classes above are
-subclasses of `Error`, so test the `name`, not `instanceof Error`.
+What `sign`, `verify` or `encrypt` of your algorithm throws is passed on, but
+[not what `decrypt` throws](#when-decrypting-fails). The other error classes above are subclasses of
+`Error`, so test the `name`, not `instanceof Error`.
 
 For keys, a `TypeError` is for anything but a key, or a field of the wrong type; and a `RangeError`
 for a key that is [not valid or not supported](#what-is-checked), or [holds a secret](#secret-keys).
 
-These messages are refused with a `RangeError`, even when correctly signed:
+These messages are refused with a `RangeError`, even when correctly signed or encrypted:
 
 - an `alg` that is not the one you expect, or not in the protected headers;
 - a `crit` header, which lists headers that must be understood;
 - a label that is in both header maps, or twice in one map, or a duplicate key inside a header;
 - bytes after the message;
-- [content that is detached](#options) when you did not expect it, or the reverse.
+- [content that is detached](#options) when you did not expect it, or the reverse;
+- when encrypted, no IV, one of another length than the algorithm has, or a Partial IV. An IV may be
+  in either header map.
 
 ## Not supported
 
-- Messages with several signatures or recipients, and encrypted ones: tags 16, 96, 97 and 98.
+- Messages with several signatures or recipients: tags 96, 97 and 98.
+- Partial IVs, where the rest of the IV comes with the key.
 - Countersignatures. Those in `unprotected` headers are not checked.
 - Some [keys](#what-is-checked).
-- Checking the types of headers other than `alg`.
+- Checking the types of headers other than `alg` and the IV.
 - Tags around the message, such as 61 for a CWT. Read those first, and verify what is inside.
 - Streaming: a message is in memory as a whole, and so is a copy of its content.
 
  [RFC 9052]: https://www.rfc-editor.org/info/rfc9052/
+ [RFC 9053]: https://www.rfc-editor.org/info/rfc9053/
+ [RFC 9459]: https://www.rfc-editor.org/info/rfc9459/
+ [RFC 5116]: https://www.rfc-editor.org/rfc/rfc5116#section-5.1.1
+ [NIST SP 800-38D]: https://doi.org/10.6028/NIST.SP.800-38D
  [RFC 9864]: https://www.rfc-editor.org/info/rfc9864/
  [headers]: https://www.iana.org/assignments/cose/cose.xhtml#header-parameters
  [registry]: https://www.iana.org/assignments/cose/cose.xhtml#algorithms

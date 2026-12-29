@@ -11,13 +11,14 @@ import * as encoder from '../src/encoder.js'
 import * as decoder_core from '../src/decoder_core.js'
 import * as decoder from '../src/decoder.js'
 import * as tags from '../src/tags.js'
+import * as tag_16_COSE_Encrypt0 from '../src/cose/tag_16_COSE_Encrypt0.js'
 import * as tag_17_COSE_Mac0 from '../src/cose/tag_17_COSE_Mac0.js'
 import * as tag_18_COSE_Sign1 from '../src/cose/tag_18_COSE_Sign1.js'
 import * as cose_key from '../src/cose/cose_key.js'
 import * as decode_diag from '../src/decode_diag.js'
 import { readdir, readFile } from 'node:fs/promises'
 
-const MODULES = { encoder_core, encoder, decoder_core, decoder, tags, tag_17_COSE_Mac0, tag_18_COSE_Sign1, cose_key, decode_diag }
+const MODULES = { encoder_core, encoder, decoder_core, decoder, tags, tag_16_COSE_Encrypt0, tag_17_COSE_Mac0, tag_18_COSE_Sign1, cose_key, decode_diag }
 
 const path_of = module => `./src/${/COSE|^cose_/.test(module) ? 'cose/' : ''}${module}.js`
 
@@ -101,8 +102,9 @@ const BUDGETS = {
     decode_with: 240, iter_decode_with: 195, r_any: 3800, r_any_obj: 3850, decode: 3960, iter_decode: 3960, default: 3960,
     ...TAGS },
   tags: TAGS,
-  tag_17_COSE_Mac0: { tag_cose_mac0: 1280, rtag_cose_mac0: 730, cose_mac0: 2010, cose_verify_mac0: 4160 },
-  tag_18_COSE_Sign1: { tag_cose_sign1: 1280, rtag_cose_sign1: 730, cose_sign1: 2010, cose_verify1: 4160 },
+  tag_16_COSE_Encrypt0: { tag_cose_encrypt0: 1375, rtag_cose_encrypt0: 750, cose_encrypt0: 2700, cose_decrypt0: 4600 },
+  tag_17_COSE_Mac0: { tag_cose_mac0: 1280, rtag_cose_mac0: 730, cose_mac0: 2290, cose_verify_mac0: 4160 },
+  tag_18_COSE_Sign1: { tag_cose_sign1: 1280, rtag_cose_sign1: 730, cose_sign1: 2290, cose_verify1: 4160 },
   cose_key: { jwk_from_cose_key: 2640, jwks_from_cose_key_set: 2860, cose_key_from_jwk: 3550 },
   decode_diag: { iter_diag: 6300, diag: 6365, diag_ansi: 6520, diag_console: 6745, diag_log: 7165, diag_tags: 1580 },
 }
@@ -165,19 +167,26 @@ const DIAG_FEATURES = {
   'terminal detection': ['isTTY', ['diag_log']],
   'tag descriptions': ['COSE_', ['diag_tags']],
 }
-// the same, for tag_17_COSE_Mac0.js and tag_18_COSE_Sign1.js, by the start of the name
+// the same, for all of COSE_MODULES
+const COSE_MODULES = ['tag_16_COSE_Encrypt0', 'tag_17_COSE_Mac0', 'tag_18_COSE_Sign1']
 const COSE_FEATURES = {
   'signing': ['.sign(', ['cose_mac0', 'cose_sign1']],
   'verifying': ['.verify(', ['cose_verify_mac0', 'cose_verify1']],
-  'reading any item': ['MAX_SAFE_INTEGER', ['cose_verify_mac0', 'cose_verify1']],
-  'UTF-8 decoding': ['TextDecoder', ['cose_verify_mac0', 'cose_verify1']],
-  'UTF-8 encoding': ['TextEncoder', ['tag_cose_mac0', 'tag_cose_sign1', 'cose_mac0', 'cose_sign1', 'cose_verify_mac0', 'cose_verify1']],
-  'writing maps': ['Object.entries', ['tag_cose_mac0', 'tag_cose_sign1', 'cose_mac0', 'cose_sign1']],
+  'encrypting': ['.encrypt(', ['cose_encrypt0']],
+  'decrypting': ['.decrypt(', ['cose_decrypt0']],
+  'random IVs': ['getRandomValues', ['cose_encrypt0']],
+  'errors of checks': ['COSE_VerifyError', ['cose_decrypt0', 'cose_verify_mac0', 'cose_verify1']],
+  'reading any item': ['MAX_SAFE_INTEGER', ['cose_decrypt0', 'cose_verify_mac0', 'cose_verify1']],
+  'UTF-8 decoding': ['TextDecoder', ['cose_decrypt0', 'cose_verify_mac0', 'cose_verify1']],
+  'UTF-8 encoding': ['TextEncoder', ['tag_cose_encrypt0', 'cose_encrypt0', 'cose_decrypt0', 'tag_cose_mac0', 'tag_cose_sign1', 'cose_mac0', 'cose_sign1', 'cose_verify_mac0', 'cose_verify1']],
+  'writing maps': ['Object.entries', ['tag_cose_encrypt0', 'cose_encrypt0', 'tag_cose_mac0', 'tag_cose_sign1', 'cose_mac0', 'cose_sign1']],
 }
 // the same, for cose_key.js, which has nothing of messages: `[]` is for in none
 const COSE_KEY_FEATURES = {
   'signing': ['.sign(', []],
   'verifying': ['.verify(', []],
+  'encrypting': ['.encrypt(', []],
+  'random bytes': ['getRandomValues', []],
   'errors of messages': ['COSE_VerifyError', []],
   'reading any item': ['MAX_SAFE_INTEGER', []],
   'UTF-8 decoding': ['TextDecoder', []],
@@ -211,26 +220,29 @@ export const features = {
     }])),
   ...Object.fromEntries(Object.entries(COSE_FEATURES).map(([feature, [text, names]]) =>
     [`COSE, ${feature}: only in ${names.join(', ')}`, async () => {
-      const found = await Promise.all(['tag_17_COSE_Mac0', 'tag_18_COSE_Sign1'].map(m => exports_with(m, text)))
-      assert.equal(found.flatMap(s => s.split(',')).sort().join(), [...names].sort().join())
+      const found = await Promise.all(COSE_MODULES.map(m => exports_with(m, text)))
+      assert.equal(found.filter(Boolean).flatMap(s => s.split(',')).sort().join(), [...names].sort().join())
     }])),
   ...Object.fromEntries(Object.entries(COSE_KEY_FEATURES).map(([feature, [text, names]]) =>
     [`cose_key.js, ${feature}: ${names.length ? `only in ${names.join(', ')}` : 'never'}`, async () =>
       assert.equal(await exports_with('cose_key', text), [...names].sort().join())])),
   async 'COSE messages never include keys'() {
-    for (const module of ['tag_17_COSE_Mac0', 'tag_18_COSE_Sign1'])
+    for (const module of COSE_MODULES)
       assert.equal(await exports_with(module, 'Base64') + await exports_with(module, 'key holds a secret'), '', module)
   },
   async 'no other module includes COSE'() {
     for (const module of ['encoder', 'decoder', 'tags', 'index'])
       assert.ok(!/cose: /.test(await bundle(`import * as m from '${path_of(module)}'; globalThis.x=m`)), module)
   },
-  // Cryptography is always the caller's
-  async 'src never mentions crypto nor subtle'() {
+  // Signing, MACs and encryption are always the caller's; the library only makes random bytes
+  async 'src never mentions subtle, nor crypto but for getRandomValues'() {
     const src = new URL('../src/', import.meta.url), names = (await readdir(src, { recursive: true })).filter(name => name.endsWith('.js'))
     assert.ok(names.includes('cose/cose_common.js'))
-    for (const name of names)
-      assert.ok(!/\b(crypto|subtle)\b/i.test(await readFile(new URL(name, src), 'utf8')), name)
+    for (const name of names) {
+      const text = await readFile(new URL(name, src), 'utf8')
+      assert.ok(!/subtle/i.test(text), name)
+      assert.ok(!/\bcrypto\b(?!\.getRandomValues\()/i.test(text), name)
+    }
   },
   async 'encoder_core.js never includes typed array tags, dates or bignums'() {
     for (const text of ['BigUint64Array', 'toISOString', 'getTime', 'fromHex'])
@@ -324,6 +336,13 @@ export const still_works = {
       const { verified } = await check(alg, null, await make(alg, null, Uint8Array.of(1, 2)))
       assert.expect(verified, Uint8Array.of(1, 2))
     }
+  },
+  async 'COSE_Encrypt0, from separate bundles'() {
+    const alg = { id: 1, iv_length: 12, encrypt: (key, data) => data, decrypt: (key, data) => data }
+    const [make] = run(await bundle_of('tag_16_COSE_Encrypt0', 'cose_encrypt0')), [open] = run(await bundle_of('tag_16_COSE_Encrypt0', 'cose_decrypt0'))
+    const { verified, unprotected } = await open(alg, null, await make(alg, null, Uint8Array.of(1, 2)))
+    assert.expect(verified, Uint8Array.of(1, 2))
+    assert.equal(unprotected.get(5).length, 12)
   },
   async 'COSE_Key, from separate bundles'() {
     const jwk = { kty: 'oct', k: 'AQID' }, options = { secret: true }

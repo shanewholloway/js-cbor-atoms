@@ -47,6 +47,7 @@ flat_bytes(map([[1, 'a'], [2, 'b']], int, text))   // a2 01 61 61 02 61 62
 | `cbor-atoms/cose/tag_18_COSE_Sign1.js` | create and verify [signed messages](./docs/cose.md), with cryptography that you supply |
 | `cbor-atoms/cose/tag_17_COSE_Mac0.js` | the same, for messages with a MAC |
 | `cbor-atoms/cose/cose_key.js` | convert [COSE keys](./docs/cose.md#keys) to and from JWK, for WebCrypto |
+| `cbor-atoms/cose/tag_16_COSE_Encrypt0.js` | encrypt and decrypt [messages](./docs/cose.md#encryption), with encryption that you supply |
 | `cbor-atoms/decode_diag.js` | `diag`: CBOR as readable [diagnostic notation](./docs/diagnostics.md), with optional colors |
 
 Sizes are listed in [Module Size](./docs/compressed.md). TypeScript declarations
@@ -76,12 +77,13 @@ COSE keys, and `getFloat16` and `setFloat16` of `DataView`, for 16-bit floats.
 - [Reading atoms](./docs/reading_atoms.md): read your own data structure, item by item,
   or choose what decoding builds
 - [Tags](./docs/tags.md): write and read dates, bignums, URLs, typed arrays and embedded CBOR
-- [COSE](./docs/cose.md): signed messages, messages with a MAC, and keys
+- [COSE](./docs/cose.md): signed messages, messages with a MAC, encrypted messages, and keys
 - [Diagnostics](./docs/diagnostics.md): print CBOR for people to read, in a terminal or browser
 
 For complete programs, see the COSE examples, which use WebCrypto:
-[`cose_sign1.js`](./examples/cose_sign1.js) for signatures and
-[`cose_mac0.js`](./examples/cose_mac0.js) for MACs. To inspect CBOR in a browser,
+[`cose_sign1.js`](./examples/cose_sign1.js) for signatures,
+[`cose_mac0.js`](./examples/cose_mac0.js) for MACs and
+[`cose_encrypt0.js`](./examples/cose_encrypt0.js) for encryption. To inspect CBOR in a browser,
 serve the repository over HTTP and open [`cbor_scan.html`](./examples/cbor_scan.html).
 
 ## Testing
