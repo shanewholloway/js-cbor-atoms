@@ -1,5 +1,5 @@
 import { _u8 } from './codec_common.js'
-import { r_head, scan, cbor_explain } from './decoder_core.js'
+import { cbor_cursor, r_head, scan, cbor_explain } from './decoder_core.js'
 
 /** @import { CBOR_Error } from './decoder_core.js' */
 
@@ -147,7 +147,7 @@ function _is_cbor(u8) {
 function _encoding(u8, i) {
   let w = (u8[i] & 31) - 24
   return w < 0 ? '' : w > 3 ? '_'
-    : r_head({u8, i})[1] < (w ? 2 ** (4 << w) : 24) ? `_${w}` : ''
+    : r_head(cbor_cursor(u8, i))[1] < (w ? 2 ** (4 << w) : 24) ? `_${w}` : ''
 }
 
 /**

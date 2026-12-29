@@ -66,7 +66,7 @@ const ENCODER = {
   bind_encoder: 840, encode: 2700, default: 2700,
 }
 const DECODER = {
-  cbor_cursor: 50, r_end: 80, r_peek: 50,
+  cbor_cursor: 135, r_end: 80, r_peek: 50,
   r_head: 280, rh_arr: 400, rh_map: 405, r_tag: 405,
   r_int: 400, r_bytes: 510, r_text: 570, r_ind_bytes: 745, r_ind_text: 805, r_bool: 275, r_float: 435,
   r_array: 470, r_map: 495, r_pairs: 495, r_skip: 460, r_raw: 520,
@@ -85,7 +85,7 @@ const BUDGETS = {
   },
   decoder_core: DECODER,
   decoder: { ...DECODER, 
-    decode_with: 155, iter_decode_with: 155, decode: 2395, iter_decode: 2395, default: 2395,
+    decode_with: 240, iter_decode_with: 195, decode: 2395, iter_decode: 2395, default: 2395,
     is_tag_cbor: 135 },
   decode_diag: { iter_diag: 6025, diag: 6100, diag_ansi: 6265, diag_console: 6510, diag_log: 6970, diag_tags: 1580 },
 }

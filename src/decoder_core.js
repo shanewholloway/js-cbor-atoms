@@ -26,18 +26,37 @@ import { U8, _dv, _type_error, _utf8dec, I, as_bytes } from './codec_common.js'
 // around it. `cbor_explain` adds why.
 
 /**
- * @typedef {{u8: Uint8Array, i: number, i0?: number}} CBOR_Cursor
+ * @typedef {{u8: Uint8Array, i: number, i0?: number, err: (c: CBOR_Cursor) => any}} CBOR_Cursor
  *   The input, and the index of the next item in it. Readers set `i0` to the start of the
- *   item they are reading, for errors.
+ *   item they are reading, for errors, and call `err` for malformed or truncated input.
+ *   Make one with `cbor_cursor`.
  */
+
+/**
+ * The `err` of a cursor, by default. Throws the `CBOR_Error` for malformed or truncated
+ * input, in the item at `c.i0`. So what reads the first byte of an item must set that:
+ * `r_head`, or else the reader itself.
+ * @type {(c: Pick<CBOR_Cursor, 'i' | 'i0'>) => never}
+ */
+const _cbor_err = c => {
+  let e = /** @type {any} */ (SyntaxError('cbor'))
+  e.i0 = c.i0; e.i1 = c.i
+  throw e
+}
+
 /**
  * @template T
  * @typedef {(c: CBOR_Cursor) => T} CBOR_Reader
  *   Reads exactly one item, and moves the cursor past it.
  */
 
-/** @type {(u8: Uint8Array, i?: number) => CBOR_Cursor} */
-const cbor_cursor = (u8, i=0) => ({u8, i})
+/**
+ * Cursor at index `i` of `u8`. `err` replaces what throws for malformed or truncated input:
+ * it is given the cursor, with `i0` at the item and `i` where reading stopped. All readers
+ * expect it to throw, but for `r_head` it may return, with 0 or another number up to 23.
+ * @type {(u8: Uint8Array, i?: number, err?: (c: CBOR_Cursor) => any) => CBOR_Cursor}
+ */
+const cbor_cursor = (u8, i=0, err=_cbor_err) => ({u8, i, err})
 
 /**
  * Checks that nothing follows.
@@ -58,29 +77,19 @@ const r_peek = c => c.u8[c.i] >> 5
 // Headers
 
 /**
- * Throws the `CBOR_Error` for malformed or truncated input, in the item at `c.i0`. So what
- * reads the first byte of an item must set that: `r_head`, or else the reader itself.
- * @type {(c: CBOR_Cursor) => never}
- */
-const _cbor_err = c => {
-  let e = /** @type {any} */ (SyntaxError('cbor'))
-  e.i0 = c.i0; e.i1 = c.i
-  throw e
-}
-
-/**
  * Any header, as its major type, 0..7, and argument. Arguments above 2**53 - 1 are
- * rounded; for a float, the argument is its bits.
+ * rounded; for a float, the argument is its bits. When the `err` of the cursor returns, its
+ * result is the argument.
  * @param {CBOR_Cursor} c
  * @returns {[m: number, n: number]}
  */
 function r_head(c) {
   let b = c.u8[c.i0 = c.i++], n = b & 31
-  if (undefined === b || n > 27) _cbor_err(c) // truncated; or reserved, indefinite or break
+  if (null == b || n > 27) n = c.err(c) // truncated; or reserved, indefinite or break
   if (n > 23) {
     let w = 1 << n-24
     for (n = 0; w--;) n = n*256 + c.u8[c.i++]
-    if (n !== n || 0xf8 === b && n < 32) _cbor_err(c) // truncated: undefined made it NaN; or invalid simple
+    if (n !== n || 0xf8 === b && n < 32) n = c.err(c) // truncated: undefined made it NaN; or invalid simple
   }
   return [b >> 5, n]
 }
@@ -130,13 +139,9 @@ const r_int = c => {
 
 /**
  * Moves past `n` bytes, and returns the index they start at.
- * @type {(c: CBOR_Cursor, n: number) => number}
+ * @type {(c: CBOR_Cursor, n: number, i?: number) => number}
  */
-const _skip = (c, n) => {
-  let i = c.i
-  if ((c.i += n) > c.u8.length) _cbor_err(c) // truncated
-  return i
-}
+const _skip = (c, n, i=c.i) => (c.i = i+n) > c.u8.length ? c.err(c) : i // past the end: truncated
 
 /**
  * The bytes of a string that must have major type `m`, as a view of the input.
@@ -167,7 +172,7 @@ const _more = (c, m) => {
   // at the end of the input, b is undefined and passes, for the next read to find truncated
   if (more && m < 4 && (b < m<<5 || b >= (m<<5 | 31))) {
     c.i0 = c.i // where the cursor stays: `cbor_explain` knows a bad chunk by that
-    _cbor_err(c)
+    c.err(c)
   }
   if (!more) c.i++
   return more
@@ -628,50 +633,49 @@ async function * iter_atoms(source) {
   let held = new U8(0) // start of a header that was cut
   let base = 0 // where the bytes at hand start in the stream
   let left = 0 // bytes to come of a string body
-  let i0 = 0, i1 = 0 // in the stream: the last atom that was cut, and its end
+  let /** @type {any} */ bad // the last atom that is cut or malformed, in the stream
+  let z = held, end = 0 // the bytes at hand
+
+  // in place of throwing: notes what is bad, and lets breaks and indefinite lengths pass
+  let note = (/** @type {CBOR_Cursor} */ c) => {
+    let i0 = /** @type {number} */ (c.i0), b = z[i0]
+    if (c.i > end || (b & 31) < 31 || b < 64 || 0xdf === b) bad = {i0: base + i0, i: base + c.i}
+    return 0
+  }
 
   for await (let u8 of source) {
     if (!(u8 instanceof U8)) _type_error()
     // joined here, not by `as_bytes`, which would add a third to a bundle of this alone
-    let z = new U8(held.length + u8.length), end = z.length, err
+    z = new U8(end = held.length + u8.length)
     z.set(held); z.set(u8, held.length)
 
-    let start = Math.min(left, end), c = cbor_cursor(z, start)
+    let start = Math.min(left, end), i = start // up to `i` is complete
     if (start) yield [false, z.slice(0, start)]
-    left -= start
+    if (!(left -= start)) bad = 0
 
-    while (c.i < end) {
-      let i = c.i, b = z[i], w = (b & 31) - 24
-      if (7 === w && b > 63 && 0xdf !== b) { c.i++; continue } // break, or indefinite length
-      i0 = base + i
-      i1 = i0 + 1 + (w >= 0 && w < 4 ? 1 << w : 0)
-      if (i1 > base + end) break // cut in the header
-      try {
-        let [m, n] = r_head(c)
-        if (1 === m >> 1) { // 2 or 3: a string
-          i1 += n
-          if (c.i + n > end) { left = c.i + n - end; break } // cut in the body
-          c.i += n
-        }
-      } catch (e) {
-        err = /** @type {any} */ (e)
-        err.i0 += base; err.i1 += base
-        c.i = i
-        break
+    let c = cbor_cursor(z, i, note)
+    while (i < end) {
+      let [m, n] = r_head(c)
+      if (bad) break
+      if (1 === m >> 1) { // 2 or 3: a string
+        i = c.i
+        _skip(c, n)
+        if (bad) { left = c.i - end; break } // cut in the body
       }
+      i = c.i
     }
 
-    if (c.i > start) yield [true, z.slice(start, c.i)]
-    if (err) throw err
-    if (left && c.i < end) {
-      yield [false, z.slice(c.i)]
-      c.i = end
+    if (i > start) yield [true, z.slice(start, i)]
+    if (bad && !left && c.i <= end) _cbor_err(bad)
+    if (left && i < end) {
+      yield [false, z.slice(i)]
+      i = end
     }
-    held = z.slice(c.i)
-    base += c.i
+    held = z.slice(i)
+    base += i
   }
 
-  if (left || held.length) _cbor_err(/** @type {any} */ ({i0, i: i1}))
+  if (bad) _cbor_err(bad)
 }
 
 
@@ -702,7 +706,7 @@ async function * iter_atoms(source) {
  */
 function cbor_explain(err, u8) {
   let e = /** @type {any} */ (err), i0 = e?.i0
-  if (undefined === i0) return err
+  if (null == i0) return err
 
   let b = u8[i0], info = b & 31, missing = e.i1 - u8.length
   e.why =

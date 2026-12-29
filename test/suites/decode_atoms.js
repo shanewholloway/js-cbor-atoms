@@ -328,6 +328,23 @@ export const errors = {
       assert.equal(err.why, why, b.join())
     }
   },
+  'the err of a cursor is called in place of throwing'() {
+    const got = [], err = c => { got.push(`${c.i0},${c.i}`); return 'mine' }
+    const head = b => r_head(cbor_cursor(U8.from(b), 0, err)).join()
+    for (const [b, want, at] of [
+      [[], '0,mine', '0,1'], [[0x1c], '0,mine', '0,1'], [[0xff], '7,mine', '0,1'], [[0x9f], '4,mine', '0,1'],
+      [[0x19, 1], '0,mine', '0,3'], [[0xf8, 31], '7,mine', '0,2'],
+    ]) {
+      assert.equal(head(b), want, b.join())
+      assert.equal(got.pop(), at, b.join())
+    }
+    assert.equal(head([0x18, 24]), '0,24')
+    assert.equal(got.length, 0)
+    // one that throws is passed on, by every reader
+    const mine = new Error('mine'), fail = () => { throw mine }
+    for (const fn of [r_int, r_text, r_float, r_bool, r_skip, r_any])
+      assert.equal(thrown(() => fn(cbor_cursor(U8.of(), 0, fail))), mine)
+  },
   'cbor_explain leaves other errors unchanged'() {
     for (const err of [new Error('x'), new TypeError, 'text', null, undefined, thrown(() => r_int(cbor_cursor(U8.of(0x60))))])
       assert.ok(cbor_explain(err, U8.of()) === err && undefined === err?.why)
