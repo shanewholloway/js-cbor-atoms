@@ -1,6 +1,6 @@
 import { U8, _type_error } from './codec_common.js'
-import { mval, mbig, int, float, bytes, text } from './encoder_core.js'
-import { decode_with, r_any_std } from './decoder_core.js'
+import { mval, mbig, int, float, bytes, text, array } from './encoder_core.js'
+import { decode_with, iter_decode_with, r_any_std } from './decoder_core.js'
 
 /** @import { CBOR_Atom } from './encoder_core.js' */
 
@@ -13,7 +13,7 @@ import { decode_with, r_any_std } from './decoder_core.js'
 //     r_any_std.with({tag: by_tag([[0, rtag_dt_str], [32, rtag_uri]])})(c).decode_tag()
 //
 // The decoders throw for bad content: mostly RangeError for a value that is not valid, and
-// TypeError for the wrong type. Those for dates and URIs take what converts to a valid string.
+// TypeError for the wrong type. Those for tags 0 and 32 take what converts to a valid string.
 //
 // Each is standalone, with no shared state, so bundlers drop the ones you don't import.
 // This must not import encoder.js nor decoder.js, which both import this.
@@ -39,6 +39,9 @@ const _range_error = () => { throw new RangeError }
 
 /** @type {(v: unknown) => Uint8Array} */
 const _need_bytes = v => v instanceof U8 ? v : _type_error()
+
+/** @type {(v: unknown) => string} */
+const _need_text = v => 'string' === typeof v ? v : _type_error()
 
 
 //////////////////////////////////////////////////////
@@ -84,9 +87,8 @@ const _rfc3339 = /^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d{1,3})\d*)?(Z|[+-](?:
  * 60 throws, though it is valid in RFC 3339. To keep any of these, use the string itself.
  * @param {string} v
  * @returns {Date}
- * @throws {TypeError} when `v` is not a string
  * @throws {RangeError} for any other string, a day or time that does not exist, and a
- *   leap second
+ *   leap second; and for content that is not text
  */
 function rtag_dt_str(v) {
   let [, s, ms='', zone] = _rfc3339.exec(v) ?? _range_error()
@@ -127,6 +129,84 @@ function rtag_dt_epoch(v) {
   let s = Math.trunc(v), d = new Date(s*1000 + Math.round((v-s)*1000))
   return isNaN(+d) ? _range_error() : d
 }
+
+
+//////////////////////////////////////////////////////
+// Tags 100 and 1004: dates without a time (RFC 8943)
+
+// `Temporal` is only used inside the functions, so the rest works without it; these throw
+// ReferenceError, but for a string given to `tag_date_str`.
+
+/**
+ * @typedef {typeof globalThis extends {Temporal: {PlainDate: {prototype: infer T}}} ? T
+ *   : {readonly year: number, readonly month: number, readonly day: number, toString(): string}} CBOR_PlainDate
+ *   A `Temporal.PlainDate`; or the least of it, for a TypeScript `lib` without Temporal, so
+ *   that the declarations of this module work there too.
+ */
+
+/**
+ * A date in the ISO calendar, whatever calendar it has. Not a Date, whose day depends on the
+ * time zone, nor the Temporal types that have a time.
+ * @type {(v: unknown) => Temporal.PlainDate}
+ */
+const _iso_date = v => v instanceof Temporal.PlainDate ? v.withCalendar('iso8601') : _type_error()
+
+/**
+ * Tag 100: a date without a time, as the number of days since 1970-01-01, negative before it.
+ * The compact form; see `tag_date_str` for the readable one. A calendar other than ISO is not
+ * kept. Requires `Temporal`.
+ *
+ *     tag_date_epoch(Temporal.PlainDate.from('1980-12-08'))    // d8 64 19 0f 9a
+ *
+ * @param {CBOR_PlainDate} v
+ * @returns {CBOR_Atom}
+ * @throws {TypeError} for anything else, such as a Date
+ */
+const tag_date_epoch = v => [0xd8, 100, int(_iso_date(v).since('1970-01-01').days)]
+
+/**
+ * Date from the content of tag 100: days since 1970-01-01, as an integer. Requires `Temporal`.
+ * @param {number} v
+ * @returns {CBOR_PlainDate}
+ * @throws {TypeError} when `v` is not a number
+ * @throws {RangeError} when not an integer, or beyond the range of a PlainDate, some 1e8 days
+ *   either way; so also for any bigint, as for `rtag_dt_epoch`
+ */
+function rtag_date_epoch(v) {
+  if ('bigint' === typeof v) _range_error()
+  if ('number' !== typeof v) _type_error()
+  return Temporal.PlainDate.from('1970-01-01').add({days: v}) // throws RangeError itself
+}
+
+/**
+ * Tag 1004: a date without a time, as an RFC 3339 full-date string, e.g. `1980-12-08`. A
+ * PlainDate requires `Temporal`, and a calendar other than ISO is not kept; a string is
+ * written as-is, unchecked.
+ * @param {CBOR_PlainDate | string} v
+ * @returns {CBOR_Atom}
+ * @throws {TypeError} for anything else, such as a Date
+ * @throws {RangeError} for a PlainDate outside the years 0000..9999, which RFC 3339 cannot
+ *   represent
+ */
+function tag_date_str(v) {
+  if ('string' !== typeof v) {
+    v = _iso_date(v).toString()
+    if (v.length > 10) throw new RangeError() // RFC 3339 has no expanded years, e.g. +010000
+  }
+  return [0xd9, 3, 0xec, text(v)]
+}
+
+/**
+ * Date from the content of tag 1004: exactly the RFC 3339 full-date form, not the others that
+ * `Temporal.PlainDate.from` accepts, such as `19801208`, or with a time. Requires `Temporal`.
+ * @param {string} v
+ * @returns {CBOR_PlainDate}
+ * @throws {TypeError} when `v` is not a string
+ * @throws {RangeError} for any other string, and a day that does not exist
+ */
+const rtag_date_str = v => /^\d{4}-\d\d-\d\d$/.test(_need_text(v))
+  ? Temporal.PlainDate.from(v) // throws RangeError for February 30
+  : _range_error()
 
 
 //////////////////////////////////////////////////////
@@ -217,6 +297,69 @@ function rtag_cbor(v) {
 
 
 //////////////////////////////////////////////////////
+// Tag 63: embedded CBOR sequence (RFC 8742)
+
+/**
+ * Tag 63: encoded CBOR sequence, wrapped in a byte string. As `tag_cbor`, but for any number
+ * of serialized items, one after the other, also none. Takes their bytes, unchecked and not
+ * copied, e.g. `tag_cbor_seq(as_bytes(list.map(v => encode(v))))`.
+ * @param {Uint8Array | ArrayBuffer} v the serialized items to embed
+ * @returns {CBOR_Atom}
+ * @throws {TypeError} for anything else, such as other atoms
+ */
+const tag_cbor_seq = v => [0xd8, 63, bytes(v)]
+
+/**
+ * The items embedded in the content of tag 63, decoded, as an array. As `rtag_cbor`: with the
+ * values of `r_any_std`, and not in `lut_basic`. With a decoder of your own:
+ *
+ *     const r_mine = r_any_std.with({tag: by_tag(lut_basic, [
+ *       [63, u8 => [...iter_decode_with(r_mine, u8)]]])})
+ *
+ * @param {Uint8Array} v
+ * @returns {any[]}
+ * @throws {TypeError} when `v` is not a Uint8Array
+ * @throws {SyntaxError} for malformed or truncated input, as a `CBOR_Error`, with positions
+ *   in `v`, not in the input around it
+ */
+const rtag_cbor_seq = v => [...iter_decode_with(r_any_std, _need_bytes(v))]
+
+
+//////////////////////////////////////////////////////
+// Tag 258: sets
+
+/**
+ * Tag 258: mathematical finite set, as an array of its items, each encoded by `fn`, as for
+ * `array`. In iteration order, not sorted. Any other iterable is written the same, unchecked,
+ * though duplicates are not valid.
+ *
+ *     tag_set(new Set([1, 2]), int)    // d9 01 02 82 01 02
+ *
+ * `encode` writes a Set as an array, without the tag. To have it, add to `obj_types`:
+ * `[Set, tag_set]`.
+ * @template T
+ * @param {ReadonlySet<T>} v
+ * @param {(v: T) => CBOR_Atom} fn item encoder
+ * @returns {CBOR_Atom}
+ */
+const tag_set = (v, fn) => [0xd9, 1, 2, array(v, fn)]
+
+/**
+ * Set from the content of tag 258, an array. Items that JavaScript can't tell apart, such as
+ * duplicates, or 1 and 1.0, are merged silently, as duplicate keys of a map are; but objects,
+ * such as arrays and byte strings, are compared by identity, so never merged.
+ *
+ * Other content that readers give as an array, such as a tag, `['tag', n, content]`, or a
+ * simple value, is not valid either, but is taken for one.
+ * @template T
+ * @param {readonly T[]} v
+ * @returns {Set<T>}
+ * @throws {TypeError} when `v` is not an array
+ */
+const rtag_set = v => Array.isArray(v) ? new Set(v) : _type_error()
+
+
+//////////////////////////////////////////////////////
 // Tag 55799: self-described CBOR
 
 /**
@@ -256,6 +399,35 @@ const tag_uri = v => [0xd8, 32, text(''+v)]
  * @throws {TypeError} when `v` is not a string, or not an absolute URL
  */
 const rtag_uri = v => new URL(v)
+
+
+//////////////////////////////////////////////////////
+// Tag 37: UUID
+
+/**
+ * Tag 37: UUID (RFC 9562), as its 16 bytes. Takes the usual text of 36 characters, in either
+ * case, e.g. from `randomUUID()`. Requires `Uint8Array.fromHex`.
+ * @param {string} v
+ * @returns {CBOR_Atom}
+ * @throws {TypeError} when `v` is not a string
+ * @throws {RangeError} for any other string, also with braces or `urn:uuid:`
+ */
+const tag_uuid = v => /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i.test(_need_text(v))
+  ? [0xd8, 37, bytes(U8.fromHex(v.replaceAll('-', '')))]
+  : _range_error()
+
+/**
+ * UUID from the content of tag 37, as lowercase text. Any 16 bytes: the version and variant
+ * are not checked. Not in `lut_basic`: add it as `[[37, rtag_uuid]]`. Requires
+ * `Uint8Array.prototype.toHex`.
+ * @param {Uint8Array} v
+ * @returns {string}
+ * @throws {TypeError} when `v` is not a Uint8Array
+ * @throws {RangeError} when not 16 bytes long
+ */
+const rtag_uuid = v => 16 === _need_bytes(v).length
+  ? v.toHex().replace(/(.{8})(.{4})(.{4})(.{4})/, '$1-$2-$3-$4-')
+  : _range_error()
 
 
 //////////////////////////////////////////////////////
@@ -324,8 +496,9 @@ function rtag_typed_array(u8buf, n) {
 // All together
 
 /**
- * Decoders of the small tags, for `by_tag`: dates, bignums and URIs. Not `rtag_cbor`, for
- * tag 24: add it as `[[24, rtag_cbor]]`.
+ * Decoders of the small tags, for `by_tag`: dates with a time, bignums, URIs and sets. Not
+ * `rtag_cbor`, for tag 24, `rtag_uuid`, for 37, nor `rtag_cbor_seq`, for 63: add them as
+ * `[[24, rtag_cbor]]`. Nor `lut_date`, which needs `Temporal`.
  * @type {CBOR_TagTable}
  */
 const lut_basic = [
@@ -333,6 +506,17 @@ const lut_basic = [
   [1, rtag_dt_epoch],
   [2, rtag_bignum], [3, rtag_bignum],
   [32, rtag_uri],
+  [258, rtag_set],
+]
+
+/**
+ * Decoders of dates without a time, for `by_tag`. Apart from `lut_basic`, and not in
+ * `as_tag_common`, as they require `Temporal`, which not every supported browser has.
+ * @type {CBOR_TagTable}
+ */
+const lut_date = [
+  [100, rtag_date_epoch],
+  [1004, rtag_date_str],
 ]
 
 /**
@@ -350,8 +534,8 @@ const lut_typed_array = /* @__PURE__ */ [
  * that adds `decode_tag()` to the tags in the tables given, the last of which wins for a tag
  * that is in several. The tag itself stays `['tag', n, content]`.
  *
- *     const r_mine = r_any_std.with({tag: by_tag(lut_basic, [[100, days => new Date(days * 864e5)]])})
- *     r_mine(c).decode_tag()    // at c1 00: 1970-01-01T00:00:00.000Z
+ *     const r_mine = r_any_std.with({tag: by_tag(lut_basic, [[24, rtag_cbor]])})
+ *     r_mine(c).decode_tag()    // at d8 18 41 05: 5
  *
  * So bad content of a tag does not stop reading the rest: only `decode_tag()` throws for it.
  * A decoder is called with the content and the tag number. Tags inside the content are not
@@ -379,14 +563,19 @@ const as_tag_common = /* @__PURE__ */ by_tag(lut_basic, lut_typed_array)
 export {
   bigtag,
 
-  lut_basic, lut_typed_array,
+  lut_basic, lut_date, lut_typed_array,
   by_tag, as_tag_common,
 
   tag_dt_str, rtag_dt_str,
   tag_dt_epoch, rtag_dt_epoch,
+  tag_date_epoch, rtag_date_epoch,
+  tag_date_str, rtag_date_str,
   tag_bignum, rtag_bignum,
   tag_cbor, rtag_cbor,
+  tag_cbor_seq, rtag_cbor_seq,
+  tag_set, rtag_set,
   tag_self_describe, rtag_self_describe,
   tag_uri, rtag_uri,
+  tag_uuid, rtag_uuid,
   tag_typed_array, rtag_typed_array,
 }

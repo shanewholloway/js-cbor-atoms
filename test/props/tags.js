@@ -1,16 +1,17 @@
 // Properties of tags.js: decoders against their encoders, and independent oracles.
 import * as fc from 'fast-check'
 import * as assert from '../assert.js'
-import { flat_bytes, encode } from '../../src/encoder.js'
+import { flat_bytes, as_bytes, encode, text } from '../../src/encoder.js'
 import { cbor_cursor, r_tag, r_end, r_any_std } from '../../src/decoder.js'
 import {
-  by_tag, lut_basic, lut_typed_array,
+  by_tag, lut_basic, lut_date, lut_typed_array,
+  tag_date_epoch, rtag_date_epoch, tag_date_str, rtag_date_str, tag_cbor_seq, rtag_cbor_seq, tag_set, rtag_set, tag_uuid, rtag_uuid,
   tag_dt_str, rtag_dt_str, tag_dt_epoch, rtag_dt_epoch, tag_bignum, rtag_bignum,
   tag_cbor, rtag_cbor, tag_uri, rtag_uri, tag_typed_array, rtag_typed_array,
 } from '../../src/tags.js'
 import { prop, any_bigint, be_bytes, date, decoded, js_value, U64_MAX } from './arbitraries.js'
 
-const add = by_tag(lut_basic, lut_typed_array, [[24, rtag_cbor]]), at_once = z => add(z).decode_tag ? z.decode_tag() : z
+const add = by_tag(lut_basic, lut_date, lut_typed_array, [[24, rtag_cbor], [37, rtag_uuid], [63, rtag_cbor_seq]]), at_once = z => add(z).decode_tag ? z.decode_tag() : z
 const r_values = r_any_std.with({ tag: at_once })
 /** Both ways to read a tag: by the table, and by hand. */
 function both(atom, rtag) {
@@ -44,6 +45,27 @@ export const pairs = {
   }),
   'tag 24: any item': prop(js_value, x => {
     for (const v of both(tag_cbor(encode(x)), rtag_cbor)) assert.expect(v, decoded(x))
+  }),
+  'tag 37: any UUID, in either case': prop(fc.uuid(), fc.boolean(), (s, upper) => {
+    for (const v of both(tag_uuid(upper ? s.toUpperCase() : s), rtag_uuid)) assert.equal(v, s)
+  }),
+  'tag 63: any items': prop(fc.array(js_value, { maxLength: 5 }), list => {
+    for (const v of both(tag_cbor_seq(as_bytes(list.map(x => encode(x)))), rtag_cbor_seq)) assert.expect(v, list.map(x => decoded(x)))
+  }),
+  'tag 100: any day that a PlainDate has': prop(fc.integer({ min: -1e8, max: 1e8 }), days => {
+    const want = new Date(days * 864e5).toISOString().slice(0, -14), d = Temporal.PlainDate.from(want)
+    for (const v of both(tag_date_epoch(d), rtag_date_epoch)) assert.equal(v.toString(), want)
+    assert.equal(rtag_date_epoch(days).toString(), want)
+  }),
+  'tag 1004: any day in the years 0000..9999': prop(date, day => {
+    const want = day.toISOString().slice(0, 10)
+    for (const v of both(tag_date_str(Temporal.PlainDate.from(want)), rtag_date_str)) assert.equal(v.toString(), want)
+  }),
+  'tag 258: any text, with duplicates merged': prop(fc.array(fc.string({ unit: 'binary', maxLength: 2 })), items => {
+    for (const v of both(tag_set(items, text), rtag_set)) {
+      assert.ok(v instanceof Set)
+      assert.expect([...v], items.filter((s, i) => i === items.indexOf(s)))
+    }
   }),
   'tag 32: any URL': prop(fc.webUrl({ withQueryParameters: true, withFragments: true }), s => {
     for (const v of both(tag_uri(s), rtag_uri)) assert.equal(v.href, new URL(s).href)

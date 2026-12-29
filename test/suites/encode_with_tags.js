@@ -2,10 +2,12 @@
 // What it shares with encoder_core.js is covered by encode.js, which runs its
 // tables against both modules.
 import * as assert from '../assert.js'
+import { skip } from '../harness.js'
 import * as lean from '../../src/encoder_core.js'
 import * as tagged from '../../src/encoder.js'
 import {
   encode, bind_encoder, by_typenames, tag_bignum, bigtag, int, text, v_null,
+  tag_date_str, tag_date_epoch, tag_cbor_seq, tag_set, tag_uuid,
   tag_dt_str, tag_dt_epoch, tag_cbor, tag_uri, tag_self_describe, tag_typed_array,
 } from '../../src/encoder.js'
 
@@ -49,6 +51,7 @@ export const superset = {
 // Tag helpers
 
 const hex_of = s => assert.hex(new TextEncoder().encode(s))
+const with_temporal = fn => globalThis.Temporal ? fn : skip('needs Temporal')
 export const tag_helpers = {
   'tag_dt_str(string) is written as-is': () =>
     assert.bytes(tag_dt_str('2013-03-21T20:04:00Z'), 'c074' + hex_of('2013-03-21T20:04:00Z')),
@@ -68,6 +71,21 @@ export const tag_helpers = {
     for (const v of [null, undefined, int(1), text('IETF'), 'IETF', Uint16Array.of(1)])
       assert.throws(() => tag_cbor(v), TypeError)
   },
+  // examples of RFC 8943 §1.1.1
+  'tag_date_epoch(PlainDate), before and after 1970': with_temporal(() => {
+    assert.bytes(tag_date_epoch(Temporal.PlainDate.from('1940-10-09')), 'd8643929b3')
+    assert.bytes(tag_date_epoch(Temporal.PlainDate.from('1980-12-08')), 'd864190f9a')
+  }),
+  'tag_date_str(PlainDate)': with_temporal(() =>
+    assert.bytes(tag_date_str(Temporal.PlainDate.from('1940-10-09')), 'd903ec6a' + hex_of('1940-10-09'))),
+  'tag_date_str(string) is written as-is': () => assert.bytes(tag_date_str('1980-12-08'), 'd903ec6a' + hex_of('1980-12-08')),
+  'tag_cbor_seq(bytes)'() {
+    assert.bytes(tag_cbor_seq(Uint8Array.of(1, 0x61, 0x61)), 'd83f43016161')
+    assert.bytes(tag_cbor_seq(new ArrayBuffer(0)), 'd83f40')
+    assert.throws(() => tag_cbor_seq([1]), TypeError)
+  },
+  'tag_set(Set, item encoder)': () => assert.bytes(tag_set(new Set([1, 2, 3]), int), 'd9010283010203'), // of its spec
+  'tag_uuid(text)': () => assert.bytes(tag_uuid('F81d4fae-7dec-11d0-a765-00a0c91e6bf6'), 'd82550f81d4fae7dec11d0a76500a0c91e6bf6'),
   'tag_uri(string or URL)'() {
     assert.bytes(tag_uri('http://www.example.com'), 'd82076' + hex_of('http://www.example.com'))
     assert.bytes(tag_uri(new URL('http://a.example/b')), 'd82072' + hex_of('http://a.example/b'))
@@ -180,7 +198,7 @@ class Point { constructor(x) { this.x = x } }
 const epoch_dates = bind_encoder({
   __proto__: by_typenames,
   object(o, fn) {
-    return o instanceof Point ? [tagged.tag(100), fn(o.x)]
+    return o instanceof Point ? [tagged.tag(102), fn(o.x)]
       : o instanceof Date ? tag_dt_epoch(o)
       : super.object(o, fn)
   },
@@ -188,7 +206,7 @@ const epoch_dates = bind_encoder({
 export const proto_overrides = {
   'overrides take precedence, and super.object keeps the tags': () =>
     assert.bytes(epoch_dates([new Point(1), new Date(1000), Int8Array.of(1)]),
-      '83d86401c101d8484101'),
+      '83d86601c101d8484101'),
   'super.object keeps cycle detection'() {
     const cyc = [new Date(0)]; cyc.push({ cyc })
     assert.throws(() => epoch_dates(cyc), TypeError)

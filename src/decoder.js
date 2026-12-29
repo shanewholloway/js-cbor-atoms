@@ -2,7 +2,7 @@ import { decode_with, iter_decode_with, r_any_std, as_obj } from './decoder_core
 import { as_tag_common } from './tags.js'
 
 // Any item or document. Common tags have a `decode_tag()` that converts them: to a Date,
-// URL, BigInt or typed array.
+// URL, BigInt, Set or typed array.
 // Over the atoms of decoder_core.js and the decoders of tags.js, which this includes in
 // full. For tags as they are, and a smaller bundle, use `r_any_std` of decoder_core.js.
 export * from './decoder_core.js'
@@ -10,7 +10,7 @@ export * from './tags.js'
 
 /**
  * Any one item, as `r_any_std`, and with a `decode_tag()` on common tags: dates, bignums,
- * URIs and typed arrays; see `by_tag`. What `decode` uses. For other tags:
+ * URIs, sets and typed arrays; see `by_tag`. What `decode` uses. For other tags:
  *
  *     r_any.with({tag: by_tag(lut_basic, [[24, rtag_cbor]])})
  */

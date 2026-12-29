@@ -76,8 +76,12 @@ description = "Check what tree-shaking leaves of pointed imports, and its size (
 run = "bun scripts/test-shake.mjs"
 
 [tasks."test:types"]
-description = "Type-check the JSDoc without writing types/"
-run = "bun check"
+description = "Type-check the JSDoc, and the declarations for a lib without Temporal (writes types/)"
+run = [
+  "bun check",
+  "bun scripts/build-types.mjs",
+  "bun check --lib es2025,dom types/*.d.ts types/cose/*.d.ts",
+]
 
 [tasks."test:all"]
 description = "Run unit tests across every runtime, and check types"

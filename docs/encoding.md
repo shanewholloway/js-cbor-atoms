@@ -46,7 +46,7 @@ decode.decode(encode.encode([1, 2]))    // [1, 2]
 | other numbers, and -0 | float: 32 bits when exact, else 64 |
 | strings | text string; lone surrogates throw `TypeError` |
 | `Uint8Array`, `ArrayBuffer`, `DataView` | byte string |
-| arrays, `Set` | array |
+| arrays, `Set` | array; see [Sets](./tags.md#sets) for a tag that tells them apart |
 | `Map`, plain objects | map, in iteration order |
 | `undefined`, functions, symbols | undefined |
 | instances of other classes | throw `TypeError`, see [Your own types](#your-own-types) |
@@ -109,7 +109,7 @@ without the final `flat_bytes`. Use it to compose with other atoms:
 ```js
 import { flat_bytes, encode, tag } from 'cbor-atoms/encoder_core.js'
 
-flat_bytes(tag(100), encode.enc([1, 2]))   // d8 64 82 01 02
+flat_bytes(tag(41), encode.enc([1, 2]))   // d8 29 82 01 02, a homogeneous array
 ```
 
 ### Smaller bundles

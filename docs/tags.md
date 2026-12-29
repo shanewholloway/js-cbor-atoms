@@ -11,18 +11,25 @@ the ones you import end up in your bundle:
 | 2, 3 | `tag_bignum(v)` | `BigInt`; [untagged](#bignums) when it fits 64 bits | `rtag_bignum(bytes, n)` | `BigInt` |
 | 24 | `tag_cbor(u8)` | an encoded item, as a `Uint8Array` or `ArrayBuffer` | `rtag_cbor(bytes)` | the item, decoded |
 | 32 | `tag_uri(v)` | `URL` or string | `rtag_uri(text)` | `URL` |
+| 37 | `tag_uuid(text)` | UUID, as text | `rtag_uuid(bytes)` | the text, in lowercase |
+| 63 | `tag_cbor_seq(u8)` | any number of encoded items, as a `Uint8Array` or `ArrayBuffer` | `rtag_cbor_seq(bytes)` | array of the items, decoded |
 | 64 to 86 | `tag_typed_array(v)` | typed array | `rtag_typed_array(bytes, n)` | typed array |
+| 100 | `tag_date_epoch(v)` | `Temporal.PlainDate` | `rtag_date_epoch(number)` | `Temporal.PlainDate` |
+| 258 | `tag_set(v, fn)` | `Set`, and an encoder for its items | `rtag_set(array)` | `Set` |
+| 1004 | `tag_date_str(v)` | `Temporal.PlainDate` or string | `rtag_date_str(text)` | `Temporal.PlainDate` |
 | 55799 | `tag_self_describe(atom)` | any item, marked as CBOR | `rtag_self_describe` | the item, as it is |
 
 Encoders return atoms, so finish with `flat_bytes`. `cbor-atoms/encoder.js` exports them too,
-and its `encode` uses them. `cbor-atoms/decoder.js` exports all of this module, and its `decode`
+and its `encode` uses those for dates with a time, bignums, URLs and typed arrays. `cbor-atoms/decoder.js` exports all of this module, and its `decode`
 uses the decoders.
 
 Tags 17 and 18, for authenticated and signed messages, and 61, for tokens, have modules of their
 own: see [COSE](./cose.md).
 
 For any other tag, write the header with `tag(n)`, or `bigtag(n)` when the tag number is a
-`BigInt`, followed by the content.
+`BigInt`, followed by the content. [`generic_object.js`](../examples/generic_object.js) does so for
+tag 27, which holds an object of a class of your own, by name: it writes them with an encoder, and
+reads them with a decoder that builds only the types on its list.
 
 ## Data of a known shape
 
@@ -57,8 +64,8 @@ rtag_typed_array(r_bytes(c), n)   // Float32Array [1.5]
 ## Data of any shape
 
 `decode` and the `r_any` readers of `cbor-atoms/decoder.js` give every tag as `['tag', n, content]`.
-Those in the table above, but [24](#embedded-cbor) and 55799, also have a `decode_tag()` that converts
-them:
+Those in the table above also have a `decode_tag()` that converts them, but not [24 and
+63](#embedded-cbor), [37](#uuids), [100 and 1004](#dates-without-a-time), and 55799:
 
 ```js
 import { encode } from 'cbor-atoms/encoder.js'
@@ -74,17 +81,18 @@ It converts each time you call it, and is there only for a tag that has a decode
 
 To choose the tags, make a [reader](./reading_atoms.md#parts-of-any-shape) whose `tag` function is
 from `by_tag`. It takes any number of tables, each an array of pairs of a tag number and a decoder;
-the last wins for a tag that is in several. `lut_basic` is for dates, bignums and URLs, and
-`lut_typed_array` for typed arrays; `as_tag_common` is `by_tag` of both, as `r_any` has:
+the last wins for a tag that is in several. `lut_basic` is for dates with a time, bignums,
+URLs and sets, and `lut_typed_array` for typed arrays; `as_tag_common` is `by_tag` of both, as
+`r_any` has. `lut_date` is for dates without a time:
 
 ```js
 import { cbor_cursor, r_any_std } from 'cbor-atoms/decoder_core.js'
-import { by_tag, lut_basic } from 'cbor-atoms/tags.js'
+import { by_tag, lut_basic, lut_date, rtag_cbor } from 'cbor-atoms/tags.js'
 
 const r_mine = r_any_std.with({
-  tag: by_tag(lut_basic, [[100, days => new Date(days * 864e5)]]),
+  tag: by_tag(lut_basic, lut_date, [[24, rtag_cbor]]),
 })
-r_mine(cbor_cursor(Uint8Array.of(0xd8, 100, 1))).decode_tag()   // 1970-01-02T00:00:00.000Z
+r_mine(cbor_cursor(Uint8Array.of(0xd8, 100, 1))).decode_tag()   // Temporal.PlainDate 1970-01-02
 ```
 
 A decoder is called with the content and the tag number. Tags inside the content are not
@@ -112,13 +120,14 @@ The decoders, and so `decode_tag()`, throw for content they cannot convert:
 
 | error | when |
 |---|---|
-| `TypeError` | content that should be bytes or a number is not, or is not a URL |
+| `TypeError` | content of the wrong type, such as text where bytes should be; or not a URL |
 | `RangeError` | the value is not valid; or the decoder is not for that tag number |
 
-`rtag_cbor` also throws `SyntaxError`, as `decode` does.
+`rtag_cbor` and `rtag_cbor_seq` also throw `SyntaxError`, as `decode` does.
 
 The chunks that `r_any_basic` gives for a [string in chunks](./reading_atoms.md#strings-in-chunks)
-are an array, and so the wrong type. Make your reader from `r_any_std`, which joins them.
+are an array, and so the wrong type, except for [tag 258](#sets), which takes any array. Make your
+reader from `r_any_std`, which joins them.
 
 ## Dates
 
@@ -136,6 +145,32 @@ A `Date` holds less than these tags can:
   there is nothing to convert.
 
 If any of this matters, use the string or number itself.
+
+## Dates without a time
+
+A birthday is a date without a time, and so without a time zone. [RFC 8943][] has two tags for it,
+which are alike but for the form, as tags 0 and 1 are: 100 is compact, a number of days since
+1970-01-01, and 1004 readable, a string:
+
+```js
+import { flat_bytes } from 'cbor-atoms/encoder_core.js'
+import { tag_date_epoch, tag_date_str, rtag_date_epoch } from 'cbor-atoms/tags.js'
+
+let day = Temporal.PlainDate.from('1980-12-08')
+flat_bytes(tag_date_epoch(day))   // d8 64 19 0f 9a
+flat_bytes(tag_date_str(day))     // d9 03 ec 6a 31 39 38 30 ..
+rtag_date_epoch(3994)             // Temporal.PlainDate 1980-12-08
+```
+
+- They need [`Temporal`][], which is newer than the rest of what this library uses. So they are not
+  in `lut_basic`, and `decode` leaves these tags as they are: add `lut_date` as
+  [above](#data-of-any-shape). Without `Temporal`, the functions throw `ReferenceError`, but for a
+  string given to `tag_date_str`.
+- The encoders refuse a `Date`, with a `TypeError`: which day it is depends on the time zone.
+- The tags are for ISO dates, so a `PlainDate` with another calendar is written as the same day in
+  the ISO calendar.
+- `rtag_date_str` accepts only `YYYY-MM-DD`, and throws `RangeError` for a day that does not exist.
+  `tag_date_str` writes a string unchecked, as `tag_dt_str` does.
 
 ## Bignums
 
@@ -181,11 +216,72 @@ z.decode_tag().decode_tag()   // 1970-01-01T00:00:00.000Z
 The positions in a `SyntaxError` from `rtag_cbor` are in the embedded bytes, so give
 [`cbor_explain`](./reading_atoms.md#errors-and-limits) those, not the whole input.
 
+### Sequences
+
+Tag 63 is the same for a [CBOR sequence][RFC 8742]: any number of items, one after the other, also
+none. `tag_cbor_seq` takes their bytes, joined, and `rtag_cbor_seq` gives an array:
+
+```js
+import { encode, as_bytes, flat_bytes, tag_cbor_seq } from 'cbor-atoms/encoder.js'
+import { rtag_cbor_seq } from 'cbor-atoms/tags.js'
+
+let u8 = as_bytes([1, 'a'].map(v => encode(v)))   // 01 61 61
+flat_bytes(tag_cbor_seq(u8))                      // d8 3f 43 01 61 61
+rtag_cbor_seq(u8)                                 // [1, 'a']
+```
+
+It is not in `lut_basic` either. For a reader of your own, as above, use
+`[63, u8 => [...iter_decode_with(r_mine, u8)]]`.
+
+## Sets
+
+`encode` writes a `Set` as a plain array. [Tag 258][] around the array says that it is a set, so that
+it comes back as one. To always write it, add `tag_set` to your encoder:
+
+```js
+import { bind_encoder, by_typenames, obj_types, tag_set } from 'cbor-atoms/encoder.js'
+import { decode } from 'cbor-atoms/decoder.js'
+
+const encode = bind_encoder({ __proto__: by_typenames, obj_types: [...obj_types, [Set, tag_set]] })
+
+let u8 = encode(new Set(['a', 'b']))   // d9 01 02 82 61 61 61 62
+decode(u8).decode_tag()                // Set {'a', 'b'}
+```
+
+When you know the shape, give the encoder of the items, as for `array`: `tag_set(v, int)`.
+Any other iterable than a `Set` is written unchecked, with any duplicates.
+
+Items that JavaScript can't tell apart, such as duplicates, which are not valid, or 1 and the float
+1.0, are merged silently by `rtag_set`, as duplicate keys are in maps. Objects are compared by
+identity, so arrays, maps, byte strings and tags are never merged, even with the same content.
+
+Readers give some other items as an array too: a tag, an unassigned simple value, and with
+`r_any_basic` also a map, and a string in chunks. None is valid as the content of tag 258, but
+`rtag_set` cannot tell, and gives a set of the parts.
+
 ## URLs
 
 `rtag_uri` uses `new URL`, which normalizes: `http://a.example` becomes `http://a.example/`. If you
 need the exact text, for example to compare it, use that instead. A relative reference throws
 `TypeError`.
+
+## UUIDs
+
+`tag_uuid` turns the 36 characters of a UUID into its 16 bytes, and `rtag_uuid` turns them back:
+
+```js
+import { flat_bytes } from 'cbor-atoms/encoder_core.js'
+import { tag_uuid } from 'cbor-atoms/tags.js'
+
+flat_bytes(tag_uuid('f81d4fae-7dec-11d0-a765-00a0c91e6bf6'))   // d8 25 50 f8 1d 4f ae ..
+```
+
+Both throw `RangeError` for any other form or length. Uppercase is accepted, but comes back as
+lowercase. The version of the UUID is not checked. `encode` cannot tell a UUID from other text, so
+writes one as a string: use `tag_uuid` where you know that it is one.
+
+`rtag_uuid` is not in `lut_basic`, so `decode` leaves the tag as it is. Add it to a reader of your
+own: `by_tag(lut_basic, [[37, rtag_uuid]])`.
 
 ## Typed arrays
 
@@ -198,6 +294,10 @@ It throws `RangeError` when the length is not a multiple of the element size, an
 have no JavaScript type: 76, which is reserved, and 83 and 87, for 128-bit floats.
 `lut_typed_array` leaves those three out, so they have no `decode_tag()`.
 
+ [`Temporal`]: https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Temporal
+ [Tag 258]: https://github.com/input-output-hk/cbor-sets-spec/blob/master/CBOR_SETS.md
  [RFC 3339]: https://www.rfc-editor.org/info/rfc3339/
+ [RFC 8742]: https://www.rfc-editor.org/info/rfc8742/
  [RFC 8746]: https://www.rfc-editor.org/info/rfc8746/
+ [RFC 8943]: https://www.rfc-editor.org/info/rfc8943/
  [RFC 8949]: https://www.rfc-editor.org/info/rfc8949/

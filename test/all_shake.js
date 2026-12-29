@@ -83,12 +83,14 @@ const DECODER = {
 }
 const TAG_ENCODER = {
   tag_self_describe: 55, tag_uri: 455, tag_cbor: 510, tag_dt_str: 540,
+  tag_date_str: 660, tag_date_epoch: 485, tag_cbor_seq: 510, tag_set: 430, tag_uuid: 710,
   tag_dt_epoch: 715, tag_typed_array: 735, bigtag: 495, tag_bignum: 710,
 }
 const TAGS = {
   ...TAG_ENCODER,
-  by_tag: 155, as_tag_common: 1400, rtag_dt_str: 390, rtag_dt_epoch: 255, rtag_bignum: 230, rtag_cbor: 2395,
-  rtag_uri: 120, rtag_typed_array: 675, lut_basic: 1000, lut_typed_array: 900, rtag_self_describe: 40,
+  by_tag: 155, as_tag_common: 1550, rtag_dt_str: 390, rtag_dt_epoch: 255, rtag_bignum: 230, rtag_cbor: 2395,
+  rtag_uri: 120, rtag_typed_array: 675, rtag_date_str: 205, rtag_date_epoch: 225, rtag_cbor_seq: 2395, rtag_set: 100, rtag_uuid: 240,
+  lut_basic: 1000, lut_date: 375, lut_typed_array: 900, rtag_self_describe: 40,
 }
 const BUDGETS = {
   encoder_core: ENCODER,
@@ -137,30 +139,34 @@ export const budgets = Object.fromEntries(Object.entries(MODULES).map(([module, 
 const ENCODES = ['by_typenames', 'encode', 'encode_tagged', 'default']
 // feature -> [text in the bundle, the only encoder.js exports with it]
 const FEATURES = {
-  'UTF-8 encoding': ['TextEncoder', ['text', 'ind_text', 'tag_dt_str', 'tag_uri', 'obj', 'obj_types', ...ENCODES]],
+  'UTF-8 encoding': ['TextEncoder', ['text', 'ind_text', 'tag_dt_str', 'tag_date_str', 'tag_uri', 'obj', 'obj_types', ...ENCODES]],
   'typed array tags': ['BigUint64Array', ['tag_typed_array', 'obj_types', ...ENCODES]],
   'date strings': ['toISOString', ['tag_dt_str', 'obj_types', ...ENCODES]],
   'epoch dates': ['getTime', ['tag_dt_epoch']],
-  'bignums': ['fromHex', ['tag_bignum', ...ENCODES]],
+  'dates without a time': ['Temporal', ['tag_date_str', 'tag_date_epoch']],
+  'bignums and UUIDs': ['fromHex', ['tag_bignum', 'tag_uuid', ...ENCODES]],
   'half floats': ['setFloat16', ['f16']],
   'encoding by typeof': ['symbol:', ENCODES],
   'object traversal': ['Object.entries', ['map', 'map_list', 'obj', 'obj_types', ...ENCODES]],
 }
-// the same, for tags.js: encoders, then decoders, which are never in one another
+// the same, for tags.js: encoders, then decoders, which are never in one another; but
+// `Temporal` is in both
 const TAG_FEATURES = {
-  'UTF-8 encoding': ['TextEncoder', ['tag_dt_str', 'tag_uri']],
+  'UTF-8 encoding': ['TextEncoder', ['tag_dt_str', 'tag_date_str', 'tag_uri']],
   'epoch dates': ['getTime', ['tag_dt_epoch']],
-  'bignums': ['fromHex', ['tag_bignum']],
+  'dates without a time': ['Temporal', ['tag_date_str', 'tag_date_epoch', 'rtag_date_str', 'rtag_date_epoch', 'lut_date']],
+  'bignums and UUIDs': ['fromHex', ['tag_bignum', 'tag_uuid']],
   'typed array tags': ['BigUint64Array:', ['tag_typed_array']],
 }
 const RTAG_FEATURES = {
   'reading date strings': ['padEnd', ['rtag_dt_str', 'lut_basic', 'as_tag_common']],
   'reading epoch dates': ['Math.round', ['rtag_dt_epoch', 'lut_basic', 'as_tag_common']],
-  'reading bignums': ['toHex', ['rtag_bignum', 'lut_basic', 'as_tag_common']],
+  'reading bignums and UUIDs': ['toHex', ['rtag_bignum', 'rtag_uuid', 'lut_basic', 'as_tag_common']],
+  'reading sets': ['new Set(', ['rtag_set', 'lut_basic', 'as_tag_common']],
   'reading URIs': ['new URL(', ['rtag_uri', 'lut_basic', 'as_tag_common']],
   'reading typed arrays': ['globalThis.Float16Array', ['rtag_typed_array', 'lut_typed_array', 'as_tag_common']],
-  'reading any item': ['MAX_SAFE_INTEGER', ['rtag_cbor']],
-  'UTF-8 decoding': ['TextDecoder', ['rtag_cbor']],
+  'reading any item': ['MAX_SAFE_INTEGER', ['rtag_cbor', 'rtag_cbor_seq']],
+  'UTF-8 decoding': ['TextDecoder', ['rtag_cbor', 'rtag_cbor_seq']],
 }
 // the same, for decode_diag.js
 const DIAG_FEATURES = {
@@ -221,6 +227,9 @@ export const features = {
   ...Object.fromEntries(Object.entries({ ...TAG_FEATURES, ...RTAG_FEATURES }).map(([feature, [text, names]]) =>
     [`tags.js, ${feature}: only in ${names.join(', ')}`, async () =>
       assert.equal(await exports_with('tags', text), [...names].sort().join())])),
+  async 'decode never needs Temporal'() {
+    assert.equal(await exports_with('decoder', 'Temporal'), await exports_with('tags', 'Temporal'))
+  },
   async 'encoder.js never includes what reads tags'() {
     for (const [text] of Object.values(RTAG_FEATURES))
       assert.equal(await exports_with('encoder', text), '', text)
@@ -265,8 +274,8 @@ export const features = {
       assert.ok(!/\bcrypto\b(?!\.getRandomValues\()/i.test(text), name)
     }
   },
-  async 'encoder_core.js never includes typed array tags, dates or bignums'() {
-    for (const text of ['BigUint64Array', 'toISOString', 'getTime', 'fromHex'])
+  async 'encoder_core.js never includes typed array tags, dates, bignums or UUIDs'() {
+    for (const text of ['BigUint64Array', 'toISOString', 'getTime', 'Temporal', 'fromHex'])
       assert.equal(await exports_with('encoder_core', text), '', text)
   },
 }

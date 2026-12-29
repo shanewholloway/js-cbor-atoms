@@ -314,7 +314,7 @@ export const no_hooks = table([
 
 // bind_encoder: encoders by typeof kind, normally inheriting by_typenames.
 class Point { constructor(x) { this.x = x } }
-const point = (o, fn) => [atoms.tag(100), fn(o.x)]
+const point = (o, fn) => [atoms.tag(102), fn(o.x)]
 const with_super = {
   __proto__: by_typenames,
   object(o, fn) { return o instanceof Point ? point(o, fn) : super.object(o, fn) },
@@ -333,14 +333,14 @@ const encode_with = (value, proto) => bind_encoder(proto)(value)
 export const proto_overrides = {
   ...Object.fromEntries(Object.entries(PROTOS).flatMap(([name, proto]) => [
     [`${name}: applies to nested values`, () =>
-      assert.bytes(encode_with({ a: [new Point(1)] }, proto), 'a1616181d86401')],
+      assert.bytes(encode_with({ a: [new Point(1)] }, proto), 'a1616181d86601')],
     [`${name}: keeps cycle detection`, () => {
       const cyc = []; cyc.push(cyc)
       assert.throws(() => encode_with(cyc, proto), TypeError)
     }],
   ])),
   'overrides combine through the prototype chain': () =>
-    assert.bytes(encode_with([new Point(1), true], PROTOS['inherited from other overrides']), '82d86401f6'),
+    assert.bytes(encode_with([new Point(1), true], PROTOS['inherited from other overrides']), '82d86601f6'),
   'encode.enc gives the atoms of the same encoder'() {
     const nulls = bind_encoder(null_numbers)
     assert.ok(Array.isArray(nulls.enc([1])), 'expected atoms')
@@ -379,7 +379,7 @@ export const proto_overrides = {
   'the nearest class in obj_types wins, and 0 is unsupported'() {
     class Point2 extends Point {}
     const using = (...more) => ({ __proto__: by_typenames, obj_types: [...obj_types, [Point, point], ...more] })
-    assert.bytes(encode_with(new Point2(1), using()), 'd86401')
+    assert.bytes(encode_with(new Point2(1), using()), 'd86601')
     assert.bytes(encode_with(new Point2(1), using([Point2, () => atoms.v_null])), 'f6')
     assert.throws(() => encode_with(new Point2(1), using([Point2, 0])), TypeError)
   },

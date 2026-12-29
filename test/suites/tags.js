@@ -1,18 +1,20 @@
 // tags.js: each decoder with its encoder, by_tag and lut_common. The bytes that the
 // encoders write are covered by encode_with_tags.js.
 import * as assert from '../assert.js'
+import { skip } from '../harness.js'
 import { cat, from_hex, hex_bytes, utf8_text, array, map, tag, bytes_, text_ } from '../cbor.js'
 import * as encoder from '../../src/encoder.js'
 import * as tags from '../../src/tags.js'
-import { encode, flat_bytes, int, text, bytes } from '../../src/encoder.js'
+import { encode, flat_bytes, int, text, bytes, bind_encoder, by_typenames, obj_types } from '../../src/encoder.js'
 import {
-  cbor_cursor, decode, r_tag, r_text, r_bytes, r_end, scan, r_any_obj, iter_decode, decode_with, r_any_std, r_any_basic, as_obj,
+  cbor_cursor, decode, r_tag, r_text, r_bytes, r_end, scan, r_any_obj, iter_decode, iter_decode_with, decode_with, r_any_std, r_any_basic, as_obj,
 } from '../../src/decoder.js'
 import {
   bigtag, by_tag, as_tag_common,
   tag_dt_str, rtag_dt_str, tag_dt_epoch, rtag_dt_epoch, tag_bignum, rtag_bignum,
   tag_cbor, rtag_cbor, tag_uri, rtag_uri, tag_typed_array, rtag_typed_array, tag_self_describe, rtag_self_describe,
-  lut_basic, lut_typed_array,
+  tag_date_epoch, rtag_date_epoch, tag_date_str, rtag_date_str, tag_cbor_seq, rtag_cbor_seq, tag_set, rtag_set, tag_uuid, rtag_uuid,
+  lut_basic, lut_date, lut_typed_array,
 } from '../../src/tags.js'
 
 const r_std = r_any_std, decode_std = u8 => decode_with(r_std, u8)
@@ -136,6 +138,64 @@ export const dt_epoch = {
 
 
 //////////////////////////////////////////////////////
+// Dates without a time
+
+// from RFC 8943 §1.1.1, and others around 1970, leap days and the first and last years
+const DAYS = [['1940-10-09', -10676], ['1980-12-08', 3994], ['1970-01-01', 0], ['1969-12-31', -1], ['1970-01-02', 1],
+  ['2000-02-29', 11016], ['0000-01-01', -719528], ['0099-02-28', -683310], ['9999-12-31', 2932896]]
+const with_temporal = tests => globalThis.Temporal ? tests
+  : Object.fromEntries(Object.keys(tests).map(name => [name, skip('needs Temporal')]))
+const is_day = (got, want) => {
+  assert.ok(got instanceof Temporal.PlainDate)
+  assert.equal(got.toString(), want)
+}
+const NOT_DAY = () => [undefined, null, 0, 1n, true, {}, new Date(0), Temporal.PlainDateTime.from('1970-01-02T03:04'),
+  Temporal.ZonedDateTime.from('1970-01-02T03:04[UTC]'), Temporal.PlainYearMonth.from('1970-01')]
+
+export const date = with_temporal({
+  'round trip of both'() {
+    for (const [s, days] of DAYS) {
+      const d = Temporal.PlainDate.from(s)
+      is_day(read(tag_date_epoch(d), lut_date), s)
+      is_day(read(tag_date_str(d), lut_date), s)
+      is_day(read_known(tag_date_epoch(d), r_std, rtag_date_epoch), s)
+      is_day(read_known(tag_date_str(d), r_text, rtag_date_str), s)
+      is_day(rtag_date_epoch(days), s)
+      assert.expect(decode(flat_bytes(tag_date_epoch(d))).slice(), ['tag', 100, days])
+    }
+  },
+  'another calendar gives the same day'() {
+    const d = Temporal.PlainDate.from('1980-12-08').withCalendar('hebrew')
+    is_day(read(tag_date_epoch(d), lut_date), '1980-12-08')
+    is_day(read(tag_date_str(d), lut_date), '1980-12-08')
+  },
+  'the encoders throw TypeError for a Date, and types with a time'() {
+    throws_each(tag_date_epoch, TypeError, [...NOT_DAY(), '1970-01-01'])
+    throws_each(tag_date_str, TypeError, NOT_DAY())
+  },
+  'the first and last PlainDate, which only have an epoch form'() {
+    for (const [s, days] of [['-271821-04-19', -100000001], ['+275760-09-13', 100000000]]) {
+      const d = Temporal.PlainDate.from(s)
+      is_day(read(tag_date_epoch(d), lut_date), s)
+      is_day(rtag_date_epoch(days), s)
+      assert.throws(() => tag_date_str(d), RangeError)
+    }
+    throws_each(s => tag_date_str(Temporal.PlainDate.from(s)), RangeError, ['-000001-12-31', '+010000-01-01'])
+  },
+  'days that are not a number throw TypeError': () =>
+    throws_each(rtag_date_epoch, TypeError, [undefined, null, '0', true, [0], ['tag', 1, 0], new Uint8Array(1), {}, new Date(0)]),
+  'days that are not an integer, or out of range, throw RangeError': () =>
+    throws_each(rtag_date_epoch, RangeError, [0.5, NaN, Infinity, -Infinity, 1e8 + 1, -1e8 - 2, 2 ** 53, 1e300, 1n, 2n ** 60n]),
+  'content that is not text throws TypeError': () => throws_each(rtag_date_str, TypeError, [...NOT_TEXT, ['1970-01-01'], new String('1970-01-01')]),
+  'text that is not a full-date throws RangeError, also when PlainDate.from accepts it': () =>
+    throws_each(rtag_date_str, RangeError, ['', 'banana', '1980', '1980-12', '19801208', '1980-12-8', '+001980-12-08', '-000001-12-08',
+      '1980-12-08T00:00:00', '1980-12-08T00:00:00Z', '1980-12-08[u-ca=hebrew]', ' 1980-12-08', '1980-12-08\n', '\u0661980-12-08']),
+  'a day that does not exist throws RangeError': () =>
+    throws_each(rtag_date_str, RangeError, ['2023-02-30', '2023-02-29', '1900-02-29', '2023-00-01', '2023-13-01', '2023-01-00', '2023-04-31']),
+})
+
+
+//////////////////////////////////////////////////////
 // Bignums
 
 export const bignum = {
@@ -191,6 +251,89 @@ export const cbor = {
     assert.equal(err.i0, 2)
   },
   'content that is not bytes throws TypeError': () => throws_each(rtag_cbor, TypeError, NOT_BYTES),
+}
+
+export const cbor_seq = {
+  'round trip'() {
+    for (const list of [[], [1], [1, 'a', [1, [2, null]], new Map([[1, 'a']]), Uint8Array.of(1, 2)]]) {
+      const atom = tag_cbor_seq(cat(...list.map(v => encode(v))))
+      assert.expect(read(atom, { 63: rtag_cbor_seq }), list)
+      assert.expect(read_known(atom, r_bytes, rtag_cbor_seq), list)
+    }
+  },
+  'tags inside are left as they are, but for a reader of your own'() {
+    const u8 = flat_bytes(tag_cbor_seq(encode(new Date(0))))
+    assert.expect(rtag_cbor_seq(encode(new Date(0))), [['tag', 0, '1970-01-01T00:00:00.000Z']])
+    const r_mine = r_any_std.with({ tag: by_tag(lut_basic, [[63, u8 => [...iter_decode_with(r_mine, u8)]]]) })
+    assert.expect(decode_with(r_mine, u8).decode_tag()[0].decode_tag(), new Date(0))
+  },
+  'malformed or truncated items throw SyntaxError': () =>
+    throws_each(h => rtag_cbor_seq(from_hex(h)), SyntaxError, ['ff', '8201', '1c', '018201', '01ff']),
+  'content that is not bytes throws TypeError': () => throws_each(rtag_cbor_seq, TypeError, NOT_BYTES),
+}
+
+
+//////////////////////////////////////////////////////
+// Sets
+
+const is_set = (got, items) => {
+  assert.ok(got instanceof Set)
+  assert.expect([...got], items)
+}
+export const set = {
+  'round trip'() {
+    for (const items of [[], [1, 2, 3], ['a', 1, null, [1]], [[1], [1]], [NaN]]) {
+      const atom = tag_set(new Set(items), encode.enc)
+      is_set(read(atom), items)
+      is_set(read_known(atom, r_std, rtag_set), items)
+    }
+  },
+  'the item encoder is given only the item'() {
+    const calls = []
+    tag_set(new Set(['a']), (...args) => { calls.push(args); return 0 })
+    assert.expect(calls, [['a']])
+  },
+  'as an entry of obj_types'() {
+    const enc = bind_encoder({ __proto__: by_typenames, obj_types: [...obj_types, [Set, tag_set]] })
+    assert.bytes(enc(new Set([new Set(), 1])), 'd9010282d901028001')
+  },
+  'encode writes a Set without the tag': () => assert.bytes(encode(new Set([1])), '8101'),
+  'items that JavaScript cannot tell apart are merged, but objects are not'() {
+    for (const [h, items] of [['820101', [1]], ['836161016161', ['a', 1]], ['8201f93c00', [1]], ['8200f98000', [0]], ['82f6f6', [null]],
+      ['8241014101', [Uint8Array.of(1), Uint8Array.of(1)]], ['8281018101', [[1], [1]]]])
+      is_set(rtag_set(decode(from_hex(h))), items)
+  },
+  'content that is not an array throws TypeError': () =>
+    throws_each(rtag_set, TypeError, [undefined, null, 0, 'ab', new Uint8Array(1), {}, new Map(), new Set()]),
+}
+
+
+//////////////////////////////////////////////////////
+// UUIDs
+
+const UUID = 'f81d4fae-7dec-11d0-a765-00a0c91e6bf6' // of RFC 9562
+export const uuid = {
+  'round trip'() {
+    for (const s of [UUID, '00000000-0000-0000-0000-000000000000', 'ffffffff-ffff-ffff-ffff-ffffffffffff']) {
+      assert.equal(read(tag_uuid(s), { 37: rtag_uuid }), s)
+      assert.equal(read(tag_uuid(s.toUpperCase()), { 37: rtag_uuid }), s)
+      assert.equal(read_known(tag_uuid(s), r_bytes, rtag_uuid), s)
+    }
+  },
+  'decode leaves it as it is, unless it is added by hand'() {
+    const u8 = flat_bytes(tag_uuid(UUID)), z = decode(u8)
+    assert.ok(!('decode_tag' in z))
+    assert.expect(z, ['tag', 37, from_hex(UUID.replaceAll('-', ''))])
+    const r_mine = r_any_std.with({ tag: by_tag(lut_basic, [[37, rtag_uuid]]) })
+    assert.equal(decode_with(r_mine, u8).decode_tag(), UUID)
+  },
+  'any other text throws RangeError': () =>
+    throws_each(tag_uuid, RangeError, ['', UUID.replaceAll('-', ''), `{${UUID}}`, `urn:uuid:${UUID}`, UUID + '\n', ' ' + UUID, UUID.slice(1),
+      UUID + '0', UUID.replace('f', 'g'), 'f81d4fae7-dec-11d0-a765-00a0c91e6bf6', UUID.replace('-', '_')]),
+  'what is not text throws TypeError': () => throws_each(tag_uuid, TypeError, [...NOT_TEXT, [UUID], new String(UUID)]),
+  'another length than 16 bytes throws RangeError': () =>
+    throws_each(len => rtag_uuid(new Uint8Array(len)), RangeError, [0, 15, 17, 32, 36]),
+  'content that is not bytes throws TypeError': () => throws_each(rtag_uuid, TypeError, [...NOT_BYTES, UUID]),
 }
 
 
@@ -371,8 +514,11 @@ export const table = {
 
 const TYPED_TAGS = [64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 77, 78, 79, 80, 81, 82, 84, 85, 86]
 export const common = {
-  'lut_basic and lut_typed_array have every tag but 24, 76, 83 and 87': () =>
-    assert.equal(Object.keys(lut_common).join(), [0, 1, 2, 3, 32, ...TYPED_TAGS].join()),
+  'lut_basic and lut_typed_array have every tag but 24, 37, 63, 76, 83, 87, and those of lut_date'() {
+    assert.equal(Object.keys(lut_common).join(), [0, 1, 2, 3, 32, ...TYPED_TAGS, 258].join())
+    assert.equal(lut_date.map(([n]) => n).join(), '100,1004')
+    for (const n of [24, 37, 63, 100, 1004]) assert.ok(!as_tag_common(['tag', n, 0]).decode_tag, n)
+  },
   'converts what encode writes with a tag'() {
     const [d, u, b, nb, f] = read(encode.enc([new Date(1500), new URL('http://a.example/b'), 2n ** 64n, -(2n ** 65n), Float64Array.of(1.5)]))
     assert.equal(+d, 1500)

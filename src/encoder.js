@@ -13,7 +13,10 @@ export * from './encoder_core.js'
 export {
   bigtag, tag_bignum,
   tag_dt_str, tag_dt_epoch,
-  tag_cbor, tag_uri,
+  tag_date_str, tag_date_epoch,
+  tag_cbor, tag_cbor_seq,
+  tag_set,
+  tag_uri, tag_uuid,
   tag_self_describe,
   tag_typed_array,
 } from './tags.js' // only the encoders: import the decoders from there

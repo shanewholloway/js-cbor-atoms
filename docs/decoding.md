@@ -24,8 +24,8 @@ decode(Uint8Array.of(0x82, 1, 2))              // [1, 2]
 | false, true, null, undefined | the same |
 | unassigned simple value | `['simple', n]` |
 
-Call the `decode_tag()` of a tag to convert it to what `encode` wrote it for: a `Date`, `URL`,
-large `BigInt` or typed array.
+Call the `decode_tag()` of a tag to convert it to what it stands for: a `Date`, `URL`, large
+`BigInt`, `Set` or typed array.
 
 ```js
 import { encode } from 'cbor-atoms/encoder.js'
