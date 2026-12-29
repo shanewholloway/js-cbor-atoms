@@ -14,13 +14,14 @@ import * as tags from '../src/tags.js'
 import * as tag_16_COSE_Encrypt0 from '../src/cose/tag_16_COSE_Encrypt0.js'
 import * as tag_17_COSE_Mac0 from '../src/cose/tag_17_COSE_Mac0.js'
 import * as tag_18_COSE_Sign1 from '../src/cose/tag_18_COSE_Sign1.js'
+import * as tag_61_CWT from '../src/cose/tag_61_CWT.js'
 import * as cose_key from '../src/cose/cose_key.js'
 import * as decode_diag from '../src/decode_diag.js'
 import { readdir, readFile } from 'node:fs/promises'
 
-const MODULES = { encoder_core, encoder, decoder_core, decoder, tags, tag_16_COSE_Encrypt0, tag_17_COSE_Mac0, tag_18_COSE_Sign1, cose_key, decode_diag }
+const MODULES = { encoder_core, encoder, decoder_core, decoder, tags, tag_16_COSE_Encrypt0, tag_17_COSE_Mac0, tag_18_COSE_Sign1, tag_61_CWT, cose_key, decode_diag }
 
-const path_of = module => `./src/${/COSE|^cose_/.test(module) ? 'cose/' : ''}${module}.js`
+const path_of = module => `./src/${/COSE|CWT|^cose_/.test(module) ? 'cose/' : ''}${module}.js`
 
 const entry = fileURLToPath(new URL('../__shake_entry.js', import.meta.url)) // in memory only
 
@@ -105,6 +106,7 @@ const BUDGETS = {
   tag_16_COSE_Encrypt0: { tag_cose_encrypt0: 1375, rtag_cose_encrypt0: 750, cose_encrypt0: 2700, cose_decrypt0: 4600 },
   tag_17_COSE_Mac0: { tag_cose_mac0: 1280, rtag_cose_mac0: 730, cose_mac0: 2290, cose_verify_mac0: 4160 },
   tag_18_COSE_Sign1: { tag_cose_sign1: 1280, rtag_cose_sign1: 730, cose_sign1: 2290, cose_verify1: 4160 },
+  tag_61_CWT: { cwt_payload: 2640, cwt_claims: 3620, tag_cwt: 50, untag_cwt: 735 },
   cose_key: { jwk_from_cose_key: 2640, jwks_from_cose_key_set: 2860, cose_key_from_jwk: 3550 },
   decode_diag: { iter_diag: 6300, diag: 6365, diag_ansi: 6520, diag_console: 6745, diag_log: 7165, diag_tags: 1580 },
 }
@@ -194,6 +196,18 @@ const COSE_KEY_FEATURES = {
   'writing base64url': ['toBase64', ['jwk_from_cose_key', 'jwks_from_cose_key_set', 'cose_key_from_jwk']],
   'reading base64url': ['fromBase64', ['cose_key_from_jwk']],
 }
+// the same, for tag_61_CWT.js, which is only about claims
+const CWT_FEATURES = {
+  'signing': ['.sign(', []],
+  'verifying': ['.verify(', []],
+  'errors of messages': ['COSE_VerifyError', []],
+  'contexts of messages': ['Signature1', []],
+  'errors of claims': ['CWT_ClaimsError', ['cwt_claims']],
+  'the time': ['Date.now', ['cwt_claims']],
+  'reading any item': ['MAX_SAFE_INTEGER', ['cwt_claims']],
+  'UTF-8 decoding': ['TextDecoder', ['cwt_claims']],
+  'UTF-8 encoding': ['TextEncoder', ['cwt_payload']],
+}
 const exports_with = async (module, text) => {
   const names = Object.keys(MODULES[module])
   const has = await Promise.all(names.map(async n => (await bundle_of(module, n)).includes(text)))
@@ -226,6 +240,13 @@ export const features = {
   ...Object.fromEntries(Object.entries(COSE_KEY_FEATURES).map(([feature, [text, names]]) =>
     [`cose_key.js, ${feature}: ${names.length ? `only in ${names.join(', ')}` : 'never'}`, async () =>
       assert.equal(await exports_with('cose_key', text), [...names].sort().join())])),
+  ...Object.fromEntries(Object.entries(CWT_FEATURES).map(([feature, [text, names]]) =>
+    [`tag_61_CWT.js, ${feature}: ${names.length ? `only in ${names.join(', ')}` : 'never'}`, async () =>
+      assert.equal(await exports_with('tag_61_CWT', text), [...names].sort().join())])),
+  async 'COSE messages and keys never include claims'() {
+    for (const module of [...COSE_MODULES, 'cose_key'])
+      assert.equal(await exports_with(module, 'cwt: '), '', module)
+  },
   async 'COSE messages never include keys'() {
     for (const module of COSE_MODULES)
       assert.equal(await exports_with(module, 'Base64') + await exports_with(module, 'key holds a secret'), '', module)
@@ -343,6 +364,12 @@ export const still_works = {
     const { verified, unprotected } = await open(alg, null, await make(alg, null, Uint8Array.of(1, 2)))
     assert.expect(verified, Uint8Array.of(1, 2))
     assert.equal(unprotected.get(5).length, 12)
+  },
+  async 'CWT claims, from separate bundles'() {
+    const [write] = run(await bundle_of('tag_61_CWT', 'cwt_payload')), [read] = run(await bundle_of('tag_61_CWT', 'cwt_claims'))
+    const u8 = write({ iss: 'me', exp: 2, others: [['a', 1]] })
+    assert.expect(read(u8, { now: 1 }), { iss: 'me', exp: 2, others: new Map([['a', 1]]) })
+    assert.equal(assert.throws(() => read(u8, { now: 2 })).name, 'CWT_ExpiredError')
   },
   async 'COSE_Key, from separate bundles'() {
     const jwk = { kty: 'oct', k: 'AQID' }, options = { secret: true }

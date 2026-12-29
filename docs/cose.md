@@ -12,8 +12,9 @@ read. There are modules for the simplest kinds. Two of them don't hide the conte
 | look, without checking | `rtag_cose_sign1(content)` | `rtag_cose_mac0(content)` |
 | write what is already signed | `tag_cose_sign1(parts, fn)` | `tag_cose_mac0(parts, fn)` |
 
-The third, `cbor-atoms/cose/tag_16_COSE_Encrypt0.js`, is for [encrypted messages](#encryption). A
-fourth module, `cbor-atoms/cose/cose_key.js`, converts [keys](#keys) for WebCrypto.
+The third, `cbor-atoms/cose/tag_16_COSE_Encrypt0.js`, is for [encrypted messages](#encryption). Two
+more modules go with them: `cbor-atoms/cose/tag_61_CWT.js` is for the claims of [tokens](#tokens), and
+`cbor-atoms/cose/cose_key.js` converts [keys](#keys) for WebCrypto.
 
 Signing, MACs and encryption are always supplied by you, as an [algorithm](#algorithms). The library
 only makes random bytes, for the [IVs](#ivs) of encrypted messages. A bundle that only verifies has
@@ -320,6 +321,158 @@ one, catch and log errors inside your `decrypt`; don't show them to the sender.
 Many failed messages are a reason to change the key too: at the latest after 2^36 of them for
 AES-GCM and ChaCha20/Poly1305 ([RFC 9053][]). AES-CCM allows far fewer.
 
+## Tokens
+
+A CBOR Web Token, or CWT ([RFC 8392][]), is a COSE message whose content is a map of claims: who made
+it, for whom, and until when. It is what a JWT ([RFC 7519][]) is, in CBOR.
+`cbor-atoms/cose/tag_61_CWT.js` writes and checks the claims; the message itself is for the modules
+above, so a token can be signed, have a MAC, or be encrypted:
+
+| | |
+|---|---|
+| `cwt_payload(claims, fn)` | the claims as bytes, to sign or encrypt |
+| `cwt_claims(verified, options)` | the claims, checked, from content that was verified |
+| `tag_cwt(token)`, `untag_cwt(u8)` | add the optional [tag 61](#tag-61), and take it off |
+
+```js
+import { cwt_payload, cwt_claims } from 'cbor-atoms/cose/tag_61_CWT.js'
+import { cose_sign1, cose_verify1 } from 'cbor-atoms/cose/tag_18_COSE_Sign1.js'
+
+const { subtle } = globalThis.crypto
+const Ed25519 = {
+  id: -19,
+  sign: (key, data) => subtle.sign('Ed25519', key, data),
+  verify: (key, signature, data) => subtle.verify('Ed25519', key, signature, data),
+}
+let { privateKey, publicKey } = await subtle.generateKey('Ed25519', false, ['sign', 'verify'])
+
+let payload = cwt_payload({ iss: 'me', sub: 'shane', aud: 'my-app', exp: Date.now()/1000 + 3600 })
+let token = await cose_sign1(Ed25519, privateKey, payload)
+
+let { verified } = await cose_verify1(Ed25519, publicKey, token)
+let claims = cwt_claims(verified, { iss: 'me', aud: 'my-app' })   // or throws
+claims.sub   // 'shane'
+```
+
+[`cwt.js`](../examples/cwt.js) is this as a program, with tokens that are refused.
+
+**Only give `cwt_claims` the `verified` content of a message.** It can't tell where bytes are from, and
+anyone can write claims that pass. There is no way to read the claims of a token that was not
+checked; to find its key, look at its [headers](#looking-before-verifying).
+
+### Claims
+
+| claim | type | |
+|---|---|---|
+| `iss` | text | who made the token |
+| `sub` | text | who or what it is about |
+| `aud` | text, or an array of text | who it is for |
+| `exp` | number | when it expires |
+| `nbf` | number | when it starts to be valid |
+| `iat` | number | when it was made |
+| `cti` | bytes | its own id |
+| `others` | `Map` | every other claim, by its label |
+
+Times are in **seconds** since 1970, not milliseconds, and may have a fraction. Claims that a token does
+not have are not in the result, but `others` always is.
+
+In a token these claims have a number, 1 to 7, and only those numbers count: one that has the text
+`'exp'` as a label is in `others`, and does not expire by it. To write other claims, give `others` as a
+`Map` or an array of pairs, with integers or text as labels; the
+[registry of claims][claims registry] has their numbers. Values other than bytes, text and integers
+need an encoder as the second argument:
+
+```js
+import { encode } from 'cbor-atoms/encoder.js'
+
+cwt_payload({ iss: 'me', exp, others: [[9, 'read write'], ['my-app/roles', ['admin']]] }, encode.enc)
+```
+
+`cwt_payload` throws for a name that it does not know, for a wrong type, and for a claim that is there
+but undefined.
+
+### What is checked
+
+| option | |
+|---|---|
+| `iss` | the issuer that the token must be from. Without it, any will do: then look at `claims.iss` |
+| `aud` | who you are: the token must be for you, maybe among others |
+| `exp: null` | accept tokens without `exp` too |
+| `now` | the time, in seconds; by default the current time |
+| `leeway` | how far clocks may differ, in seconds; by default 0. Keep it to a few minutes |
+
+- A token is valid from its `nbf` on, and until just before its `exp`: not at that second itself.
+- `exp` is required, though the RFC makes it optional, as a token that never expires is good for as long
+  as its key is. For one without it, say `exp: null` both when creating and when checking. An `exp`
+  that is there is always checked.
+- A token with an `aud` is refused unless you give one that is in it. The reverse too: with the option
+  `aud`, a token that names no audience is refused.
+- `iss` and `aud` options that are there but undefined throw, as a check would be skipped. So leave
+  them out instead.
+
+Give `iss` when several issuers have keys that you trust, and take the key from those of that issuer.
+Otherwise one could make tokens in the name of another.
+
+These are up to you:
+
+- **Replay.** A token can be used by whoever has it, any number of times until it expires. If each may
+  be used only once, give it a `cti`, and remember those that you have seen until their `exp`.
+- **Revocation.** A token stays valid until its `exp`, whatever happens. Keep that short, or keep a
+  list of what was revoked.
+- What `sub` and `others` allow, and how old a token may be by its `iat`, which is not compared with
+  the time.
+
+### Why a token is refused
+
+Test the `name` of the error:
+
+| error | meaning |
+|---|---|
+| `'CWT_ExpiredError'` | expired, and nothing else is wrong: ask for a new one |
+| `'CWT_ClaimsError'` | the claims don't fit: another issuer or audience, not valid yet, or no `exp` |
+| `'COSE_VerifyError'` | from verifying, before the claims are read: [not authentic](#errors) |
+| `SyntaxError` | malformed CBOR |
+| `TypeError` | not a map of claims, or a claim or option of the wrong type, such as a time with tag 1 |
+| `RangeError` | a claim that is there twice, bytes after the map, or a time or option that is not valid |
+
+### Tag 61
+
+A token may have tag 61 around it, to mark it as a CWT where that is not known otherwise. `tag_cwt`
+adds it, as an [atom](./atoms.md). As verifying takes only the tag of the message itself, take it off
+first:
+
+```js
+import { flat_bytes } from 'cbor-atoms/encoder_core.js'
+import { tag_cwt, untag_cwt } from 'cbor-atoms/cose/tag_61_CWT.js'
+
+let u8 = flat_bytes(tag_cwt(token))
+let { verified } = await cose_verify1(Ed25519, publicKey, untag_cwt(u8))
+```
+
+`untag_cwt` gives a view, not a copy, and has checked nothing but the tags. It throws a `TypeError`
+for a token without tag 61, and when what is inside does not have the tag of a COSE message.
+
+### Encrypted tokens
+
+Anyone who has a signed token can read its claims. To hide them, give the payload to `cose_encrypt0`,
+and the `verified` content of `cose_decrypt0` to `cwt_claims`. That shows only that the token is from
+someone with the secret key, which includes every reader. To know who made it, sign it first and
+encrypt the whole signed token: a nested token. To read one, decrypt it, verify what was inside, and
+only then check the claims:
+
+```js
+let { verified: signed } = await cose_decrypt0(A256GCM, secret_key, nested)
+let { verified } = await cose_verify1(Ed25519, publicKey, signed)
+let claims = cwt_claims(verified, { iss: 'me', aud: 'my-app' })
+```
+
+### Not supported in tokens
+
+- Proof that the sender holds a key, with the claim `cnf`: it is in `others`, unchecked.
+- Claims in the headers of a message.
+- Checking that an `iss`, `sub` or `aud` with a colon is a URI, as the RFC asks. They are compared
+  exactly, as text.
+
 ## Keys
 
 A COSE_Key is a key as a CBOR map. WebCrypto can't import one, but does import and export JWK, so
@@ -470,9 +623,12 @@ These messages are refused with a `RangeError`, even when correctly signed or en
 - Countersignatures. Those in `unprotected` headers are not checked.
 - Some [keys](#what-is-checked).
 - Checking the types of headers other than `alg` and the IV.
-- Tags around the message, such as 61 for a CWT. Read those first, and verify what is inside.
+- Tags around the message. Read those first, and verify what is inside; for tag 61, of a CWT, use
+  [`untag_cwt`](#tag-61).
 - Streaming: a message is in memory as a whole, and so is a copy of its content.
 
+ [RFC 7519]: https://www.rfc-editor.org/info/rfc7519/
+ [RFC 8392]: https://www.rfc-editor.org/info/rfc8392/
  [RFC 9052]: https://www.rfc-editor.org/info/rfc9052/
  [RFC 9053]: https://www.rfc-editor.org/info/rfc9053/
  [RFC 9459]: https://www.rfc-editor.org/info/rfc9459/
@@ -480,4 +636,5 @@ These messages are refused with a `RangeError`, even when correctly signed or en
  [NIST SP 800-38D]: https://doi.org/10.6028/NIST.SP.800-38D
  [RFC 9864]: https://www.rfc-editor.org/info/rfc9864/
  [headers]: https://www.iana.org/assignments/cose/cose.xhtml#header-parameters
+ [claims registry]: https://www.iana.org/assignments/cwt/cwt.xhtml
  [registry]: https://www.iana.org/assignments/cose/cose.xhtml#algorithms

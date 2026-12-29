@@ -18,8 +18,8 @@ Encoders return atoms, so finish with `flat_bytes`. `cbor-atoms/encoder.js` expo
 and its `encode` uses them. `cbor-atoms/decoder.js` exports all of this module, and its `decode`
 uses the decoders.
 
-Tags 17 and 18, for authenticated and signed messages, have modules of their own: see
-[COSE](./cose.md).
+Tags 17 and 18, for authenticated and signed messages, and 61, for tokens, have modules of their
+own: see [COSE](./cose.md).
 
 For any other tag, write the header with `tag(n)`, or `bigtag(n)` when the tag number is a
 `BigInt`, followed by the content.

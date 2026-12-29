@@ -62,6 +62,10 @@
       "types": "./types/cose/tag_18_COSE_Sign1.d.ts",
       "default": "./src/cose/tag_18_COSE_Sign1.js"
     },
+    "./cose/tag_61_CWT.js": {
+      "types": "./types/cose/tag_61_CWT.d.ts",
+      "default": "./src/cose/tag_61_CWT.js"
+    },
     "./cose/cose_key.js": {
       "types": "./types/cose/cose_key.d.ts",
       "default": "./src/cose/cose_key.js"
