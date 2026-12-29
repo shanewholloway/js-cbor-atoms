@@ -72,7 +72,7 @@ const DECODER = {
   r_array: 470, r_map: 495, r_pairs: 495, r_skip: 460, r_raw: 520,
   r_next: 1540, r_one: 1740, r_any_basic: 1800, r_any_obj: 2270, r_any: 2220,
   res_basic: 90, as_map: 55, as_obj: 65, as_text: 60, as_blob: 60, as_bytes: 425,
-  res_full: 520, scan: 2095, iter_atoms: 1455, cbor_explain: 550,
+  res_full: 520, scan: 2095, iter_atoms: 1035, cbor_explain: 550,
 }
 const BUDGETS = {
   encoder_core: ENCODER,

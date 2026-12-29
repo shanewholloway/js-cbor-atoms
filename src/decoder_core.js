@@ -632,32 +632,25 @@ async function * iter_atoms(source) {
 
   for await (let u8 of source) {
     if (!(u8 instanceof U8)) _type_error()
-    if (held.length) u8 = as_bytes([held, u8])
+    // joined here, not by `as_bytes`, which would add a third to a bundle of this alone
+    let z = new U8(held.length + u8.length), end = z.length, err
+    z.set(held); z.set(u8, held.length)
 
-    let c = cbor_cursor(u8), end = u8.length, err
-    let start = c.i = Math.min(left, end) // of the atoms
-    if (start) yield [false, new U8(u8.subarray(0, start))]
+    let start = Math.min(left, end), c = cbor_cursor(z, start)
+    if (start) yield [false, z.slice(0, start)]
     left -= start
 
     while (c.i < end) {
-      let i = c.i, b = u8[i], info = b & 31
-      if (0xff === b || 31 === info && b > 0x5e && b < 0xc0) { // break, or indefinite length
-        c.i++
-        continue
-      }
-
+      let i = c.i, b = z[i], w = (b & 31) - 24
+      if (7 === w && b > 63 && 0xdf !== b) { c.i++; continue } // break, or indefinite length
       i0 = base + i
-      i1 = i0 + 1 + (info > 23 && info < 28 ? 1 << info-24 : 0)
+      i1 = i0 + 1 + (w >= 0 && w < 4 ? 1 << w : 0)
       if (i1 > base + end) break // cut in the header
-
       try {
         let [m, n] = r_head(c)
-        if (2 === m || 3 === m) {
+        if (1 === m >> 1) { // 2 or 3: a string
           i1 += n
-          if (c.i + n > end) { // cut in the body
-            left = c.i + n - end
-            break
-          }
+          if (c.i + n > end) { left = c.i + n - end; break } // cut in the body
           c.i += n
         }
       } catch (e) {
@@ -668,13 +661,13 @@ async function * iter_atoms(source) {
       }
     }
 
-    if (c.i > start) yield [true, new U8(u8.subarray(start, c.i))]
+    if (c.i > start) yield [true, z.slice(start, c.i)]
     if (err) throw err
     if (left && c.i < end) {
-      yield [false, new U8(u8.subarray(c.i))]
+      yield [false, z.slice(c.i)]
       c.i = end
     }
-    held = new U8(u8.subarray(c.i))
+    held = z.slice(c.i)
     base += c.i
   }
 
