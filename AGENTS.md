@@ -1,4 +1,16 @@
 - See README.md for purpose and intent
+- Always feel free to ask questions, make suggestions and seek clarification: the
+  user wants that without having to say so.
+
+## House rules
+
+- Small and tree-shakeable comes first: no dependencies, and an import brings in
+  only what it needs. Prefer plain, simple code to cleverness or extra options.
+- Keep error text out of the bundle: throw the right error class without a
+  message, and say why in a comment on the same line. The COSE modules are the
+  exception, with short messages such as `cose: not authentic`.
+- `src` holds no cryptography and never mentions `subtle`: the caller supplies
+  signing, MACs and encryption. `crypto.getRandomValues` is allowed.
 
 ## Workflow
 
@@ -6,9 +18,15 @@
 - When several things need attention, briefly list them all, say which one
   you're taking first and why, then work only on that one. The user will
   redirect if they'd rather pick a different one.
-- Keep that topic open until the user says it's done. Ask at most one question
-  per message, about that topic only.
+- Keep that topic open until the user says it's done, and ask only about that
+  topic. While designing, ask everything at once, as a numbered list with your
+  suggested answer to each. Otherwise, ask at most one question per message.
 - Don't mix designing and reviewing: while doing one, don't bring up the other.
+- When I ask you to look at my edits, fix clear slips (syntax, typos, imports).
+  Propose changes to behavior, API or design, and wait.
+- Once I've accepted a design, update JSDoc, tests, docs, examples, exports and
+  size budgets without asking, then run mise run test:all. While I'm still
+  refactoring, leave them alone.
 
 ### Background workers
 
@@ -19,8 +37,32 @@
 - When a worker finishes, say so in one line and add it to the queue. Hold its
   results and questions until the user asks for them.
 - Interrupt only for something urgent, such as a risk of losing work.
-- On "next" or "queue", list what is waiting, one line each, and say which one
-  you'd take first and why. Give details only for the one the user picks.
+- On "next", say in one line which task you're taking and why, then start on it:
+  the first in the queue that isn't blocked or running.
+- On "queue", list what is waiting, one line each, and say which one you'd take
+  first and why. Give details only for the one the user picks.
+- Launch workers as the `worker` agent and reviews as the `reviewer` agent. They
+  already know the setup and the report format, so the prompt needs only the
+  task, the worktree and the user's decisions.
+
+### The queue
+
+The queue is `.claude/queue.ndjson`, so that it outlives the conversation. It
+isn't committed. Each line is one task, as a JSON object, in the order you'd
+take them:
+
+```json
+{"task":"decode-stream","state":"review","branch":"decode-stream","commit":"2dca5ce","summary":"…","decisions":["…"],"questions":["…"],"blocked_by":[],"updated":"2026-12-28"}
+```
+
+- `task`, `state`, `summary` and `updated` are always there; leave out the others
+  when they don't apply. `state` is `idea`, `design`, `ready`, `running` or `review`.
+- `decisions` holds what the user decided, in their words where possible.
+- Read it at the start of a session that continues this work, and before
+  answering "next" or "queue". Update it whenever a task changes, and check it
+  with `jq -c . .claude/queue.ndjson`. Remove a task once it is merged or dropped.
+- After a merge, if no workers are running, check that the file has everything
+  the next session needs, then suggest `/clear`.
 
 ### Keeping this conversation small
 

@@ -1,6 +1,8 @@
 # Dependencies (tooling is provisioned by mise; see mise.toml)
 node_modules/
 .mise/
+.claude/
+.claude/worktrees/
 
 # Generated type declarations (`mise run types`; regenerated on prepack)
 types/
