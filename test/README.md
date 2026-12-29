@@ -7,7 +7,7 @@ node:test or bun:test.
 
 ```sh
 mise install          # pinned node, deno, bun
-mise run vectors      # download RFC 8949 Appendix A vectors (test tasks do this automatically)
+mise run vectors      # download RFC 8949 Appendix A vectors and COSE examples (test tasks do this automatically)
 mise run test         # framework-free runner on node
 mise run test:props   # property-based tests (fast-check) on node, deno, bun
 mise run test:shake   # tree-shaking: contents and size of pointed imports, on bun

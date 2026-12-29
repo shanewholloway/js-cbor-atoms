@@ -44,6 +44,8 @@ flat_bytes(map([[1, 'a'], [2, 'b']], int, text))   // a2 01 61 61 02 61 62
 | `cbor-atoms/decoder.js` | `decode` and `iter_decode` for any document, with a `decode_tag()` on dates, URLs, typed arrays and large BigInts; and all of `decoder_core.js` and `tags.js` |
 | `cbor-atoms/decoder_core.js` | atoms for reading data of a known shape, parts of any shape, and whole documents with a reader you choose |
 | `cbor-atoms/tags.js` | the encoder and the decoder of each [common tag](./docs/tags.md): dates, bignums, embedded CBOR, URLs, typed arrays |
+| `cbor-atoms/cose/tag_18_COSE_Sign1.js` | create and verify [signed messages](./docs/cose.md), with cryptography that you supply |
+| `cbor-atoms/cose/tag_17_COSE_Mac0.js` | the same, for messages with a MAC |
 | `cbor-atoms/decode_diag.js` | `diag`: CBOR as readable [diagnostic notation](./docs/diagnostics.md), with optional colors |
 
 Sizes are listed in [Module Size](./docs/compressed.md). TypeScript declarations
@@ -73,16 +75,18 @@ of `DataView`, for 16-bit floats.
 - [Reading atoms](./docs/reading_atoms.md): read your own data structure, item by item,
   or choose what decoding builds
 - [Tags](./docs/tags.md): write and read dates, bignums, URLs, typed arrays and embedded CBOR
+- [COSE](./docs/cose.md): signed messages, and messages with a MAC
 - [Diagnostics](./docs/diagnostics.md): print CBOR for people to read, in a terminal or browser
 
-For complete programs, see the COSE examples:
+For complete programs, see the COSE examples, which use WebCrypto:
 [`cose_sign1.js`](./examples/cose_sign1.js) for signatures and
 [`cose_mac0.js`](./examples/cose_mac0.js) for MACs. To inspect CBOR in a browser,
 serve the repository over HTTP and open [`cbor_scan.html`](./examples/cbor_scan.html).
 
 ## Testing
 
-Encodings are validated against the [RFC 8949][] [Appendix A][] test vectors. The
+Encodings are validated against the [RFC 8949][] [Appendix A][] test vectors, and COSE
+messages against the [examples][COSE examples] of the COSE working group. The
 suite is portable across Node, Deno, Bun and browsers; see
 [test/README.md](./test/README.md).
 
@@ -100,5 +104,10 @@ the CBOR community (Carsten Bormann et al.), and derive from Appendix A of
 P. Hoffman. They are fetched on demand by `scripts/fetch-test-vectors.mjs` and
 are not redistributed with this library.
 
+Examples of COSE messages are downloaded the same way, from
+[cose-wg/Examples][COSE examples], by the COSE working group of the IETF, who
+dedicated them to the public domain ([Unlicense](https://unlicense.org)).
+
  [RFC 8949]: https://www.rfc-editor.org/info/rfc8949/
  [Appendix A]: https://github.com/cbor/test-vectors/
+ [COSE examples]: https://github.com/cose-wg/Examples

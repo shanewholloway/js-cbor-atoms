@@ -1,9 +1,11 @@
-// Download the CBOR test vectors for RFC 8949 Appendix A.
+// Download the CBOR test vectors for RFC 8949 Appendix A, and the COSE_Sign1 and
+// COSE_Mac0 examples of the COSE working group.
 //
 //   mise run vectors     (or: node scripts/fetch-test-vectors.mjs)
 //
 // Writes:
 //   test/vectors/appendix_a.json
+//   test/vectors/cose_examples.json    {[path]: example}
 //
 // Attribution:
 //   Test vectors are from https://github.com/cbor/test-vectors, maintained by
@@ -12,11 +14,15 @@
 //   by C. Bormann and P. Hoffman (https://www.rfc-editor.org/rfc/rfc8949).
 //   The upstream repository carries no license file; the vectors are
 //   downloaded on demand rather than redistributed with this library.
+//
+//   COSE examples are from https://github.com/cose-wg/Examples, by
+//   the COSE working group, dedicated to the public domain (Unlicense).
 
 import * as path from 'node:path'
 import * as fsp from 'node:fs/promises'
 
 const CBOR_TESTVECTORS = {repo:'cbor/test-vectors', ref:'master'}
+const COSE_EXAMPLES = {repo:'cose-wg/Examples', ref:'53c9d634333bb4f529d78f5980fffa2667ee2c12'}
 const raw_gh_url = ns => new URL(`https://raw.githubusercontent.com/${ns.repo}/${ns.ref}/`)
 
 async function download_appendix_a(kw) {
@@ -28,6 +34,42 @@ async function download_appendix_a(kw) {
     throw new Error('Unexpected test vector format')
   }
   return test_vectors
+}
+
+// Every example there with a COSE_Sign1 or COSE_Mac0; and one of COSE_Mac, given tag 17
+const COSE_PATHS = `
+  CWT/A_3.json CWT/A_4.json CWT/A_7.json
+  RFC8152/Appendix_C_2_1.json RFC8152/Appendix_C_6_1.json
+  cbc-mac-examples/cbc-mac-enc-01.json cbc-mac-examples/cbc-mac-enc-02.json cbc-mac-examples/cbc-mac-enc-03.json
+  cbc-mac-examples/cbc-mac-enc-04.json
+  countersign/mac0-01.json countersign/mac0-02.json countersign/signed1-01.json
+  countersign/signed1-02.json
+  countersign1/mac0-01.json countersign1/signed1-01.json
+  ecdsa-examples/ecdsa-sig-01.json ecdsa-examples/ecdsa-sig-02.json ecdsa-examples/ecdsa-sig-03.json
+  ecdsa-examples/ecdsa-sig-04.json
+  eddsa-examples/eddsa-sig-01.json eddsa-examples/eddsa-sig-02.json
+  hashsig/hsssig-sig-01.json
+  hmac-examples/HMac-enc-01.json hmac-examples/HMac-enc-02.json hmac-examples/HMac-enc-03.json
+  hmac-examples/HMac-enc-04.json hmac-examples/HMac-enc-05.json
+  mac-tests/mac-fail-01.json
+  mac0-tests/HMac-01.json mac0-tests/mac-fail-01.json mac0-tests/mac-fail-02.json
+  mac0-tests/mac-fail-03.json mac0-tests/mac-fail-04.json mac0-tests/mac-fail-06.json
+  mac0-tests/mac-fail-07.json mac0-tests/mac-pass-01.json mac0-tests/mac-pass-02.json
+  mac0-tests/mac-pass-03.json
+  sign1-tests/sign-fail-01.json sign1-tests/sign-fail-02.json sign1-tests/sign-fail-03.json
+  sign1-tests/sign-fail-04.json sign1-tests/sign-fail-06.json sign1-tests/sign-fail-07.json
+  sign1-tests/sign-pass-01.json sign1-tests/sign-pass-02.json sign1-tests/sign-pass-03.json
+`.trim().split(/\s+/)
+
+async function download_cose_examples(kw) {
+  let base_url = raw_gh_url({...COSE_EXAMPLES, ...kw})
+  return Object.fromEntries(await Promise.all(COSE_PATHS.map(async p => {
+    let req = await fetch(new URL(p, base_url))
+    if (!req.ok) throw new Error(`HTTP ${req.status} for ${p}`)
+    let example = await req.json()
+    if (typeof example.output?.cbor !== 'string') throw new Error(`Unexpected example format: ${p}`)
+    return [p, example]
+  })))
 }
 
 
@@ -42,5 +84,10 @@ if (import.meta.main) {
     JSON.stringify(test_vectors, null, 2))
 
   console.log("\nWrote %s", out_appendix_a)
+
+  const out_cose = path.join(out_dir, 'cose_examples.json')
+  await fsp.writeFile(out_cose,
+    JSON.stringify(await download_cose_examples(), null, 2))
+  console.log("Wrote %s", out_cose)
 }
 

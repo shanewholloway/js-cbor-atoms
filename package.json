@@ -50,6 +50,14 @@
       "types": "./types/tags.d.ts",
       "default": "./src/tags.js"
     },
+    "./cose/tag_17_COSE_Mac0.js": {
+      "types": "./types/cose/tag_17_COSE_Mac0.d.ts",
+      "default": "./src/cose/tag_17_COSE_Mac0.js"
+    },
+    "./cose/tag_18_COSE_Sign1.js": {
+      "types": "./types/cose/tag_18_COSE_Sign1.d.ts",
+      "default": "./src/cose/tag_18_COSE_Sign1.js"
+    },
     "./package.json": "./package.json"
   },
   "files": [

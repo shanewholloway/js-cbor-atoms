@@ -387,10 +387,14 @@ export const proto_overrides = {
     assert.bytes(encode_with([1], {
       __proto__: by_typenames, obj_types: [...obj_types, [Array, () => atoms.v_null]],
     }), 'f6'),
-  'obj_entries encodes instances of a class as a map': () =>
+  'map encodes instances of a class as a map': () =>
     assert.bytes(encode_with([new Plain()], {
-      __proto__: by_typenames, obj_types: [...obj_types, [Plain, atoms.obj_entries]],
+      __proto__: by_typenames, obj_types: [...obj_types, [Plain, atoms.map]],
     }), '81a1616101'),
+  'keys of plain objects are text, whatever the handler of strings does'() {
+    assert.bytes(encode_with({ a: 'b' }, { __proto__: by_typenames, string: v => [atoms.tag(99), atoms.text(v)] }), 'a16161d8636162')
+    assert.bytes(encode_with({ a: 1 }, { number: atoms.int, object: atoms.obj }), 'a1616101')
+  },
   'atoms work as handlers': () =>
     assert.bytes(encode_with(['a', 1], { number: atoms.int, string: atoms.text, object: atoms.array }), '82616101'),
 }

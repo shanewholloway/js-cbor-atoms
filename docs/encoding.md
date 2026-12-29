@@ -94,8 +94,7 @@ encode(new URL('http://a.example/'))   // d8 20 71 68 74 74 70 ...
 Each encoder is called as `(o, fn)` and returns an atom; call `fn` to encode a
 nested value. Subclasses use the encoder of their nearest base class in the list,
 later pairs replace earlier ones, and `0` in place of an encoder makes a class
-unsupported. To write a class as a plain object, use `obj_entries`:
-`[Point, obj_entries]`.
+unsupported. To write a class as a plain object, use `map`: `[Point, map]`.
 
 Bind once and keep the result, rather than binding for each value. To extend the
 encoder with tags, import the same names from `cbor-atoms/encoder.js`.

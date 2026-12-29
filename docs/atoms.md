@@ -63,12 +63,25 @@ or one for each:
 ```js
 import { flat_bytes, array, map, int, text } from 'cbor-atoms/encoder_core.js'
 
-flat_bytes(array([1, 2, 3], int))                  // 83 01 02 03
-flat_bytes(map([[1, 2]], int))                     // a1 01 02
-flat_bytes(map(Object.entries({a: 1}), text, int))  // a1 61 61 01
+flat_bytes(array([1, 2, 3], int))     // 83 01 02 03
+flat_bytes(map([[1, 2]], int))        // a1 01 02
+flat_bytes(map({a: 1}, text, int))    // a1 61 61 01
 ```
 
-`array` accepts an array or `Set`; `map` accepts a `Map` or an array of entries.
+`array` accepts an array, `Set` or other iterable. `map` accepts a `Map`, an iterable of
+`[key, value]` pairs, or an object, for its own properties.
+
+To write one array or map from several, use `array_list` and `map_list`:
+
+```js
+import { flat_bytes, array_list, map_list, int, text } from 'cbor-atoms/encoder_core.js'
+
+flat_bytes(array_list([[1, 2], [3]], int))           // 83 01 02 03
+flat_bytes(map_list([{a: 1}, {b: 2}], text, int))    // a2 61 61 01 61 62 02
+```
+
+They put the parts one after the other. A key that is in two of them is written twice, which is
+not valid CBOR, so merge those first: `map({...a, ...b}, text, int)`.
 
 When items differ in type, write the header with `h_arr` or `h_map`, then exactly
 that many items (for a map, pairs):
@@ -162,10 +175,9 @@ or text string must be definite-length strings of that same type.
 
 The [decoder](./decoding.md#limits) reads all of these, and joins the chunks of strings.
 
-## Complete examples
+## Complete example
 
-[`cose_sign1.js`](../examples/cose_sign1.js) and
-[`cose_mac0.js`](../examples/cose_mac0.js) compose signed and authenticated
-messages from atoms, and verify them with [reading atoms](./reading_atoms.md).
+[`cose_common.js`](../src/cose/cose_common.js), for the messages in [COSE](./cose.md), composes them
+from atoms.
 
  [RFC 8949]: https://www.rfc-editor.org/info/rfc8949/

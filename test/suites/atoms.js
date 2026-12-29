@@ -283,6 +283,56 @@ export const text_rejects = Object.fromEntries([
 ].map(([name, s]) => [`text(${name}) throws TypeError`,
   () => assert.throws(() => encode.text(s), TypeError)]))
 
+// array(), map(), and of several parts, array_list() and map_list()
+export const collections = {
+  'map of a Map, pairs, an iterable of pairs, or an object'() {
+    const { map, text, int } = encode, each = function * () { yield ['a', 1] }
+    for (const z of [new Map([['a', 1]]), [['a', 1]], each(), { a: 1 }, Object.assign(Object.create(null), { a: 1 })])
+      assert.bytes(map(z, text, int), 'a1616101')
+    for (const z of [new Map, [], {}]) assert.bytes(map(z, int), 'a0')
+    assert.bytes(map([[1, 2]], int), 'a10102')
+  },
+  'map of an object has its own enumerable string keys'() {
+    const o = Object.create({ inherited: 1 }, { hidden: { value: 1 } })
+    o.a = 1; o[Symbol('s')] = 1
+    assert.bytes(encode.map(o, encode.text, encode.int), 'a1616101')
+  },
+  'all parts are in one array or map, in order'() {
+    const { array_list, map_list, text, int } = encode
+    assert.bytes(array_list([[1, 2], new Set([3]), []], int), '83010203')
+    assert.bytes(map_list([{ b: 1 }, new Map([['a', 2]]), [['c', 3]], {}], text, int), 'a3616201616102616303')
+    assert.bytes(map_list(new Set([[[1, 2]], [[3, 4]]]), int), 'a201020304')
+  },
+  'the header counts the items of all parts'() {
+    const ten = Array.from({ length: 10 }, (_, i) => i)
+    assert.bytes(encode.array_list([ten, ten, ten], () => 0), '981e' + '00'.repeat(30))
+    assert.bytes(encode.map_list([ten, ten, ten].map(z => z.map(i => [i, i])), () => 0), 'b81e' + '00'.repeat(60))
+  },
+  'no parts, and empty parts'() {
+    const { array_list, map_list, int } = encode
+    for (const list of [[], [[]], [[], []]]) {
+      assert.bytes(array_list(list, int), '80')
+      assert.bytes(map_list(list, int), 'a0')
+    }
+  },
+  'other values throw TypeError, also as a part'() {
+    const { array, array_list, map, map_list, int } = encode
+    for (const z of [null, undefined, 5, true, 1n]) {
+      for (const fn of [array, map, array_list, map_list]) assert.throws(() => fn(z, int), TypeError)
+      for (const fn of [array_list, map_list]) assert.throws(() => fn([[], z], int), TypeError)
+    }
+    assert.throws(() => map('ab', int), TypeError)
+    assert.throws(() => array({ length: 1 }, int), TypeError)
+  },
+  'encoders get only the item'() {
+    const got = [], fn = (...args) => { got.push(args.length); return 0 }
+    encode.array([7, 8], fn); encode.array_list([[7], [8]], fn); encode.map([[7, 8]], fn, fn); encode.map_list([[[7, 8]]], fn, fn)
+    assert.equal(got.join(), '1,1,1,1,1,1,1,1')
+  },
+  'a key in two parts is written twice': () =>
+    assert.bytes(encode.map_list([{ a: 1 }, { a: 2 }], encode.text, encode.int), 'a2616101616102'),
+}
+
 // ind_bytes() and ind_text(): strings in the chunks given
 const { U8 } = encode
 export const indefinite_strings = {

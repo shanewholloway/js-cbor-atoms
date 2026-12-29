@@ -4,5 +4,5 @@
     "checkJs": true,
     "module": "nodenext"  // require file extensions on imports, as browsers do
   },
-  "include": ["src/*.js"]
+  "include": ["src/**/*.js"]
 }

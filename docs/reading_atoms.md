@@ -306,8 +306,7 @@ catch (err) {
 
 It returns any other error unchanged, such as a `TypeError`.
 
-## Complete examples
+## Complete example
 
-[`cose_sign1.js`](../examples/cose_sign1.js) and
-[`cose_mac0.js`](../examples/cose_mac0.js) verify signed and authenticated messages
-with these.
+[`cose_common.js`](../src/cose/cose_common.js), for the messages in [COSE](./cose.md), reads and
+checks them with these.

@@ -126,6 +126,12 @@ const h_arr = z => mval(0x80, 'number' === typeof z ? z :
   /** @type {any} */ (z).length ?? /** @type {any} */ (z).size)
 
 /**
+ * Array of items that are encoded already: one atom for each.
+ * @type {(atoms: readonly CBOR_Atom[]) => CBOR_Atom}
+ */
+const _array = atoms => [h_arr(atoms), atoms]
+
+/**
  * Definite-length array (major type 4): the header plus each item of `z`
  * encoded by `fn`, which must return exactly one data item per call.
  *
@@ -137,7 +143,20 @@ const h_arr = z => mval(0x80, 'number' === typeof z ? z :
  * @param {(v: T) => CBOR_Atom} fn item encoder
  * @returns {CBOR_Atom}
  */
-const array = (z, fn) => [h_arr(z=[...z]), Array.from(z,v=>fn(v))]
+const array = (z, fn) => _array([...z].map(v => fn(v))) // only `v`, as `fn` may take more
+
+/**
+ * One definite-length array (major type 4) of the items of every part of `list`, in order,
+ * as `array` for one.
+ *
+ *     array_list([[1, 2], new Set([3])], int)    // 83 01 02 03
+ *
+ * @template T
+ * @param {Iterable<Iterable<T>>} list
+ * @param {(v: T) => CBOR_Atom} fn item encoder
+ * @returns {CBOR_Atom}
+ */
+const array_list = (list, fn) => array([...list].flatMap(z => [...z]), fn)
 
 
 //////////////////////////////////////////////////////
@@ -154,6 +173,25 @@ const h_map = z => mval(0xa0, 'number' === typeof z ? z :
   /** @type {any} */ (z).length ?? /** @type {any} */ (z).size)
 
 /**
+ * Map of entries that are encoded already: one `[key, value]` of atoms for each, not flat, as
+ * they are counted.
+ * @type {(atom_pairs: readonly (readonly [CBOR_Atom, CBOR_Atom])[]) => CBOR_Atom}
+ */
+const _map = atom_pairs => [h_map(atom_pairs), atom_pairs]
+
+/**
+ * @template K, V
+ * @typedef {Iterable<readonly [K, V]> | {readonly [k: string]: V}} CBOR_Entries
+ *   The entries of a map: a Map or other iterable of pairs, or an object.
+ */
+
+/**
+ * The entries, as an array. `in` throws TypeError for null, and anything but an object.
+ * @type {(z: any) => [any, any][]}
+ */
+const _entries = z => Symbol.iterator in z ? [...z] : Object.entries(z)
+
+/**
  * Definite-length map (major type 5): the header plus, for each `[key, value]`
  * entry of `z`, `kfn(key)` then `vfn(value)`. Each must return exactly one data
  * item per call. Without `vfn`, `kfn` encodes both keys and values. Entries are
@@ -162,22 +200,36 @@ const h_map = z => mval(0xa0, 'number' === typeof z ? z :
  *
  *     map(new Map([[1, 2]]), int)                   // a1 01 02
  *     map(new Map([[1, 'a']]), int, text)           // a1 01 61 61
- *     map(Object.entries({a: 1}), text, int)        // a1 61 61 01
+ *     map({a: 1}, text, int)                        // a1 61 61 01
  *
  * @template K, V
- * @param {readonly (readonly [K, V])[] | ReadonlyMap<K, V>} z the entries,
- *   e.g. a Map or `Object.entries(o)`
+ * @param {CBOR_Entries<K, V>} z the entries: a Map, pairs, or an object, for its own
+ *   enumerable string keys
  * @param {(k: K) => CBOR_Atom} kfn key encoder, and value encoder without `vfn`
  * @param {(v: V) => CBOR_Atom} [vfn] value encoder, by default `kfn`
  * @returns {CBOR_Atom}
+ * @throws {TypeError} when `z` is not an object
  */
-const map = (z, kfn, vfn=/** @type {any} */ (kfn)) => [h_map(z=[...z]), z.flatMap(([k,v]) => [kfn(k),vfn(v)])]
+const map = (z, kfn, vfn=/** @type {any} */ (kfn)) =>
+  _map(_entries(z).map(([k,v]) => [kfn(k),vfn(v)]))
 
 /**
- * Map of an object's own enumerable string keys, with `fn` for the values.
- * @type {(o: object, fn: (v: any) => CBOR_Atom) => CBOR_Atom}
+ * One definite-length map (major type 5) of the entries of every part of `list`, in order, as
+ * `map` for one.
+ *
+ *     map_list([{a: 1}, new Map([['b', 2]])], text, int)    // a2 61 61 01 61 62 02
+ *
+ * Does not merge: a key that is in two parts is written twice, which is not valid CBOR. When
+ * that may happen, merge them first: `map({...a, ...b}, text, fn)`.
+ *
+ * @template K, V
+ * @param {Iterable<CBOR_Entries<K, V>>} list
+ * @param {(k: K) => CBOR_Atom} kfn key encoder, and value encoder without `vfn`
+ * @param {(v: V) => CBOR_Atom} [vfn] value encoder, by default `kfn`
+ * @returns {CBOR_Atom}
+ * @throws {TypeError} for a part that is not an object
  */
-const obj_entries = (o, fn) => map(Object.entries(o), text, fn)
+const map_list = (list, kfn, vfn) => map([...list].flatMap(z => _entries(z)), kfn, vfn)
 
 
 //////////////////////////////////////////////////////
@@ -377,6 +429,10 @@ const number = v => Number.isSafeInteger(v)
 //////////////////////////////////////////////////////
 // All together
 
+// A plain object: its keys are always text, whatever `fn` does with strings
+/** @type {(o: any, fn: (v: any) => CBOR_Atom) => CBOR_Atom} */
+const _obj_map = (o, fn) => map(o, text, fn)
+
 /**
  * Encode an object by class; the `object` handler of `by_typenames`, for encoders
  * made by `bind_encoder`.
@@ -401,7 +457,7 @@ function obj(o, _enc) {
   // from the prototype, as `o.constructor` may be a key of the data
   let use, p = Object.getPrototypeOf(o), K = p?.constructor
   if (K == null || K === Object) {
-    use = obj_entries
+    use = _obj_map
   } else {
     // nearest class with an entry; 0 stops there, as unsupported
     while (p && (K = p.constructor) !== Object && null == (use = obj_type_map?.get(K)))
@@ -577,8 +633,8 @@ export {
   mval, mbig,
   int, bool, simple,
   tag,
-  h_arr, array,
-  h_map, map, obj_entries,
+  h_arr, array, array_list,
+  h_map, map, map_list,
   bytes, text, ind_bytes, ind_text,
   bigint,
   float, f64, f32, f16,
