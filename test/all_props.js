@@ -3,3 +3,4 @@
 export * as 'encode properties' from './props/encode.js'
 export * as 'decode properties' from './props/decode.js'
 export * as 'roundtrip properties' from './props/roundtrip.js'
+export * as 'atom stream properties' from './props/atom_stream.js'

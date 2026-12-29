@@ -1,4 +1,4 @@
-import { _dv, _type_error, _utf8dec, I, as_bytes } from './codec_common.js'
+import { U8, _dv, _type_error, _utf8dec, I, as_bytes } from './codec_common.js'
 
 // Reading atoms: the reverse of the atoms in encoder_core.js, for data whose shape you
 // know. Each reads one thing and moves the cursor past it: `r_int` reads what `int`
@@ -600,6 +600,89 @@ function * scan(as_res, u8, i=0) {
 
 
 //////////////////////////////////////////////////////
+// Streams
+
+/**
+ * Regroups a stream of bytes, split anywhere, so that no atom is cut but a long string.
+ * Yields pairs, whose bytes joined are those of the source:
+ *
+ * - `[true, u8]`: one or more complete atoms. A string is one with its body, if that is
+ *   all there; else its header is the last atom, and its body follows
+ * - `[false, u8]`: a part of the body of that string, of any size but empty. The next
+ *   `true` is after its end
+ *
+ *     // 83 01 43 aa | bb cc 61 61, where | is between chunks
+ *     // [true, 83 01 43], [false, aa], [false, bb cc], [true, 61 61]
+ *
+ * Holds back only a header that is cut, so at most 8 bytes, and needs no limit for them.
+ * Atoms are not matched up: neither documents, counts nor breaks are checked. The bytes
+ * are copies, so the source may reuse its chunks.
+ *
+ * @param {AsyncIterable<Uint8Array> | Iterable<Uint8Array>} source chunks of any size
+ * @returns {AsyncGenerator<[is_cbor: boolean, u8: Uint8Array], void, unknown>}
+ * @throws {SyntaxError} for a malformed header, after all atoms before it, and when the
+ *   source ends inside an atom. `i0` and `i1` count from the start of the stream
+ * @throws {TypeError} for a chunk that is not a Uint8Array
+ */
+async function * iter_atoms(source) {
+  let held = new U8(0) // start of a header that was cut
+  let base = 0 // where the bytes at hand start in the stream
+  let left = 0 // bytes to come of a string body
+  let i0 = 0, i1 = 0 // in the stream: the last atom that was cut, and its end
+
+  for await (let u8 of source) {
+    if (!(u8 instanceof U8)) _type_error()
+    if (held.length) u8 = as_bytes([held, u8])
+
+    let c = cbor_cursor(u8), end = u8.length, err
+    let start = c.i = Math.min(left, end) // of the atoms
+    if (start) yield [false, new U8(u8.subarray(0, start))]
+    left -= start
+
+    while (c.i < end) {
+      let i = c.i, b = u8[i], info = b & 31
+      if (0xff === b || 31 === info && b > 0x5e && b < 0xc0) { // break, or indefinite length
+        c.i++
+        continue
+      }
+
+      i0 = base + i
+      i1 = i0 + 1 + (info > 23 && info < 28 ? 1 << info-24 : 0)
+      if (i1 > base + end) break // cut in the header
+
+      try {
+        let [m, n] = r_head(c)
+        if (2 === m || 3 === m) {
+          i1 += n
+          if (c.i + n > end) { // cut in the body
+            left = c.i + n - end
+            break
+          }
+          c.i += n
+        }
+      } catch (e) {
+        err = /** @type {any} */ (e)
+        err.i0 += base; err.i1 += base
+        c.i = i
+        break
+      }
+    }
+
+    if (c.i > start) yield [true, new U8(u8.subarray(start, c.i))]
+    if (err) throw err
+    if (left && c.i < end) {
+      yield [false, new U8(u8.subarray(c.i))]
+      c.i = end
+    }
+    held = new U8(u8.subarray(c.i))
+    base += c.i
+  }
+
+  if (left || held.length) _cbor_err(/** @type {any} */ ({i0, i: i1}))
+}
+
+
+//////////////////////////////////////////////////////
 // Errors
 
 /**
@@ -656,5 +739,5 @@ export {
   as_map, as_obj, as_text, as_bytes, as_blob,
   res_basic, res_full,
 
-  scan, cbor_explain,
+  scan, iter_atoms, cbor_explain,
 }

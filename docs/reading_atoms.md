@@ -41,6 +41,7 @@ there, and moves the cursor past it.
 | `r_skip(c)` | nothing: moves past any one item, with all it contains | |
 | `r_raw(c)` | the bytes of any one item, as a view of the input | |
 | `scan(as_res, u8, i=0)` | the parts of any one item, as [events](#scanning); takes the input, not a cursor | |
+| `iter_atoms(source)` | a stream of bytes, [regrouped](./decoding.md#without-collecting-documents) so that no atom is cut; takes the source, not a cursor | |
 | `cbor_explain(err, u8)` | nothing: adds [why](#errors-and-limits) to an error | |
 | `r_end(c)` | nothing: checks that the input ends here | |
 

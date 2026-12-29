@@ -132,6 +132,40 @@ async function * decode_stream(chunks) {
 Each try starts again at the beginning of the document. If documents are much
 larger than chunks, collect at least the missing bytes before trying again.
 
+### Without collecting documents
+
+`iter_atoms` regroups the chunks of a stream, so that each piece can be read on its own,
+however large the documents are. It yields pairs:
+
+| | |
+|---|---|
+| `[true, u8]` | one or more complete atoms: items without content, headers, and strings that are all there |
+| `[false, u8]` | a part of a string that was cut, whose header is at the end of the last `true` |
+
+```js
+import { iter_atoms } from 'cbor-atoms/decoder.js'
+
+let source = [                  // or any iterable of Uint8Array, sync or async
+  Uint8Array.of(0x83, 1, 0x43, 0xaa),
+  Uint8Array.of(0xbb, 0xcc, 0x61, 0x61)]
+
+for await (let [is_cbor, u8] of iter_atoms(source))
+  console.log(is_cbor, u8.toHex())
+// true 830143
+// false aa
+// false bbcc
+// true 6161
+```
+
+- Joined, the pieces are the bytes of the source. They are copies, so the source may reuse
+  its chunks.
+- Only a header that is cut is held back, until the rest arrives.
+- A part of a text string may end inside a character. Use one `TextDecoder` for all parts,
+  with `{stream: true}`.
+- It does not match atoms up, so it finds neither where a document ends, nor wrong counts
+  or breaks. A malformed header, or a source that ends inside an atom, is a `SyntaxError`,
+  with `i0` and `i1` from the start of the stream.
+
 ## Limits
 
 - Indefinite lengths are supported. The chunks of a string are joined, for a byte string
