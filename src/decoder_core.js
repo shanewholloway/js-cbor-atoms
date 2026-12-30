@@ -70,17 +70,22 @@ const r_peek = c => c.u8[c.i] >> 5
  *
  *     decode_with(r_any_std, u8)                 // any item
  *     decode_with(c => r_array(c, r_int), u8)    // only an array of integers
+ *     decode_with(r_any_std, u8, {map: as_obj})  // the same as r_any_std.with({map: as_obj})
+ *
+ * With `kw`, a reader is made for each call: to use it often, make it once, by `with`.
  *
  * @template T
  * @param {CBOR_Reader<T>} r_fn must read exactly one item
  * @param {Uint8Array} u8
+ * @param {CBOR_AnyResults} [kw] what to build instead, only for an `r_fn` that has `with`
  * @returns {T}
  * @throws {SyntaxError} for malformed, truncated or empty input, and indefinite lengths
  *   that `r_fn` does not support
  * @throws {RangeError} when bytes follow the document
- * @throws {TypeError} when `r_fn` does, for an item of another kind
+ * @throws {TypeError} when `r_fn` does, for an item of another kind; or has no `with`, for `kw`
  */
-function decode_with(r_fn, u8) {
+function decode_with(r_fn, u8, kw) {
+  if (kw) r_fn = /** @type {any} */ (r_fn).with(kw)
   let c = cbor_cursor(u8)
   let v = r_fn(c)
   r_end(c)
@@ -94,12 +99,14 @@ function decode_with(r_fn, u8) {
  * @template T
  * @param {CBOR_Reader<T>} r_fn must read exactly one item
  * @param {Uint8Array} u8
+ * @param {CBOR_AnyResults} [kw] as for `decode_with`
  * @returns {Generator<T, void, unknown>}
  * @throws {SyntaxError} for malformed or truncated input, and indefinite lengths that
  *   `r_fn` does not support
- * @throws {TypeError} when `r_fn` does, for an item of another kind
+ * @throws {TypeError} when `r_fn` does, for an item of another kind; or has no `with`, for `kw`
  */
-function * iter_decode_with(r_fn, u8) {
+function * iter_decode_with(r_fn, u8, kw) {
+  if (kw) r_fn = /** @type {any} */ (r_fn).with(kw)
   for (let c=cbor_cursor(u8); c.i < u8.length;)
     yield r_fn(c)
 }
@@ -282,6 +289,7 @@ function r_array(c, fn) {
 /**
  * Map, with `kfn` reading each key, and `vfn` each value. Without `vfn`, `kfn` reads
  * both. `vfn` is also given the key, to choose by. The last of any duplicate keys wins.
+ * Its `as_obj()` gives an object, as for `CBORMap`.
  *
  *     r_map(c, r_int)                       // Map {1 => 2}
  *     r_map(c, r_text, r_int)               // Map {'a' => 1}
@@ -291,10 +299,10 @@ function r_array(c, fn) {
  * @param {CBOR_Cursor} c
  * @param {CBOR_Reader<K>} kfn must read exactly one item
  * @param {(c: CBOR_Cursor, k: K) => V} [vfn] must read exactly one item; by default `kfn`
- * @returns {Map<K, V>}
+ * @returns {CBORMap<K, V>}
  */
 function r_map(c, kfn, vfn=/** @type {any} */ (kfn)) {
-  let z = new Map, n = rh_map(c), k
+  let z = new CBORMap, n = rh_map(c), k
   while (n--) z.set(k = kfn(c), vfn(c, k))
   return z
 }
@@ -376,16 +384,35 @@ const r_raw = c => {
  */
 
 /**
- * Map from the pairs of a map, for `map` of a `res`; see `r_any_std`.
- * @type {(z: [any, any][]) => Map<any, any>}
- */
-const as_map = z => new Map(z)
-
-/**
- * Object from the pairs of a map, for `map` of a `res`; see `r_any_obj` in decoder.js.
- * @type {(z: [any, any][]) => {[k: string]: any}}
+ * Object from the pairs of a map, for `map` of a `res`; see `r_any_obj` in decoder.js. Also
+ * takes a Map.
+ * @type {(z: Iterable<[any, any]>) => {[k: string]: any}}
  */
 const as_obj = z => Object.fromEntries(z)
+
+
+/**
+ * The Map that `r_map` and `as_map` give. Not exported, as it is only a Map with `as_obj()`.
+ * @template K, V
+ * @extends {Map<K, V>}
+ */
+class CBORMap extends Map {
+  /**
+   * An object with the entries of this map, by `Object.fromEntries`, so with the same limits on
+   * keys as `r_any_obj`. Maps inside it stay maps; to have objects for all, decode with
+   * `{map: as_obj}`.
+   * @returns {{[k: string]: V}}
+   */
+  as_obj() { return as_obj(this) }
+}
+
+/**
+ * Map from the pairs of a map, for `map` of a `res`; see `r_any_std`. It has an `as_obj()`; see
+ * `CBORMap`.
+ * @type {(z: [any, any][]) => CBORMap<any, any>}
+ */
+const as_map = z => new CBORMap(z)
+
 
 /**
  * String from the chunks of a text string, for `text` of a `res`. Not the encoder `text`,
@@ -473,7 +500,7 @@ function r_next(c, res) {
 
 /**
  * @typedef {CBOR_Reader<any> & {
- *   with: (kw: CBOR_AnyResults) => CBOR_AnyReader,
+ *   with: (kw?: CBOR_AnyResults | null) => CBOR_AnyReader,
  *   step: (c: CBOR_Cursor) => any,
  * }} CBOR_AnyReader
  *   Reads any one item, with all it contains, building what the `res` it was made with says.
@@ -484,6 +511,8 @@ function r_next(c, res) {
  *
  *       const r_mine = r_any_std.with({map: as_obj})
  *       r_map(c, r_text, r_mine)
+ *
+ *   Without `kw`, or for null, it is this one.
  *
  *   `step(c)` is `r_next` with its `res`, for loops of your own.
  */
@@ -502,7 +531,8 @@ function r_next(c, res) {
  * @returns {CBOR_AnyReader}
  */
 function rdr_with(res) {
-  one.with = (/** @type {CBOR_AnyResults} */ kw) => rdr_with({...res, ...kw})
+  one.with = (/** @type {CBOR_AnyResults | null | undefined} */ kw) =>
+    null==kw ? one : rdr_with({...res, ...kw})
   one.step = (/** @type {CBOR_Cursor} */ c) => r_next(c, res)
   return one
 
@@ -529,7 +559,7 @@ function rdr_with(res) {
 const r_any_basic = /* @__PURE__ */ rdr_with({tag: I, array: I, map: I, text: I, bytes: I})
 
 /**
- * Any one item, with maps as Map, tags as `['tag', n, value]`, and unassigned simple values
+ * Any one item, with maps as Map, with an `as_obj()`, tags as `['tag', n, value]`, and unassigned simple values
  * as `['simple', n]`. The chunks of a string of indefinite length are joined. The last of any
  * duplicate keys wins; keys that are objects, such as arrays, byte strings and tags, are
  * compared by identity, so are never duplicates.

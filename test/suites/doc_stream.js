@@ -122,9 +122,9 @@ export const readers = {
   'functions that give null, undefined and false': is_same_for(
     r_any_std.with({ array: () => undefined, map: () => null, tag: () => false, text: () => 0, bytes: () => '' })),
   'without text and bytes, strings in chunks are refused': is_same_for(r_any_std.with({ text: null, bytes: null })),
-  async 'r_any, with decode_tag()'() {
+  async 'r_any, with a Tag'() {
     const { got: [v] } = await outcome(iter_docs(r_any, by_byte(from_hex('c100'))))
-    assert.equal(+v.decode_tag(), 0)
+    assert.equal(+v.tval, 0)
   },
   async 'open is called once for each header'() {
     const u8 = from_hex('9f8201a10203c1045f4101ff80ff'), calls = []

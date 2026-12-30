@@ -145,7 +145,7 @@ import { rtag_cose_sign1, cose_verify1 } from 'cbor-atoms/cose/tag_18_COSE_Sign1
 
 const r_sign1 = r_any_std.with({ tag: by_tag([[18, rtag_cose_sign1]]) })
 
-let { unprotected } = decode_with(r_sign1, u8).decode_tag()
+let { unprotected } = decode_with(r_sign1, u8).tval
 let key = find_key(unprotected.get(4))   // yours; 4 is the label of `kid`
 let { verified } = await cose_verify1(Ed25519, key, u8)
 ```

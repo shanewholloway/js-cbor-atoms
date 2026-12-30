@@ -5,12 +5,14 @@ import { skip } from '../harness.js'
 import { cat, from_hex, hex_bytes, utf8_text, array, map, tag, bytes_, text_ } from '../cbor.js'
 import * as encoder from '../../src/encoder.js'
 import * as tags from '../../src/tags.js'
+import * as decoder from '../../src/decoder.js'
+import { encode as core_encode } from '../../src/encoder_core.js'
 import { encode, flat_bytes, int, text, bytes, bind_encoder, by_typenames, obj_types } from '../../src/encoder.js'
 import {
-  cbor_cursor, decode, r_tag, r_text, r_bytes, r_end, scan, r_any_obj, iter_decode, iter_decode_with, decode_with, r_any_std, r_any_basic, as_obj,
+  cbor_cursor, decode, r_any, r_tag, r_text, r_bytes, r_end, scan, r_any_obj, iter_decode, iter_decode_with, decode_with, r_any_std, r_any_basic, as_obj,
 } from '../../src/decoder.js'
 import {
-  bigtag, by_tag, as_tag_common,
+  bigtag, Tag, tag_any, by_tag, as_tag_common,
   tag_dt_str, rtag_dt_str, tag_dt_epoch, rtag_dt_epoch, tag_bignum, rtag_bignum,
   tag_cbor, rtag_cbor, tag_uri, rtag_uri, tag_typed_array, rtag_typed_array, tag_self_describe, rtag_self_describe,
   tag_date_epoch, rtag_date_epoch, tag_date_str, rtag_date_str, tag_cbor_seq, rtag_cbor_seq, tag_set, rtag_set, tag_uuid, rtag_uuid,
@@ -22,8 +24,8 @@ const r_std = r_any_std, decode_std = u8 => decode_with(r_std, u8)
 const lut_common = Object.fromEntries([...lut_basic, ...lut_typed_array])
 /** Pairs, from an object by tag number, or as they are. */
 const pairs = t => t[Symbol.iterator] ? [...t] : Object.entries(t).map(([n, fn]) => [+n, fn])
-/** Converts tags at once, from the inside out, by their `decode_tag()`. */
-const at_once = t => { const add = by_tag(pairs(t)); return z => add(z).decode_tag ? z.decode_tag() : z }
+/** Converts tags at once, from the inside out, by their `tval`. */
+const at_once = t => { const add = by_tag(pairs(t)); return z => add(z).tval }
 
 /** Read `atom` with the converters of `table`, and otherwise as `r_any_std`. */
 const read = (atom, table = lut_common, res = {}) => {
@@ -54,7 +56,7 @@ const NOT_BYTES = [undefined, null, 0, 1n, 'a', [], [new Uint8Array(1)], ['tag',
 export const modules = {
   'encoder.js re-exports the encoders as they are, and no decoder'() {
     for (const [name, v] of Object.entries(tags))
-      assert.equal(encoder[name], /^r|^by_|^lut_|^as_/.test(name) ? undefined : v, name)
+      assert.equal(encoder[name], /^r|^by_|^lut_|^as_|^Tag$/.test(name) ? undefined : v, name)
   },
   'bignum has no alias': () => assert.ok(!('bignum' in encoder) && !('bignum' in tags)),
   async 'decoder_core.js exports nothing of tags.js, and decoder.js all'() {
@@ -161,7 +163,7 @@ export const date = with_temporal({
       is_day(read_known(tag_date_epoch(d), r_std, rtag_date_epoch), s)
       is_day(read_known(tag_date_str(d), r_text, rtag_date_str), s)
       is_day(rtag_date_epoch(days), s)
-      assert.expect(decode(flat_bytes(tag_date_epoch(d))).slice(), ['tag', 100, days])
+      assert.expect(decode(flat_bytes(tag_date_epoch(d))).tval, ['tag', 100, days])
     }
   },
   'another calendar gives the same day'() {
@@ -265,7 +267,7 @@ export const cbor_seq = {
     const u8 = flat_bytes(tag_cbor_seq(encode(new Date(0))))
     assert.expect(rtag_cbor_seq(encode(new Date(0))), [['tag', 0, '1970-01-01T00:00:00.000Z']])
     const r_mine = r_any_std.with({ tag: by_tag(lut_basic, [[63, u8 => [...iter_decode_with(r_mine, u8)]]]) })
-    assert.expect(decode_with(r_mine, u8).decode_tag()[0].decode_tag(), new Date(0))
+    assert.expect(decode_with(r_mine, u8).tval[0].tval, new Date(0))
   },
   'malformed or truncated items throw SyntaxError': () =>
     throws_each(h => rtag_cbor_seq(from_hex(h)), SyntaxError, ['ff', '8201', '1c', '018201', '01ff']),
@@ -322,10 +324,9 @@ export const uuid = {
   },
   'decode leaves it as it is, unless it is added by hand'() {
     const u8 = flat_bytes(tag_uuid(UUID)), z = decode(u8)
-    assert.ok(!('decode_tag' in z))
-    assert.expect(z, ['tag', 37, from_hex(UUID.replaceAll('-', ''))])
+    assert.expect(z.tval, ['tag', 37, from_hex(UUID.replaceAll('-', ''))])
     const r_mine = r_any_std.with({ tag: by_tag(lut_basic, [[37, rtag_uuid]]) })
-    assert.equal(decode_with(r_mine, u8).decode_tag(), UUID)
+    assert.equal(decode_with(r_mine, u8).tval, UUID)
   },
   'any other text throws RangeError': () =>
     throws_each(tag_uuid, RangeError, ['', UUID.replaceAll('-', ''), `{${UUID}}`, `urn:uuid:${UUID}`, UUID + '\n', ' ' + UUID, UUID.slice(1),
@@ -454,7 +455,7 @@ export const table = {
     for (const t of [{}, { 6: rtag_uri }, new Map(), [], Object.create(null)])
       assert.expect(read(tag(7, utf8_text('a')), t), ['tag', 7, 'a'])
     const z = ['tag', 7, 'a']
-    assert.ok(by_tag()(z) === z && 3 === z.length && !('decode_tag' in z))
+    assert.ok(by_tag()(z).tval === z && 3 === z.length)
   },
   'nested tags, from the inside out'() {
     const add = (v, n) => `${n}(${v})`
@@ -467,7 +468,7 @@ export const table = {
   'several tables: the last wins, and they are copied'() {
     const a = [[7, () => 'a'], [8, () => 'a']], b = [[8, () => 'b']], fn = by_tag(a, b, [])
     a.length = b.length = 0
-    assert.equal([7, 8].map(n => fn(['tag', n, 0]).decode_tag()).join(), 'a,b')
+    assert.equal([7, 8].map(n => fn(['tag', n, 0]).tval).join(), 'a,b')
   },
   'a tag number above 2**53 - 1 is a bigint'() {
     for (const n of [2n ** 53n, 2n ** 64n - 1n]) {
@@ -477,26 +478,43 @@ export const table = {
     }
     assert.expect(read([bigtag(2n ** 53n - 1n), int(5)], [[2 ** 53 - 1, () => 'found']]), 'found')
   },
-  'adds decode_tag to a tag, and changes nothing else'() {
-    const z = ['tag', 1, 5], got = by_tag(lut_basic)(z)
-    assert.ok(got === z && 3 === z.length && 'function' === typeof z.decode_tag)
-    assert.equal(String(z), 'tag,1,5')
-    assert.expect(z.decode_tag(), new Date(5000))
-    assert.ok(z.decode_tag() !== z.decode_tag(), 'each call converts')
-    let self; by_tag([[7, function () { self = this }]])(['tag', 7, 0]).decode_tag()
-    assert.equal(self[1], 7)
+  'gives a Tag, with the number, the content and the value'() {
+    const z = ['tag', 1, 5], v = by_tag(lut_basic)(z)
+    assert.ok(v instanceof Tag && !(z instanceof Tag))
+    assert.equal(Object.keys(v).sort().join(), 'body,tag,tval')
+    assert.expect([v.tag, v.body, v.tval], [1, 5, new Date(5000)])
+    assert.expect(z, ['tag', 1, 5])
+    assert.ok(tags.Tag === decoder.Tag)
   },
-  'only decode_tag() throws for bad content, not reading'() {
+  'converts when tval is first read, once'() {
+    for (const result of ['a', null, undefined, 0]) {
+      let calls = 0
+      const v = by_tag([[7, () => { calls++; return result }]])(['tag', 7, 0])
+      assert.equal(v.body + v.tag, 7)
+      assert.equal(calls, 0)
+      assert.ok(v.tval === result && v.tval === result)
+      assert.equal(calls, 1)
+    }
+  },
+  'only tval throws for bad content, each time, and not reading'() {
     const v = decode(flat_bytes(array(tag(0, utf8_text('banana')), 1, tag(64, 5))))
-    assert.expect(v[0].slice(0, 3), ['tag', 0, 'banana'])
+    assert.expect([v[0].tag, v[0].body], [0, 'banana'])
     assert.equal(v[1], 1)
-    assert.throws(() => v[0].decode_tag(), RangeError)
-    assert.throws(() => v[2].decode_tag(), TypeError)
+    for (let i = 2; i--;) {
+      assert.throws(() => v[0].tval, RangeError)
+      assert.throws(() => v[2].tval, TypeError)
+    }
   },
   'tags inside a tag have their own'() {
     const v = decode(flat_bytes(tag(6, array(tag(1, 5)))))
-    assert.ok(!v.decode_tag)
-    assert.expect(v[2][0].decode_tag(), new Date(5000))
+    assert.ok(v.tval[2] === v.body && v.body[0] instanceof Tag)
+    assert.expect(v.body[0].tval, new Date(5000))
+  },
+  'structuredClone gives a plain object with the value'() {
+    const v = structuredClone(decode(from_hex('c105')))
+    assert.ok(!(v instanceof Tag))
+    assert.expect(v, { tag: 1, tval: new Date(5000), body: 5 })
+    assert.throws(() => structuredClone(decode(from_hex('c06161'))), RangeError)
   },
   'with other parts of a res': () =>
     assert.expect(read(map(utf8_text('a'), tag(7, 1)), { 7: v => -v }, { map: as_obj }), { a: -1 }),
@@ -505,11 +523,40 @@ export const table = {
     assert.equal(e.maj, 'tag')
     assert.equal(+e.v, 5000)
   },
-  'r_any_std adds nothing, and decode adds decode_tag()'() {
+  'r_any_std gives an array, and decode a Tag'() {
     const u8 = tag(1, 5)
     assert.expect(r_std(cbor_cursor(u8)), ['tag', 1, 5])
-    assert.expect(decode(u8).decode_tag(), new Date(5000))
+    assert.expect(decode(u8).tval, new Date(5000))
   },
+}
+
+// Bytes that must come back the same: with a decoder, without one, with bad content, nested,
+// as a key, and tag numbers of each size
+const REENCODED = ['c100', 'c074323031332d30332d32315432303a30343a30305a', 'c249010000000000000000', 'c24101', 'd81845' + '6449455446',
+  'c6f6', 'd9d9f7c100', 'c06161', 'd84143010203', 'd9010282c100c6c101', 'a2c10001c100a16161c101', '82d84044010203' + '0405',
+  'da0001000000', 'db0020000000000000c100', 'dbffffffffffffffff82c10040']
+export const reencode = {
+  ...Object.fromEntries(REENCODED.map(h => [h, () => {
+    const u8 = from_hex(h)
+    assert.bytes(encode(decode(u8)), h)
+    if (!h.startsWith('a2')) assert.bytes(encode(decode_with(r_any_obj, u8)), h) // has no tags as keys
+  }])),
+  'does not convert the content, and writes body rather than tval'() {
+    const v = by_tag([[7, () => assert.fail('converted')]])(['tag', 7, 1])
+    assert.bytes(encode(v), 'c701')
+    const date = decode(from_hex('c105'))
+    assert.expect(date.tval, new Date(5000))
+    date.body = 6
+    assert.bytes(encode(date), 'c106')
+  },
+  'any tag, made by by_tag'() {
+    assert.bytes(encode(by_tag()(['tag', 27, ['a', new Date(0)]])), assert.hex(flat_bytes(tag_any({ tag: 27, body: ['a', new Date(0)] }, encode.enc))))
+    assert.bytes(flat_bytes(tag_any({ tag: 27, body: 1 }, int)), 'd81b01')
+  },
+  'a tag number out of range throws RangeError': () =>
+    throws_each(n => flat_bytes(tag_any({ tag: n, body: 0 }, int)), RangeError, [2 ** 64, 2n ** 64n]),
+  'encode of encoder_core.js has no tags, so throws TypeError': () =>
+    assert.throws(() => core_encode(decode(from_hex('c100'))), TypeError),
 }
 
 const TYPED_TAGS = [64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 77, 78, 79, 80, 81, 82, 84, 85, 86]
@@ -517,7 +564,7 @@ export const common = {
   'lut_basic and lut_typed_array have every tag but 24, 37, 63, 76, 83, 87, and those of lut_date'() {
     assert.equal(Object.keys(lut_common).join(), [0, 1, 2, 3, 32, ...TYPED_TAGS, 258].join())
     assert.equal(lut_date.map(([n]) => n).join(), '100,1004')
-    for (const n of [24, 37, 63, 100, 1004]) assert.ok(!as_tag_common(['tag', n, 0]).decode_tag, n)
+    for (const n of [24, 37, 63, 100, 1004]) assert.expect(as_tag_common(['tag', n, 0]).tval, ['tag', n, 0])
   },
   'converts what encode writes with a tag'() {
     const [d, u, b, nb, f] = read(encode.enc([new Date(1500), new URL('http://a.example/b'), 2n ** 64n, -(2n ** 65n), Float64Array.of(1.5)]))

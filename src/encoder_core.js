@@ -334,19 +334,16 @@ const ind_text = chunks => _indef(chunks, h_ind_text, text)
 const bigint = v => (v >= 0n) ? mbig(0, v) : mbig(32, -1n-v)
 
 /**
- * Major type header with BigInt argument `v`, using the shortest width.
+ * Major type header with argument `v`, a BigInt or a number, using the shortest width.
  * @param {number} m major type, pre-shifted (0x00, 0x20, ... 0xe0)
- * @param {bigint} v argument, 0n .. 2n**64n-1n
+ * @param {number | bigint} v argument, 0 .. 2n**64n-1n; a number as for `mval`
  * @returns {CBOR_Atom}
  * @throws {RangeError} beyond the 64-bit argument range
  */
 function mbig(m, v) {
-  if (v <= 0xffffffffn) return mval(m, Number(v))   // reuse the fast path
   if (v > 0xffffffffffffffffn) throw new RangeError() // exceeds 64-bit CBOR argument
-
-  let z = new U8(9); z[0] = m|27
-  new DataView(z.buffer).setBigUint64(1, v)
-  return z
+  // `mval` needs a number up to 32 bits, and takes either above that
+  return mval(m, v <= 0xffffffffn ? Number(v) : /** @type {number} */ (v))
 }
 
 

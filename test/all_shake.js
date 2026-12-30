@@ -69,7 +69,7 @@ const ENCODER = {
   mval: 285, tag: 305, int: 320, h_arr: 325, h_map: 325, simple: 370,
   array: 365, array_list: 420, map: 480, map_list: 550, text: 425, bytes: 500, as_bytes: 425, flat_bytes: 460,
   ind_bytes: 750, ind_text: 670,
-  mbig: 475, bigint: 515, number: 660,
+  mbig: 390, bigint: 430, number: 660,
   obj: 900, obj_types: 890, by_typenames: 2000,
   bind_encoder: 840, encode: 2700, default: 2700,
 }
@@ -78,18 +78,18 @@ const DECODER = {
   r_head: 280, rh_arr: 400, rh_map: 405, r_tag: 405,
   r_int: 400, r_bytes: 510, r_text: 570, r_ind_bytes: 745, r_ind_text: 805, r_bool: 275, r_float: 435,
   r_array: 470, r_map: 495, r_pairs: 495, r_skip: 460, r_raw: 520,
-  r_next: 1540, rdr_with: 1650, r_any_basic: 1800, r_any_std: 2160, decode_with: 240, iter_decode_with: 195,
-  as_map: 55, as_obj: 65, as_text: 60, as_blob: 60, as_bytes: 425,
+  r_next: 1540, rdr_with: 1650, r_any_basic: 1800, r_any_std: 2160, decode_with: 260, iter_decode_with: 215,
+  as_map: 125, as_obj: 65, as_text: 60, as_blob: 60, as_bytes: 425,
   scan: 580, cbor_explain: 550,
 }
 const TAG_ENCODER = {
   tag_self_describe: 55, tag_uri: 455, tag_cbor: 510, tag_dt_str: 540,
   tag_date_str: 660, tag_date_epoch: 485, tag_cbor_seq: 510, tag_set: 430, tag_uuid: 710,
-  tag_dt_epoch: 715, tag_typed_array: 735, bigtag: 495, tag_bignum: 710,
+  tag_dt_epoch: 715, tag_typed_array: 735, tag_any: 450, bigtag: 415, tag_bignum: 625,
 }
 const TAGS = {
   ...TAG_ENCODER,
-  by_tag: 155, as_tag_common: 1550, rtag_dt_str: 390, rtag_dt_epoch: 255, rtag_bignum: 230, rtag_cbor: 2395,
+  Tag: 35, by_tag: 210, as_tag_common: 1550, rtag_dt_str: 390, rtag_dt_epoch: 255, rtag_bignum: 230, rtag_cbor: 2395,
   rtag_uri: 120, rtag_typed_array: 675, rtag_date_str: 205, rtag_date_epoch: 225, rtag_cbor_seq: 2395, rtag_set: 100, rtag_uuid: 240,
   lut_basic: 1000, lut_date: 375, lut_typed_array: 900, rtag_self_describe: 40,
 }
@@ -98,13 +98,13 @@ const BUDGETS = {
   encoder: {
     ...ENCODER,
     ...TAG_ENCODER,
-    obj_types: 1590, by_typenames: 3050,
+    obj_types: 1880, by_typenames: 3050,
     encode: 3750, encode_tagged: 3750, default: 3750,
   },
   decoder_core: DECODER,
   decoder_streams: { iter_atoms: 1035, iter_docs: 1115 },
   decoder: { ...DECODER, 
-    decode_with: 240, iter_decode_with: 195, r_any: 3800, r_any_obj: 3850, decode: 3960, iter_decode: 3960, default: 3960,
+    decode_with: 260, iter_decode_with: 215, r_any: 3800, r_any_obj: 3850, decode: 3960, iter_decode: 3960, default: 3960,
     ...TAGS },
   tags: TAGS,
   tag_16_COSE_Encrypt0: { tag_cose_encrypt0: 1375, rtag_cose_encrypt0: 750, cose_encrypt0: 2700, cose_decrypt0: 4600 },
@@ -312,9 +312,16 @@ export const comparisons = {
     for (const name of Object.keys(decoder_core))
       assert.equal(await size_of('decoder', name), await size_of('decoder_core', name), name)
   },
-  async 'encode.int through index.js costs the same as int'() {
-    const code = await bundle(`import { encode } from './src/index.js'; globalThis.x=[encode.int]`)
-    assert.equal(code.length, await size_of('encoder_core', 'int'))
+  async 'through index.js costs the same as from each module'() {
+    for (const [used, module, name] of [
+      ['encode', 'encoder', 'encode'], ['decode', 'decoder', 'decode'],
+      ['encoder.int', 'encoder_core', 'int'], ['decoder.r_int', 'decoder_core', 'r_int'],
+      ['tags.rtag_uri', 'tags', 'rtag_uri'], ['diag.diag', 'decode_diag', 'diag'],
+      ['decoder_streams.iter_docs', 'decoder_streams', 'iter_docs'],
+    ]) {
+      const code = await bundle(`import { ${used.split('.')[0]} } from './src/index.js'; globalThis.x=[${used}]`)
+      under(code.length, await size_of(module, name) + 5, used) // minified names may differ a little
+    }
   },
 }
 
@@ -354,7 +361,7 @@ export const still_works = {
       import { by_tag, lut_basic, lut_typed_array } from './src/tags.js'
       globalThis.x = [u8 => r_any_std.with({ tag: by_tag(lut_basic, lut_typed_array) })(cbor_cursor(u8))]`))
     const [date, url, big, floats] = read(encoder.encode(
-      [new Date(1500), new URL('http://a.example/'), -(2n ** 70n), Float32Array.of(1.5, -2)])).map(z => z.decode_tag())
+      [new Date(1500), new URL('http://a.example/'), -(2n ** 70n), Float32Array.of(1.5, -2)])).map(z => z.tval)
     assert.equal(+date, 1500)
     assert.equal(url.href, 'http://a.example/')
     assert.equal(big, -(2n ** 70n))

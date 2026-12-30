@@ -1,16 +1,18 @@
 import { decode_with, iter_decode_with, r_any_std, as_obj } from './decoder_core.js'
 import { as_tag_common } from './tags.js'
 
-// Any item or document. Common tags have a `decode_tag()` that converts them: to a Date,
-// URL, BigInt, Set or typed array.
+/** @import { CBOR_AnyResults } from './decoder_core.js' */
+
+// Any item or document. Tags are a `Tag`, with a `tval` that converts the common ones: to
+// a Date, URL, BigInt, Set or typed array.
 // Over the atoms of decoder_core.js and the decoders of tags.js, which this includes in
 // full. For tags as they are, and a smaller bundle, use `r_any_std` of decoder_core.js.
 export * from './decoder_core.js'
 export * from './tags.js'
 
 /**
- * Any one item, as `r_any_std`, and with a `decode_tag()` on common tags: dates, bignums,
- * URIs, sets and typed arrays; see `by_tag`. What `decode` uses. For other tags:
+ * Any one item, as `r_any_std`, but each tag as a `Tag`, with a `tval` that converts the
+ * common ones: dates, bignums, URIs, sets and typed arrays; see `by_tag`. What `decode` uses. For other tags:
  *
  *     r_any.with({tag: by_tag(lut_basic, [[24, rtag_cbor]])})
  */
@@ -23,21 +25,23 @@ const r_any = /* @__PURE__ */ r_any_std.with({tag: as_tag_common})
 const r_any_obj = /* @__PURE__ */ r_any_std.with({map: as_obj, tag: as_tag_common})
 
 /**
- * Decode `u8` as exactly one document, with maps as Map: `decode_with` with `r_any`. Takes
- * only the input, so it can be a callback: `list.map(decode)`.
+ * Decode `u8` as exactly one document, with maps as Map: `decode_with` with `r_any`. `kw`
+ * chooses what to build instead, as `r_any.with(kw)`. It can be a callback, `list.map(decode)`,
+ * as an index for `kw` changes nothing.
  *
- *     decode(encode(new Date(0))).decode_tag()    // 1970-01-01T00:00:00.000Z
+ *     decode(encode(new Date(0))).tval            // 1970-01-01T00:00:00.000Z
+ *     decode(u8, {map: as_obj})                   // maps as objects, at every level
  *
- * @type {(u8: Uint8Array) => any}
+ * @type {(u8: Uint8Array, kw?: CBOR_AnyResults | number) => any}
  */
-const decode = u8 => decode_with(r_any, u8)
+const decode = (u8,kw) => decode_with(r_any, u8, /** @type {CBOR_AnyResults} */ (kw))
 
 /**
  * Iterate over the documents in `u8`, with the values of `decode`: `iter_decode_with` with
- * `r_any`.
- * @type {(u8: Uint8Array) => Generator<any, void, unknown>}
+ * `r_any`, and `kw` as for `decode`.
+ * @type {(u8: Uint8Array, kw?: CBOR_AnyResults) => Generator<any, void, unknown>}
  */
-const iter_decode = u8 => iter_decode_with(r_any, u8)
+const iter_decode = (u8,kw) => iter_decode_with(r_any, u8, kw)
 
 export {
   r_any, r_any_obj,

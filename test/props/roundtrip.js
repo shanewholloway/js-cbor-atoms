@@ -3,7 +3,7 @@
 import * as fc from 'fast-check'
 import { expect, equal, hex } from '../assert.js'
 import { encode, tag_self_describe, tag_cbor, flat_bytes, ind_bytes, ind_text } from '../../src/encoder.js'
-import { decode as decode_tags, decode_with, r_any_std, r_any_basic, as_obj, as_map, r_ind_bytes, r_ind_text } from '../../src/decoder.js'
+import { decode as decode_tags, decode_with, r_any_std, r_any_basic, as_obj, as_map, r_ind_bytes, r_ind_text, Tag } from '../../src/decoder.js'
 import { prop, decoded, js_value, wire, text } from './arbitraries.js'
 
 // strings of indefinite length as arrays of chunks
@@ -11,12 +11,15 @@ import { prop, decoded, js_value, wire, text } from './arbitraries.js'
 const decode = u8 => decode_with(r_any_std, u8), r_obj = r_any_std.with({ map: as_obj })
 const r_chunks = r_any_basic.with({ map: as_map })
 
+/** Lists of what `encode` writes with a tag, and byte strings. */
+const tagged = fc.array(fc.oneof(
+  fc.date({ min: new Date(-62167219200000), max: new Date(253402300799999), noInvalidDate: true }), fc.bigInt({ min: 2n ** 65n }), fc.bigInt({ max: -(2n ** 65n) }),
+  fc.float32Array(), fc.int16Array(), fc.bigInt64Array(), fc.uint8Array()))
+
 export const values = {
   'any JavaScript value': prop(js_value, v => expect(decode(encode(v)), decoded(v))),
-  'dates, big integers and typed arrays come back by decode_tag()': prop(fc.array(fc.oneof(
-    fc.date({ min: new Date(-62167219200000), max: new Date(253402300799999), noInvalidDate: true }), fc.bigInt({ min: 2n ** 65n }), fc.bigInt({ max: -(2n ** 65n) }),
-    fc.float32Array(), fc.int16Array(), fc.bigInt64Array(), fc.uint8Array())), z =>
-      expect(decode_tags(encode(z)).map(v => v.decode_tag?.() ?? v), z)),
+  'dates, big integers and typed arrays come back by tval': prop(tagged, z =>
+    expect(decode_tags(encode(z)).map(v => v instanceof Tag ? v.tval : v), z)),
   'JSON values, with maps as objects': prop(fc.jsonValue(), v =>
     expect(decode_with(r_obj, encode(v)), decoded(v, Object.fromEntries))),
   'tag_self_describe and tag_cbor keep the item': prop(js_value, v => {
@@ -38,6 +41,10 @@ export const values = {
 }
 
 export const reencoding = {
+  'tags are written again as they were': prop(tagged, z => {
+    const u8 = encode(z)
+    equal(hex(encode(decode_tags(u8))), hex(u8))
+  }),
   'a decoded value encodes and decodes to the same value': prop(wire, ({ bytes }) => {
     const v = decode_with(r_chunks, Uint8Array.from(bytes))
     expect(decode(encode(v)), decoded(v))

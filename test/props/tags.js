@@ -11,7 +11,7 @@ import {
 } from '../../src/tags.js'
 import { prop, any_bigint, be_bytes, date, decoded, js_value, U64_MAX } from './arbitraries.js'
 
-const add = by_tag(lut_basic, lut_date, lut_typed_array, [[24, rtag_cbor], [37, rtag_uuid], [63, rtag_cbor_seq]]), at_once = z => add(z).decode_tag ? z.decode_tag() : z
+const add = by_tag(lut_basic, lut_date, lut_typed_array, [[24, rtag_cbor], [37, rtag_uuid], [63, rtag_cbor_seq]]), at_once = z => add(z).tval
 const r_values = r_any_std.with({ tag: at_once })
 /** Both ways to read a tag: by the table, and by hand. */
 function both(atom, rtag) {

@@ -26,7 +26,7 @@ uses the decoders.
 Tags 17 and 18, for authenticated and signed messages, and 61, for tokens, have modules of their
 own: see [COSE](./cose.md).
 
-For any other tag, write the header with `tag(n)`, or `bigtag(n)` when the tag number is a
+For any other tag, write the header with `tag(n)`, or `bigtag(n)` when the tag number may be a
 `BigInt`, followed by the content. [`generic_object.js`](../examples/generic_object.js) does so for
 tag 27, which holds an object of a class of your own, by name: it writes them with an encoder, and
 reads them with a decoder that builds only the types on its list.
@@ -63,21 +63,32 @@ rtag_typed_array(r_bytes(c), n)   // Float32Array [1.5]
 
 ## Data of any shape
 
-`decode` and the `r_any` readers of `cbor-atoms/decoder.js` give every tag as `['tag', n, content]`.
-Those in the table above also have a `decode_tag()` that converts them, but not [24 and
-63](#embedded-cbor), [37](#uuids), [100 and 1004](#dates-without-a-time), and 55799:
+`decode` and the `r_any` readers of `cbor-atoms/decoder.js` give every tag as a `Tag`:
+
+| | |
+|---|---|
+| `tag` | the tag number |
+| `tval` | what it stands for, by the decoder of its number; without one, `['tag', n, content]` |
+| `body` | the content, as it was read |
+
+They have the decoders in the table above, but not those of [24 and 63](#embedded-cbor),
+[37](#uuids), [100 and 1004](#dates-without-a-time), and 55799:
 
 ```js
 import { encode } from 'cbor-atoms/encoder.js'
 import { decode } from 'cbor-atoms/decoder.js'
 
 let [date, big] = decode(encode([new Date(0), 2n ** 70n]))
-date.decode_tag()   // 1970-01-01T00:00:00.000Z
-big.decode_tag()    // 1180591620717411303424n
+date.tval   // 1970-01-01T00:00:00.000Z
+big.tval    // 1180591620717411303424n
 ```
 
-It converts each time you call it, and is there only for a tag that has a decoder: use
-`z.decode_tag?.()` for one that may not.
+The content is converted when you first read `tval`, and the result is kept. To tell a tag from other
+values, import the class: `v instanceof Tag`. `r_any_std` and `r_any_basic` give no `Tag`, but
+`['tag', n, content]`.
+
+`encode` of `encoder.js` writes a `Tag` again, by `tag_any`, from its `tag` and `body`, whether or not it has a
+decoder. Its `tval` is not used, so a change to a `Date` there is not written.
 
 To choose the tags, make a [reader](./reading_atoms.md#parts-of-any-shape) whose `tag` function is
 from `by_tag`. It takes any number of tables, each an array of pairs of a tag number and a decoder;
@@ -92,22 +103,22 @@ import { by_tag, lut_basic, lut_date, rtag_cbor } from 'cbor-atoms/tags.js'
 const r_mine = r_any_std.with({
   tag: by_tag(lut_basic, lut_date, [[24, rtag_cbor]]),
 })
-r_mine(cbor_cursor(Uint8Array.of(0xd8, 100, 1))).decode_tag()   // Temporal.PlainDate 1970-01-02
+r_mine(cbor_cursor(Uint8Array.of(0xd8, 100, 1))).tval   // Temporal.PlainDate 1970-01-02
 ```
 
 A decoder is called with the content and the tag number. Tags inside the content are not
-converted, but have a `decode_tag()` of their own. Use a `BigInt` for tag numbers above 2^53 - 1.
+converted, but have a `tval` of their own. Use a `BigInt` for tag numbers above 2^53 - 1.
 
 ### Converting at once
 
-To have the values in place of the tags, call `decode_tag()` while reading. Tags are then converted
+To have the values in place of the tags, read `tval` at once. Tags are then converted
 from the inside out:
 
 ```js
 import { decode_with, r_any, as_tag_common } from 'cbor-atoms/decoder.js'
 import { encode } from 'cbor-atoms/encoder.js'
 
-const r_values = r_any.with({ tag: z => as_tag_common(z).decode_tag?.() ?? z })
+const r_values = r_any.with({ tag: z => as_tag_common(z).tval })
 
 decode_with(r_values, encode([new Date(0)]))   // [1970-01-01T00:00:00.000Z]
 ```
@@ -116,7 +127,7 @@ But then one tag with bad content throws, and you get nothing of the document.
 
 ## Bad content
 
-The decoders, and so `decode_tag()`, throw for content they cannot convert:
+The decoders, and so `tval`, throw for content they cannot convert:
 
 | error | when |
 |---|---|
@@ -185,7 +196,7 @@ flat_bytes(tag_bignum(5n))         // 05
 flat_bytes(tag_bignum(2n ** 64n))  // c2 49 01 00 00 00 00 00 00 00 00
 ```
 
-So when you read a field that may hold either, don't expect a tag: `v.decode_tag?.() ?? v` gives a
+So when you read a field that may hold either, don't expect a tag: `v instanceof Tag ? v.tval : v` gives a
 number, or a `BigInt` above 2^53 - 1 and for any tagged value.
 
 `rtag_bignum` accepts leading zeros and empty bytes, which is 0.
@@ -199,7 +210,7 @@ It is not in `lut_basic`, because formats such as COSE need the exact original b
 example to verify a signature over them. Add it where yours does not:
 `by_tag(lut_basic, [[24, rtag_cbor]])`.
 
-Tags inside the embedded item have no `decode_tag()`. To have it there too, decode the bytes with the
+Tags inside the embedded item are `['tag', n, content]`. To have a `Tag` there too, decode the bytes with the
 same reader:
 
 ```js
@@ -210,7 +221,7 @@ const r_mine = r_any.with({
   tag: by_tag(lut_basic, [[24, u8 => decode_with(r_mine, u8)]]),
 })
 let z = decode_with(r_mine, flat_bytes(tag_cbor(encode(new Date(0)))))
-z.decode_tag().decode_tag()   // 1970-01-01T00:00:00.000Z
+z.tval.tval   // 1970-01-01T00:00:00.000Z
 ```
 
 The positions in a `SyntaxError` from `rtag_cbor` are in the embedded bytes, so give
@@ -245,7 +256,7 @@ import { decode } from 'cbor-atoms/decoder.js'
 const encode = bind_encoder({ __proto__: by_typenames, obj_types: [...obj_types, [Set, tag_set]] })
 
 let u8 = encode(new Set(['a', 'b']))   // d9 01 02 82 61 61 61 62
-decode(u8).decode_tag()                // Set {'a', 'b'}
+decode(u8).tval                        // Set {'a', 'b'}
 ```
 
 When you know the shape, give the encoder of the items, as for `array`: `tag_set(v, int)`.
@@ -255,8 +266,8 @@ Items that JavaScript can't tell apart, such as duplicates, which are not valid,
 1.0, are merged silently by `rtag_set`, as duplicate keys are in maps. Objects are compared by
 identity, so arrays, maps, byte strings and tags are never merged, even with the same content.
 
-Readers give some other items as an array too: a tag, an unassigned simple value, and with
-`r_any_basic` also a map, and a string in chunks. None is valid as the content of tag 258, but
+Readers give some other items as an array too: an unassigned simple value, with `r_any_std` a tag,
+and with `r_any_basic` also a map, and a string in chunks. None is valid as the content of tag 258, but
 `rtag_set` cannot tell, and gives a set of the parts.
 
 ## URLs
@@ -292,7 +303,7 @@ Tag 68 gives a `Uint8ClampedArray`.
 
 It throws `RangeError` when the length is not a multiple of the element size, and for tags that
 have no JavaScript type: 76, which is reserved, and 83 and 87, for 128-bit floats.
-`lut_typed_array` leaves those three out, so they have no `decode_tag()`.
+`lut_typed_array` leaves those three out, so their `tval` is `['tag', n, content]`.
 
  [`Temporal`]: https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Temporal
  [Tag 258]: https://github.com/input-output-hk/cbor-sets-spec/blob/master/CBOR_SETS.md

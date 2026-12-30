@@ -7,7 +7,7 @@ import { encode } from '../../src/encoder_core.js'
 import { encode_tagged as encode_tags } from '../../src/encoder.js'
 import decode_map, {
   decode, decode_with, iter_decode, iter_decode_with, cbor_cursor, r_any_basic, r_any, r_any_obj, r_any_std,
-  r_head, r_int, r_text, r_array, r_skip,
+  r_head, r_int, r_text, r_array, r_map, r_skip, as_map, as_obj, Tag,
 } from '../../src/decoder.js'
 
 // Read every document with the iterator
@@ -16,8 +16,8 @@ const all_map = u8 => [...iter_decode(u8)]
 
 const U8 = (...bytes) => Uint8Array.from(bytes)
 
-/** A tag, converted by its `decode_tag()` if it has one. */
-const converted = v => v?.decode_tag ? v.decode_tag() : v
+/** With tags, also in arrays, converted by their `tval`; so to an array when there is no decoder. */
+const converted = v => v instanceof Tag ? converted(v.tval) : Array.isArray(v) ? v.map(converted) : v
 
 const cases = table => Object.fromEntries(Object.entries(table).map(
   ([h, want]) => [h, () => expect(converted(decode_map(from_hex(h))), want)]))
@@ -201,8 +201,9 @@ export const documents = {
     expect([...iter_decode_with(r_any, u8)], all_map(u8))
     assert.equal(decode_map, decode)
   },
-  'decode takes only the input, so it can be a callback'() {
-    expect([from_hex('01'), from_hex('8102')].map(decode_map), [1, [2]])
+  'decode can be a callback, as an index changes nothing'() {
+    expect(['01', '8102', 'a10102'].map(from_hex).map(decode_map),
+      [1, [2], new Map([[1, 2]])])
   },
   'empty input: decode throws'() { assert.throws(() => decode_map(U8()), SyntaxError) },
   'empty input: iter_decode yields nothing'() { expect(all_map(U8()), []) },
@@ -306,21 +307,21 @@ const BAD_TAGS = {
   'd8206161': TypeError, 'd8411a05f5e100': TypeError, 'd84143010203': RangeError,
 }
 export const tags = {
-  'common tags have decode_tag() from decode, iter_decode, r_any and r_any_obj'() {
+  'common tags have a tval from decode, iter_decode, r_any and r_any_obj'() {
     const v = [new Date(1500), new URL('http://a.example/'), 2n ** 70n, -(2n ** 70n), Float32Array.of(1.5), Uint8Array.of(1)]
     const u8 = encode_tags(v)
     for (const got of [decode(u8), decode_with(r_any, u8), decode_with(r_any_obj, u8), ...iter_decode(u8)]) expect(got.map(converted), v)
-    expect(decode_with(r_any_obj, encode_tags({ a: { b: new Date(0) } })).a.b.decode_tag(), new Date(0))
+    expect(decode_with(r_any_obj, encode_tags({ a: { b: new Date(0) } })).a.b.tval, new Date(0))
   },
   'tag 24, and others that are not common, stay as they are'() {
-    expect(decode(from_hex('82d8184101c601')), [['tag', 24, U8(1)], ['tag', 6, 1]])
+    expect(decode(from_hex('82d8184101c601')).map(v => v.tval), [['tag', 24, U8(1)], ['tag', 6, 1]])
   },
-  'bad content of a common tag throws only from decode_tag()'() {
+  'bad content of a common tag throws only from tval'() {
     for (const [h, ErrorType] of Object.entries(BAD_TAGS)) {
       const u8 = from_hex(h)
       for (const v of [decode(u8), ...iter_decode(u8), decode_with(r_any_obj, u8)]) {
-        expect(v.slice(0, 3), decode_with(r_any_std, u8))
-        assert.throws(() => v.decode_tag(), ErrorType, h)
+        expect(['tag', v.tag, v.body], decode_with(r_any_std, u8))
+        assert.throws(() => v.tval, ErrorType, h)
       }
     }
   },
@@ -329,6 +330,32 @@ export const tags = {
 export const readers = {
   'r_any_obj decodes maps as objects, nested too'() {
     expect(decode_with(r_any_obj, encode({ a: { b: [1, { c: 2 }] } })), { a: { b: [1, { c: 2 }] } })
+  },
+  'kw chooses what is built, as with() does, for this call only'() {
+    const u8 = encode({ a: { b: [1, { c: 2 }] } }), want = { a: { b: [1, { c: 2 }] } }, kw = { map: as_obj }
+    for (const got of [decode(u8, kw), ...iter_decode(u8, kw), decode_with(r_any_std, u8, kw), ...iter_decode_with(r_any_std, u8, kw)])
+      expect(got, want)
+    for (const none of [undefined, null]) {
+      expect(decode(u8, none), decode(u8))
+      assert.ok(r_any.with(none) === r_any)
+    }
+    assert.ok(decode(u8) instanceof Map)
+  },
+  'kw keeps the rest of the reader'() {
+    expect(decode(encode_tags({ a: new Date(0) }), { map: as_obj }).a.tval, new Date(0))
+  },
+  'kw throws TypeError for a reader without with()'() {
+    assert.throws(() => decode_with(r_int, U8(1), {}), TypeError)
+    assert.throws(() => [...iter_decode_with(r_int, U8(1), {})], TypeError)
+  },
+  'maps have an as_obj(), which leaves the maps inside'() {
+    const u8 = encode({ a: { b: 1 } })
+    for (const v of [decode(u8), decode_with(r_any_std, u8), r_map(cbor_cursor(u8), r_text, r_any), as_map([['a', new Map([['b', 1]])]])]) {
+      assert.ok(v instanceof Map)
+      const o = v.as_obj()
+      assert.equal(Object.getPrototypeOf(o), Object.prototype)
+      expect(o, { a: new Map([['b', 1]]) })
+    }
   },
   'r_any_obj keeps a __proto__ key as plain data'() {
     for (const k of ['__proto__', ['__proto__']]) {

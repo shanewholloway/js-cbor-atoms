@@ -19,28 +19,32 @@ decode(Uint8Array.of(0x82, 1, 2))              // [1, 2]
 | byte string | `Uint8Array`, a view of the input unless joined from [chunks](#limits) |
 | text string | string |
 | array | array |
-| map | `Map` |
-| tag | `['tag', n, value]`; a [common one](./tags.md) also has a `decode_tag()` |
+| map | `Map`, with an [`as_obj()`](#maps-as-objects) |
+| tag | [`Tag`](./tags.md#data-of-any-shape), with a `tag` number, its `body`, and what it stands for as `tval` |
 | false, true, null, undefined | the same |
 | unassigned simple value | `['simple', n]` |
 
-Call the `decode_tag()` of a tag to convert it to what it stands for: a `Date`, `URL`, large
-`BigInt`, `Set` or typed array.
+The `tval` of a [common tag](./tags.md) is what it stands for: a `Date`, `URL`, large `BigInt`, `Set`
+or typed array. For any other tag it is `['tag', n, body]`.
 
 ```js
 import { encode } from 'cbor-atoms/encoder.js'
 import decode from 'cbor-atoms/decoder.js'
 
 let v = decode(encode({ at: new Date(0) }))
-v.get('at')            // ['tag', 0, '1970-01-01T00:00:00.000Z']
-v.get('at').decode_tag()   // 1970-01-01T00:00:00.000Z
+v.get('at').tval       // 1970-01-01T00:00:00.000Z, a Date
+v.get('at').tag        // 0
+v.get('at').body       // '1970-01-01T00:00:00.000Z', the text
 ```
 
-When the content of a tag is not valid, as for a date that does not exist, only its `decode_tag()`
-throws, so you still get the rest of the document.
+It is converted when you first read `tval`. When the content of a tag is not valid, as for a date
+that does not exist, only that throws, so you still get the rest of the document.
 
-A `decode_tag()` is a function, so `structuredClone` and `postMessage` refuse values that have one.
-For tags without it, and a smaller bundle, use `r_any_std`:
+`structuredClone`, `postMessage` and `JSON.stringify` read `tval` too, so they convert every tag,
+and throw for one that is not valid. The first two give plain objects in place of each `Tag`.
+
+`encode` of `encoder.js` writes a `Tag` [as it was](./encoding.md#tags). For tags as plain arrays,
+and a smaller bundle, use `r_any_std`:
 
 ```js
 import { decode_with, r_any_std } from 'cbor-atoms/decoder_core.js'
@@ -59,9 +63,27 @@ without keeping the whole input in memory. If you need its `buffer`, use its
 
 ## Maps as objects
 
-`decode_with` takes the reader to use as its first argument: `r_any_obj` to decode maps
-to objects. `decode` uses `r_any`. For arrays of `[key, value]` pairs, which keep duplicate
-keys, use `r_any_basic`; it also has no `decode_tag()` on tags, and leaves
+`decode` takes what to build as its second argument. With `as_obj` for `map`, maps are objects,
+at every level:
+
+```js
+import { decode, as_obj } from 'cbor-atoms/decoder.js'
+
+let u8 = Uint8Array.of(0xa1, 0x61, 0x61, 0xa1, 0x61, 0x62, 1)
+decode(u8, { map: as_obj })   // {a: {b: 1}}
+decode(u8).as_obj()           // {a: Map {'b' => 1}}
+```
+
+The `as_obj()` of a decoded map converts only that one, and leaves the maps inside it.
+
+With objects, the keys `1` and `'1'` collide, and integer-like keys move to the
+front.
+
+The second argument may have [any of the functions](./reading_atoms.md#parts-of-any-shape) that
+`with` takes. It makes a reader for each call; to decode many documents, make it once, and give
+it to `decode_with` as the first argument. `r_any_obj` is one for objects, and `decode` uses
+`r_any`. For arrays of `[key, value]` pairs, which keep duplicate
+keys, use `r_any_basic`; it also gives tags as `['tag', n, value]`, and leaves
 strings in [chunks](#limits) as arrays of them.
 
 ```js
@@ -69,9 +91,6 @@ import { decode_with, r_any_obj } from 'cbor-atoms/decoder.js'
 
 decode_with(r_any_obj, Uint8Array.of(0xa1, 0x61, 0x61, 1))  // {a: 1}
 ```
-
-With objects, the keys `1` and `'1'` collide, and integer-like keys move to the
-front.
 
 To build other values, make [your own reader](./reading_atoms.md#parts-of-any-shape)
 from `r_any_std`. Any [reading atom](./reading_atoms.md) for one item works too:
@@ -86,7 +105,7 @@ decode_with(c => r_array(c, r_int), Uint8Array.of(0x82, 1, 2))  // [1, 2]; else 
 
 `iter_decode` lazily yields the value of each document. It throws `SyntaxError` for
 malformed or truncated input, after yielding the documents before it. To choose the
-reader, use `iter_decode_with(r_fn, u8)`.
+reader, use `iter_decode_with(r_fn, u8)`. Both also take what to build last, as `decode` does.
 
 ```js
 import { iter_decode } from 'cbor-atoms/decoder.js'

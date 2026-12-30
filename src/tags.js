@@ -10,7 +10,7 @@ import { decode_with, iter_decode_with, r_any_std } from './decoder_core.js'
 // same decoder serves data of a known shape, and of any shape:
 //
 //     r_tag(c, 32); rtag_uri(r_text(c))
-//     r_any_std.with({tag: by_tag([[0, rtag_dt_str], [32, rtag_uri]])})(c).decode_tag()
+//     r_any_std.with({tag: by_tag([[0, rtag_dt_str], [32, rtag_uri]])})(c).tval
 //
 // The decoders throw for bad content: mostly RangeError for a value that is not valid, and
 // TypeError for the wrong type. Those for tags 0 and 32 take what converts to a valid string.
@@ -29,9 +29,9 @@ import { decode_with, iter_decode_with, r_any_std } from './decoder_core.js'
  *   others a number.
  */
 /**
- * @typedef {[kind: 'tag', n: number | bigint, content: any] & {decode_tag?: () => any}} CBOR_Tag
- *   A tag, as `by_tag` leaves it. `decode_tag()` converts the content, each time it is called;
- *   it is there only for a tag that is in the tables.
+ * @typedef {{readonly tag: number | bigint, readonly tval: any, body: any}} CBOR_Tag
+ *   A tag, as `by_tag` gives it, and an instance of `Tag`: the tag number, what it stands for,
+ *   converted when first read, and its content, as it was read.
  */
 
 /** @type {() => never} */
@@ -48,9 +48,10 @@ const _need_text = v => 'string' === typeof v ? v : _type_error()
 // Any tag
 
 /**
- * Tag header (major type 6) for a BigInt tag number, 0n .. 2n**64n-1n.
+ * Tag header (major type 6) for any tag number, 0 .. 2n**64n-1n, as a BigInt or a number.
+ * For numbers only, `tag` of encoder_core.js is smaller.
  * Follow it with exactly one data item, the tag content.
- * @type {(n: bigint) => CBOR_Atom}
+ * @type {(n: number | bigint) => CBOR_Atom}
  * @throws {RangeError} beyond the 64-bit argument range
  */
 const bigtag = n => mbig(0xc0, n)
@@ -278,8 +279,8 @@ const tag_cbor = v => [0xd8, 24, bytes(v)]
  * builds; its byte strings are views of `v`.
  *
  * Not in `lut_basic`, as formats such as COSE need the exact original bytes. Tags inside
- * the item are `['tag', n, content]`, without a `decode_tag()`. To have it there too, use
- * a decoder of your own:
+ * the item are `['tag', n, content]`, not a `Tag`. To have those there too, use a decoder of
+ * your own:
  *
  *     const r_mine = r_any_std.with({tag: by_tag(lut_basic, [
  *       [24, u8 => decode_with(r_mine, u8)]])})
@@ -349,7 +350,7 @@ const tag_set = (v, fn) => [0xd9, 1, 2, array(v, fn)]
  * duplicates, or 1 and 1.0, are merged silently, as duplicate keys of a map are; but objects,
  * such as arrays and byte strings, are compared by identity, so never merged.
  *
- * Other content that readers give as an array, such as a tag, `['tag', n, content]`, or a
+ * Other content that readers give as an array, such as a tag of `r_any_std`, or a
  * simple value, is not valid either, but is taken for one.
  * @template T
  * @param {readonly T[]} v
@@ -530,31 +531,62 @@ const lut_typed_array = /* @__PURE__ */ [
 ].map(n => [n, rtag_typed_array])
 
 /**
+ * The class of the tags that `by_tag` gives, to tell them from other values: `v instanceof Tag`.
+ * Only for that: `new Tag` has none of the properties. To make one, use
+ * `by_tag()(['tag', n, content])`.
+ */
+const Tag = /** @type {Function & {readonly prototype: CBOR_Tag}} */ (/** @type {any} */ (class Tag {}))
+
+/**
+ * Any `Tag`, written again as it was read: its number, and its `body`, encoded by `fn`. Not its
+ * `tval`, so bad content is kept, and nothing is converted. What `encode` of encoder.js uses.
+ *
+ *     encode(decode(u8))    // with the tags of `u8`, whether or not `decode` knows them
+ *
+ * @param {CBOR_Tag} v
+ * @param {(v: any) => CBOR_Atom} fn encoder of the content
+ * @returns {CBOR_Atom}
+ */
+const tag_any = (v, fn) => [bigtag(v.tag), fn(v.body)]
+
+/**
  * Makes a function for `tag` of a `CBOR_AnyReader`, or of the `res` of `r_next` and `scan`,
- * that adds `decode_tag()` to the tags in the tables given, the last of which wins for a tag
- * that is in several. The tag itself stays `['tag', n, content]`.
+ * that gives each tag as a `Tag`, with its number as `tag`, its content as `body`, and as `tval`
+ * the content converted by the decoder in the tables given, the last of which wins for a tag
+ * that is in several. For a tag in none, `tval` is `['tag', n, content]`.
  *
  *     const r_mine = r_any_std.with({tag: by_tag(lut_basic, [[24, rtag_cbor]])})
- *     r_mine(c).decode_tag()    // at d8 18 41 05: 5
+ *     r_mine(c).tval    // at d8 18 41 05: 5
  *
- * So bad content of a tag does not stop reading the rest: only `decode_tag()` throws for it.
+ * The content is converted when `tval` is first read, and the result kept. So bad content of a
+ * tag does not stop reading the rest: only `tval` throws for it, each time. But what reads all
+ * properties reads that too: `{...v}`, `JSON.stringify` and `structuredClone`.
+ *
  * A decoder is called with the content and the tag number. Tags inside the content are not
- * converted, but have a `decode_tag()` of their own.
+ * converted, but have a `tval` of their own.
  *
  * To convert while reading, from the inside out, and throw at once for bad content:
  *
- *     r_any_std.with({tag: z => as_tag_common(z).decode_tag?.() ?? z})
+ *     r_any_std.with({tag: z => as_tag_common(z).tval})
  *
  * @param {...CBOR_TagTable} tables
  * @returns {(z: any) => CBOR_Tag}
  */
-function by_tag(...tables) {
+const by_tag = (...tables) => {
   let lut = new Map(tables.flat(1))
   return z => {
-    let [, n, v] = z, fn = lut.get(n)
-    if (fn) z.decode_tag = fn.bind(z, v, n)
-    return z
-  }
+    let [, tag, body] = z, /** @type {CBOR_TagDecoder | 0 | undefined} */ decode_tag = lut.get(tag)
+    return {
+      __proto__: Tag.prototype,
+      tag,
+      get tval() {
+        if (decode_tag) {
+          z = decode_tag(body, tag)
+          decode_tag = 0
+        }
+        return z
+      },
+      body } }
 }
 
 /** `by_tag` for all of `lut_basic` and `lut_typed_array`: what `r_any` and `decode` use. */
@@ -564,7 +596,7 @@ export {
   bigtag,
 
   lut_basic, lut_date, lut_typed_array,
-  by_tag, as_tag_common,
+  Tag, tag_any, by_tag, as_tag_common,
 
   tag_dt_str, rtag_dt_str,
   tag_dt_epoch, rtag_dt_epoch,

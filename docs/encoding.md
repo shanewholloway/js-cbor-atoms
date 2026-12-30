@@ -19,6 +19,7 @@ of import path:
 | `URL` | throws `TypeError` | tag 32, URI |
 | typed arrays other than `Uint8Array` | throws `TypeError` | [RFC 8746][] tags |
 | `BigInt` beyond 64 bits | throws `RangeError` | tags 2 and 3 |
+| [`Tag`](./tags.md#data-of-any-shape), from `decode` | throws `TypeError` | the same tag again |
 | anything else | same bytes | same bytes |
 
 ```js
@@ -29,13 +30,14 @@ encode({a: [1, true]})             // a1 61 61 82 01 f5
 encode_tagged(Int8Array.of(1))     // d8 48 41 01
 ```
 
-The package root exposes the superset as a namespace, `encode`, next to `decode`
-for `decoder.js`:
+The [package root](../README.md#modules) has the `encode` of `encoder.js`, and all of that module
+as `encoder`:
 
 ```js
-import { encode, decode } from 'cbor-atoms'
+import { encode, decode, encoder } from 'cbor-atoms'
 
-decode.decode(encode.encode([1, 2]))    // [1, 2]
+decode(encode([1, 2]))                  // [1, 2]
+encoder.flat_bytes(encoder.int(1000))   // 19 03 e8
 ```
 
 ## How values are encoded
@@ -63,13 +65,25 @@ For sorted keys, see [Map key order](./atoms.md#map-key-order).
 `cbor-atoms/tags.js` too, where they are defined.
 
 They return atoms, so finish with `flat_bytes`. For any other tag, use `tag(n)`, or
-`bigtag(n)` when the tag number is a `BigInt`:
+`bigtag(n)` when the tag number may be a `BigInt`:
 
 ```js
 import { flat_bytes, tag_dt_epoch } from 'cbor-atoms/encoder.js'
 
 flat_bytes(tag_dt_epoch(new Date(0)))   // c1 00
 ```
+
+`encode` writes a `Tag`, as `decode` gives it, with the same number and `body`. It does not need to
+know the tag, nor convert it:
+
+```js
+import { encode, decode } from 'cbor-atoms'
+
+encode(decode(Uint8Array.of(0xc1, 0)))   // c1 00
+```
+
+This is `tag_any`, in `obj_types`. The `['tag', n, value]` of `r_any_std` is an array, and is written
+as one.
 
 ## Your own types
 

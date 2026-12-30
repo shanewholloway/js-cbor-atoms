@@ -36,7 +36,7 @@ there, and moves the cursor past it.
 | `r_tag(c, n)` | a tag header; returns the tag number | `tag` |
 | `r_any(c)` | any one item, as the value `decode` gives | `encode` |
 | `r_any_obj(c)` | the same, with maps as objects | `encode` |
-| `r_any_std(c)` | the same as `r_any`, without `decode_tag()` on tags | `encode` |
+| `r_any_std(c)` | the same as `r_any`, with tags as `['tag', n, value]` | `encode` |
 | `r_any_basic(c)` | the same, with only arrays: of pairs for maps, and of chunks for strings in chunks | `encode` |
 | `r_skip(c)` | nothing: moves past any one item, with all it contains | |
 | `r_raw(c)` | the bytes of any one item, as a view of the input | |
@@ -129,7 +129,7 @@ leave out are inherited:
 
 | | from | builds |
 |---|---|---|
-| `r_any` | `decoder.js` | as `r_any_std`, and adds `decode_tag()` to [common tags](./tags.md); used by `decode` |
+| `r_any` | `decoder.js` | as `r_any_std`, but tags as a [`Tag`](./tags.md#data-of-any-shape); used by `decode` |
 | `r_any_obj` | `decoder.js` | as `r_any`, with objects for maps |
 | `r_any_std` | `decoder_core.js` | a `Map`, joined [strings in chunks](#strings-in-chunks), and tags as `['tag', n, value]` |
 | `r_any_basic` | `decoder_core.js` | only arrays: also of pairs for maps, and of chunks for strings |
@@ -148,10 +148,11 @@ r_mine(cbor_cursor(Uint8Array.of(0xa1, 0x61, 0x61, 0xc1, 0)))
 ```
 
 It is a reader like any other: `r_map(c, r_text, r_mine)`, or `decode_with(r_mine, u8)`. Make it
-once, not for each item. `with` leaves the reader it is called on unchanged. To start from nothing,
+once, not for each item. For a single call, `decode_with(r_any_std, u8, { map: as_obj })` does the
+same. `with` leaves the reader it is called on unchanged. To start from nothing,
 `rdr_with(res)` takes all the functions.
 
-For `tag`, [`by_tag`](./tags.md#data-of-any-shape) makes a function that adds a `decode_tag()`, from
+For `tag`, [`by_tag`](./tags.md#data-of-any-shape) makes a function that gives a `Tag`, from
 decoders of common tags: `{ tag: by_tag([[1, rtag_dt_epoch]]) }`.
 
 | | is given | `r_any_std` | `r_any_basic` |
@@ -170,7 +171,7 @@ These are ready to use:
 
 | | for | builds |
 |---|---|---|
-| `as_map` | `map` | a `Map` |
+| `as_map` | `map` | a `Map`, with an `as_obj()` |
 | `as_obj` | `map` | an object |
 | `as_text` | `text` | a string |
 | `as_bytes` | `bytes` | a new `Uint8Array` |

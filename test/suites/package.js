@@ -18,19 +18,26 @@ export const separate = {
   async 'decoder_streams.js is only on its own'() {
     const names = Object.keys(await import('../../src/decoder_streams.js'))
     assert.equal(names.sort().join(), 'iter_atoms,iter_docs')
-    const { encode, decode } = await import('../../src/index.js')
-    for (const m of [encode, decode, await import('../../src/decoder_core.js')])
+    const { encoder, decoder } = await import('../../src/index.js')
+    for (const m of [encoder, decoder, await import('../../src/decoder_core.js')])
       for (const k of names) assert.ok(!(k in m), k)
   },
 }
 
 export const entry_point = {
   async 'index.js loads'() { await import('../../src/index.js') },
-  async 'index.js exports encode and decode namespaces'() {
+  async 'index.js exports encode and decode, and each module but COSE as a namespace'() {
     const m = await import('../../src/index.js')
-    assert.ok(m.encode && typeof m.encode.int === 'function', 'missing encode namespace')
-    assert.equal(m.encode.encode, (await import('../../src/encoder.js')).encode,
-      'encode should be encoder.js')
-    assert.ok(m.decode && typeof m.decode === 'object', 'missing decode namespace')
+    const modules = {
+      encoder: await import('../../src/encoder.js'),
+      decoder: await import('../../src/decoder.js'),
+      decoder_streams: await import('../../src/decoder_streams.js'),
+      diag: await import('../../src/decode_diag.js'),
+      tags: await import('../../src/tags.js'),
+    }
+    assert.equal(Object.keys(m).sort().join(), ['encode', 'decode', ...Object.keys(modules)].sort().join())
+    for (const [name, ns] of Object.entries(modules)) assert.ok(m[name] === ns, name)
+    assert.ok(m.encode === modules.encoder.encode, 'encode should be of encoder.js')
+    assert.ok(m.decode === modules.decoder.decode, 'decode should be of decoder.js')
   },
 }

@@ -13,8 +13,7 @@ npm install cbor-atoms
 Start with `encode` and `decode`, much like `JSON.stringify` and `JSON.parse`:
 
 ```js
-import { encode } from 'cbor-atoms/encoder.js'
-import decode from 'cbor-atoms/decoder.js'
+import { encode, decode } from 'cbor-atoms'
 
 let u8 = encode({a: [1, true]})   // a1 61 61 82 01 f5
 decode(u8)                        // Map {'a' => [1, true]}
@@ -22,7 +21,7 @@ decode(u8)                        // Map {'a' => [1, true]}
 
 Maps decode to `Map` by default; [Decoding](./docs/decoding.md) shows how to get
 objects instead. Dates, URLs, typed arrays and large BigInts are written with a
-[tag](./docs/tags.md), and come back as one with a `decode_tag()`.
+[tag](./docs/tags.md), and come back as a `Tag`, with the value as its `tval`.
 
 ## Atoms
 
@@ -39,9 +38,10 @@ flat_bytes(map([[1, 'a'], [2, 'b']], int, text))   // a2 01 61 61 02 61 62
 
 | import | for |
 |---|---|
+| `cbor-atoms` | `encode` and `decode`, and the modules below, except COSE, as `encoder`, `decoder`, `decoder_streams`, `tags` and `diag` |
 | `cbor-atoms/encoder.js` | `encode` for any value, with dates, URLs, typed arrays and large BigInts |
 | `cbor-atoms/encoder_core.js` | atoms, and a smaller `encode` without specific tags |
-| `cbor-atoms/decoder.js` | `decode` and `iter_decode` for any document, with a `decode_tag()` on dates, URLs, typed arrays, large BigInts and sets; and all of `decoder_core.js` and `tags.js` |
+| `cbor-atoms/decoder.js` | `decode` and `iter_decode` for any document, with tags for dates, URLs, typed arrays, large BigInts and sets that convert to those; and all of `decoder_core.js` and `tags.js` |
 | `cbor-atoms/decoder_core.js` | atoms for reading data of a known shape, parts of any shape, and whole documents with a reader you choose |
 | `cbor-atoms/decoder_streams.js` | `iter_docs` decodes the documents in a [stream](./docs/decoding.md#streams) of bytes; `iter_atoms` regroups it into whole atoms |
 | `cbor-atoms/tags.js` | the encoder and the decoder of each [common tag](./docs/tags.md): dates, bignums, embedded CBOR, URLs, UUIDs, sets, typed arrays |
@@ -51,6 +51,9 @@ flat_bytes(map([[1, 'a'], [2, 'b']], int, text))   // a2 01 61 61 02 61 62
 | `cbor-atoms/cose/tag_16_COSE_Encrypt0.js` | encrypt and decrypt [messages](./docs/cose.md#encryption), with encryption that you supply |
 | `cbor-atoms/cose/tag_61_CWT.js` | write and check the claims of [CBOR Web Tokens](./docs/cose.md#tokens) |
 | `cbor-atoms/decode_diag.js` | `diag`: CBOR as readable [diagnostic notation](./docs/diagnostics.md), with optional colors |
+
+Bundlers keep only what you use, also from `cbor-atoms`: `encoder.int` costs the same as `int` from
+its own module.
 
 Sizes are listed in [Module Size](./docs/compressed.md). TypeScript declarations
 are included.

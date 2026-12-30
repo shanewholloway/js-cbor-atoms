@@ -4,7 +4,7 @@
 import * as assert from '../assert.js'
 import { cat, from_hex, hex_bytes, utf8_text, array, map, tag, bytes_, map_, array_ } from '../cbor.js'
 import { encode, flat_bytes, bytes, int } from '../../src/encoder_core.js'
-import { decode_with, r_any, r_any_std, r_any_basic, r_any_obj, by_tag, lut_basic } from '../../src/decoder.js'
+import { decode_with, r_any, r_any_std, r_any_basic, r_any_obj, by_tag, lut_basic, Tag } from '../../src/decoder.js'
 import { tag_cose_encrypt0, rtag_cose_encrypt0, cose_encrypt0, cose_decrypt0 } from '../../src/cose/tag_16_COSE_Encrypt0.js'
 
 const u8_of = (...v) => Uint8Array.from(v)
@@ -489,17 +489,17 @@ export const while_waiting = {
 // tag_cose_encrypt0 and rtag_cose_encrypt0
 
 export const converters = {
-  'the same from r_any, r_any_std and r_any_basic, by decode_tag'() {
+  'the same from r_any, r_any_std and r_any_basic, by tval'() {
     const u8 = message({ unprot: map(...IV_HEADER, utf8_text('x'), 1) })
     for (const r of [r_any, r_any_std, r_any_basic]) {
-      const parts = decode_with(r.with({ tag: by_tag(lut_basic, [[16, rtag_cose_encrypt0]]) }), u8).decode_tag()
+      const parts = decode_with(r.with({ tag: by_tag(lut_basic, [[16, rtag_cose_encrypt0]]) }), u8).tval
       assert.expect(parts, { protected_bytes: ALG, unprotected: new Map([[5, IV], ['x', 1]]), ciphertext: CIPHERTEXT })
       assert.bytes(tag_cose_encrypt0(parts), assert.hex(u8))
     }
   },
   'an empty map, and detached ciphertext'() {
     for (const prot of [u8_of(), u8_of(0xa0)]) for (const r of [r_any, r_any_std, r_any_basic]) {
-      const u8 = message({ prot, unprot: map(), sent: 0xf6 }), parts = rtag_cose_encrypt0(decode_with(r, u8)[2])
+      const u8 = message({ prot, unprot: map(), sent: 0xf6 }), z = decode_with(r, u8), parts = rtag_cose_encrypt0(z instanceof Tag ? z.body : z[2])
       assert.expect(parts, { protected_bytes: prot, unprotected: new Map(), ciphertext: null })
       assert.bytes(tag_cose_encrypt0(parts), assert.hex(u8))
     }

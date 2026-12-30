@@ -1,14 +1,14 @@
 import {
   U8, by_typenames as base_by_typenames, obj_types as base_obj_types, bind_encoder,
 } from './encoder_core.js'
-import { tag_bignum, tag_dt_str, tag_uri, tag_typed_array } from './tags.js'
+import { Tag, tag_any, tag_bignum, tag_dt_str, tag_uri, tag_typed_array } from './tags.js'
 
 /** @import { CBOR_Encoder, CBOR_Kind, CBOR_ObjTypePairs, CBOR_TypeEncoder } from './encoder_core.js' */
 
 // A superset of encoder_core.js with the same names, so switching between the two is
 // only a change of import path. It adds `bigtag` and the `tag_*` encoders of tags.js, and
 // its own `obj_types`, `by_typenames` and `encode` that use them for Dates, URLs, typed
-// arrays and large BigInts. Local exports take precedence over `export *`.
+// arrays, large BigInts, and the tags of `decode`. Local exports take precedence over `export *`.
 export * from './encoder_core.js'
 export {
   bigtag, tag_bignum,
@@ -19,6 +19,7 @@ export {
   tag_uri, tag_uuid,
   tag_self_describe,
   tag_typed_array,
+  tag_any,
 } from './tags.js' // only the encoders: import the decoders from there
 
 
@@ -31,12 +32,14 @@ export {
  * - Date: tag 0 date/time string (`tag_dt_str`)
  * - URL: tag 32 URI (`tag_uri`)
  * - typed arrays other than Uint8Array: RFC 8746 tag (`tag_typed_array`, no copy)
+ * - Tag, as `decode` gives: the same tag again (`tag_any`)
  * @type {CBOR_ObjTypePairs}
  */
 const obj_types = /* @__PURE__ */ base_obj_types.concat([ // not a spread, which bundlers keep
   [Date, tag_dt_str],
   [URL, tag_uri],
   [/* @__PURE__ */ Object.getPrototypeOf(U8), tag_typed_array], // TypedArray, the base of them all
+  [Tag, tag_any],
 ]);
 
 /**
@@ -54,7 +57,8 @@ const by_typenames = /** @type {any} */ ({
 /**
  * Encode any JavaScript value as CBOR bytes; a stand-in for `JSON.stringify`.
  * As `encode` in encoder_core.js, and also supports Dates, URLs, all typed arrays
- * (see `obj_types`), and BigInts of any size (see `tag_bignum`). Everything else gives
+ * (see `obj_types`), BigInts of any size (see `tag_bignum`), and the tags that `decode` of
+ * decoder.js gives, as they were (see `tag_any`). Everything else gives
  * the same bytes. Also exported as `encode_tagged`, for use alongside the other
  * `encode`.
  *

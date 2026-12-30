@@ -6,7 +6,7 @@ import { skip } from '../harness.js'
 import * as lean from '../../src/encoder_core.js'
 import * as tagged from '../../src/encoder.js'
 import {
-  encode, bind_encoder, by_typenames, tag_bignum, bigtag, int, text, v_null,
+  encode, bind_encoder, by_typenames, tag_bignum, bigtag, flat_bytes, int, text, v_null,
   tag_date_str, tag_date_epoch, tag_cbor_seq, tag_set, tag_uuid,
   tag_dt_str, tag_dt_epoch, tag_cbor, tag_uri, tag_self_describe, tag_typed_array,
 } from '../../src/encoder.js'
@@ -99,7 +99,13 @@ export const tag_helpers = {
     assert.bytes(bigtag(1n), 'c1')
     assert.bytes(bigtag(2n ** 64n - 1n), 'dbffffffffffffffff')
   },
-  'bigtag(2n**64n) throws RangeError': () => assert.throws(() => bigtag(2n ** 64n), RangeError),
+  'bigtag gives the same for a number as for a BigInt'() {
+    for (const n of [0, 23, 24, 0xff, 0x100, 0xffff, 0x10000, 0xffffffff, 2 ** 32, Number.MAX_SAFE_INTEGER])
+      assert.bytes(bigtag(n), assert.hex(flat_bytes(bigtag(BigInt(n)))))
+  },
+  'bigtag(2n**64n) throws RangeError': () => {
+    for (const n of [2n ** 64n, 2 ** 64]) assert.throws(() => bigtag(n), RangeError)
+  },
 }
 
 // tag_bignum(): preferred serialization -- major type 0/1 when the value fits a

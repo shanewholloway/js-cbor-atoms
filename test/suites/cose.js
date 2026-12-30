@@ -4,7 +4,7 @@
 import * as assert from '../assert.js'
 import { cat, from_hex, hex_bytes, utf8_text, array, map, tag, bytes_, map_, array_ } from '../cbor.js'
 import { encode, flat_bytes, bytes, int } from '../../src/encoder_core.js'
-import { decode_with, r_any, r_any_std, r_any_basic, r_any_obj, by_tag, lut_basic } from '../../src/decoder.js'
+import { decode_with, r_any, r_any_std, r_any_basic, r_any_obj, by_tag, lut_basic, Tag } from '../../src/decoder.js'
 import { tag_cose_mac0, rtag_cose_mac0, cose_mac0, cose_verify_mac0 } from '../../src/cose/tag_17_COSE_Mac0.js'
 import { tag_cose_sign1, rtag_cose_sign1, cose_sign1, cose_verify1 } from '../../src/cose/tag_18_COSE_Sign1.js'
 
@@ -373,12 +373,15 @@ export const while_waiting = for_each(kind => ({
 const entries_of = v => v && typeof v === 'object' && !(v instanceof Uint8Array) && !(v instanceof Map)
   ? Object.entries(v).flatMap(([k, x]) => [[k, x], ...entries_of(x)]) : []
 
+/** The content of a tag, from any reader. */
+const content_of = z => z instanceof Tag ? z.body : z[2]
+
 export const converters = for_each(kind => ({
-  async 'the same from r_any, r_any_std and r_any_basic, by decode_tag'() {
+  async 'the same from r_any, r_any_std and r_any_basic, by tval'() {
     const u8 = message(kind, { unprot: map(4, cat(bytes(KID)), utf8_text('x'), 1) })
     for (const [name, r] of Object.entries({ r_any, r_any_std, r_any_basic })) {
       const z = decode_with(r.with({ tag: by_tag(lut_basic, [[kind.n, kind.rtag]]) }), u8)
-      const parts = z.decode_tag()
+      const parts = z.tval
       assert.equal(Object.keys(parts).join(), `protected_bytes,unprotected,unverified,${kind.field}`, name)
       assert.expect(parts.protected_bytes, from_hex('a10120'))
       assert.expect(parts.unprotected, new Map([[4, KID], ['x', 1]]))
@@ -399,7 +402,7 @@ export const converters = for_each(kind => ({
   'an empty map, and detached content'() {
     const u8 = message(kind, { sent: 0xf6, prot: u8_of() })
     for (const r of [r_any, r_any_std, r_any_basic]) {
-      const parts = kind.rtag(decode_with(r, u8)[2])
+      const parts = kind.rtag(content_of(decode_with(r, u8)))
       assert.expect(parts.unprotected, new Map())
       assert.equal(parts.unverified, null)
       assert.equal(parts.protected_bytes.length, 0)

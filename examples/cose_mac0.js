@@ -73,7 +73,7 @@ if (import.meta.main) {
 
     // Not checked yet: look only for which key to use
     let r_mac0 = r_any_std.with({ tag: by_tag([[17, rtag_cose_mac0]]) })
-    let { unprotected } = decode_with(r_mac0, message).decode_tag()
+    let { unprotected } = decode_with(r_mac0, message).tval
     console.log('kid        ', new TextDecoder().decode(unprotected.get(4)))
 
     let { verified } = await cose_verify_mac0(alg, key, message)
