@@ -27,24 +27,48 @@ description = "Report minified and compressed module sizes (writes docs/compress
 run = "bun scripts/build-min.mjs"
 
 [tasks.test]
-description = "Run unit tests with the zero-dependency runner (node)"
+description = "Run unit tests with the zero-dependency runner (node), each group in parallel"
+depends = ["test:encode", "test:decode", "test:streams", "test:cose"]
+
+[tasks."test:quick"]
+description = "Run unit tests except the slow ones, in about a second (node)"
 depends = ["vectors"]
-run = "node scripts/test-plain.mjs"
+run = "node scripts/test-plain.mjs --quick"
+
+[tasks."test:encode"]
+description = "Run one group of unit tests: encoding, tags, and the package (node)"
+depends = ["vectors"]
+run = "node scripts/test-plain.mjs --group=encode"
+
+[tasks."test:decode"]
+description = "Run one group of unit tests: decoding, except from streams (node)"
+depends = ["vectors"]
+run = "node scripts/test-plain.mjs --group=decode"
+
+[tasks."test:streams"]
+description = "Run one group of unit tests: decoding from streams (node)"
+depends = ["vectors"]
+run = "node scripts/test-plain.mjs --group=streams"
+
+[tasks."test:cose"]
+description = "Run one group of unit tests: COSE and CWT (node)"
+depends = ["vectors"]
+run = "node scripts/test-plain.mjs --group=cose"
 
 [tasks."test:node"]
-description = "Run unit tests with node:test"
+description = "Run unit tests with node:test, each group in parallel"
 depends = ["vectors"]
-run = "node --test scripts/test-node.mjs"
+run = 'node --test "scripts/test-node/*.mjs"'
 
 [tasks."test:deno"]
-description = "Run unit tests with deno test (via node:test compat)"
+description = "Run unit tests with deno test (via node:test compat), each group in parallel"
 depends = ["vectors"]
-run = "deno test --no-check --allow-read scripts/test-node.mjs"
+run = "deno test --parallel --no-check --allow-read scripts/test-node/*.mjs"
 
 [tasks."test:bun"]
-description = "Run unit tests with bun test (via node:test compat)"
+description = "Run unit tests with bun test (via node:test compat), each group in parallel"
 depends = ["vectors"]
-run = "bun test ./scripts/test-node.mjs"
+run = "bun test --parallel ./scripts/test-node/*.mjs"
 
 [tasks.deps]
 description = "Install devDependencies (fast-check, for the property tests)"

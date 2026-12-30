@@ -1,5 +1,6 @@
 // Strings of indefinite length: chunks between 5f or 7f and a break (RFC 8949 §3.2.3).
 import * as assert from '../assert.js'
+import { slow } from '../harness.js'
 import { expect } from '../assert.js'
 import { from_hex } from '../cbor.js'
 import {
@@ -69,14 +70,14 @@ export const joined = {
       expect(read(fn, '7f6261c3' + '61bcff'), 'a\ufffd\ufffd')
     }
   },
-  'many chunks'() {
+  'many chunks': slow(() => {
     const n = 1e5, body = new Uint8Array(2 * n + 2)
     for (const [m, want] of [[0x40, new Uint8Array(n).fill(0x61)], [0x60, 'a'.repeat(n)]]) {
       for (let i = 0; i < n; i++) body.set([m | 1, 0x61], 2 * i + 1)
       body[0] = m | 31; body[2 * n + 1] = 0xff
       expect(decode_with(r_join, body), want)
     }
-  },
+  }),
 }
 
 const NONE = { text: null, bytes: null }

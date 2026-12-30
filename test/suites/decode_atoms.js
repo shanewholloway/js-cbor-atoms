@@ -1,5 +1,6 @@
 // decoder_core.js: reading data of a known shape, from what the encoding atoms write.
 import * as assert from '../assert.js'
+import { slow } from '../harness.js'
 import {
   flat_bytes, U8, h_arr2, h_map1, int, bytes, text, bool, tag, array, map, f16, f32, f64,
   mval, v_null, h_ind_array, h_brk, encode,
@@ -198,9 +199,9 @@ export const r_any_ = {
     r_std(c)
     assert.equal(r_int(c), 7)
   },
-  'nesting does not use the call stack'() {
+  'nesting does not use the call stack': slow(() => {
     for (const [, u8] of nested(1e5)) read(r_std, u8)
-  },
+  }),
   'breaks elsewhere throw SyntaxError'() {
     for (const b of [[0xff], [0x81, 0xff], [0xc1, 0xff], [0xbf, 1, 0xff]])
       assert.throws(() => read(r_std, U8.from(b)), SyntaxError, b.join())
@@ -270,9 +271,9 @@ export const scan_ = {
     for (const b of [[], [0xff], [0x5f, 1], [0xbf, 1, 0xff], [0xfc]])
       assert.throws(() => [...scan(r_any_basic, U8.from(b))], SyntaxError, b.join())
   },
-  'nesting does not use the call stack'() {
+  'nesting does not use the call stack': slow(() => {
     for (const [, u8] of nested(1e5)) for (const e of scan(r_any_basic, u8)) e.maj
-  },
+  }),
 }
 
 // What `fn` throws

@@ -1,5 +1,7 @@
-// node:test -- also runs under `deno test` and `bun test` (node:test compat).
+// Every group under node:test, in one process: `node [--watch] scripts/test-node.mjs [--quick]`
+// The test:node, test:deno and test:bun tasks run test-node/*.mjs instead, in parallel.
+import process from 'node:process'
 import { describe, it } from 'node:test'
-import { register } from '../test/harness.js'
+import { quick, register } from '../test/harness.js'
 import * as suite from '../test/all.js'
-register(suite, { describe, it })
+register(process.argv.includes('--quick') ? quick(suite) : suite, { describe, it })

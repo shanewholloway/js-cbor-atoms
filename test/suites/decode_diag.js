@@ -1,6 +1,7 @@
 // Diagnostic notation: diag, its renderers with color, and the tokens they share.
 import vectors from '../vectors/appendix_a.json' with {type: 'json'}
 import * as assert from '../assert.js'
+import { slow } from '../harness.js'
 import { from_hex, cat, tag, array, hex_bytes } from '../cbor.js'
 import { encode } from '../../src/encoder_core.js'
 import { tag_cbor } from '../../src/encoder.js'
@@ -278,12 +279,12 @@ export const hostile = {
     assert.equal(JSON.parse(s), UNSAFE)
   },
   'other text is as it is'() { assert.equal(diag1(encode('ü水𐅑 "\\/')), '"ü水𐅑 \\"\\\\/"') },
-  'deep nesting: no stack overflow, and output in proportion'() {
+  'deep nesting: no stack overflow, and output in proportion': slow(() => {
     const N = 50000, fill = b => new Uint8Array(N).fill(b)
     for (const u8 of [fill(0x81), fill(0xc1), fill(0x9f), Uint8Array.from([...fill(0x9f), ...fill(0xff)])])
       assert.ok(diag(u8).length < u8.length * 140 + 200)
-  },
-  'deeply embedded CBOR'() {
+  }),
+  'deeply embedded CBOR': slow(() => {
     const heads = [], DEPTH = 10000
     for (let i = 0, n = 1; i < DEPTH; i++, n += 7)
       heads.push([0xd8, 24, 0x5a, n >>> 24, n >> 16 & 255, n >> 8 & 255, n & 255])
@@ -291,7 +292,7 @@ export const hostile = {
     const s = diag(u8)
     assert.equal(s.split('<<').length, DEPTH + 1)
     assert.ok(s.length < u8.length * 60)
-  },
+  }),
 }
 
 
@@ -344,11 +345,11 @@ export const renderers = {
     assert.ok(/^(%c%s)+$/.test(args[0]))
     assert.equal(format(args), diag(SAMPLE))
   },
-  'diag_console limits its arguments'() {
+  'diag_console limits its arguments': slow(() => {
     const u8 = encode(Array(30000).fill('a')), args = diag_console(u8)
     assert.ok(args.length < 30000, args.length)
     assert.equal(format(args), diag(u8))
-  },
+  }),
   'diag_log'() {
     const is = (process, want) => assert.expect(logged(process, SAMPLE), want)
     is(undefined, diag_console(SAMPLE))

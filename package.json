@@ -87,7 +87,8 @@
   },
   "scripts": {
     "test": "node scripts/test-plain.mjs",
-    "test:watch": "node --watch scripts/test-node.mjs",
+    "test:quick": "node scripts/test-plain.mjs --quick",
+    "test:watch": "node --watch scripts/test-node.mjs --quick",
     "test:props": "node scripts/test-props.mjs",
     "test:shake": "bun scripts/test-shake.mjs",
     "test:all": "mise run test:all",

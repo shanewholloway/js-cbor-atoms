@@ -8,7 +8,9 @@ node:test or bun:test.
 ```sh
 mise install          # pinned node, deno, bun
 mise run vectors      # download RFC 8949 Appendix A vectors and COSE examples (test tasks do this automatically)
-mise run test         # framework-free runner on node
+mise run test         # framework-free runner on node, each group in parallel
+mise run test:quick   # the same without the slow tests, in about a second
+mise run test:cose    # one group: test:encode, test:decode, test:streams or test:cose
 mise run test:props   # property-based tests (fast-check) on node, deno, bun
 mise run test:shake   # tree-shaking: contents and size of pointed imports, on bun
 mise run test:all     # plain, node:test, deno, bun, properties, tree-shaking, type check
@@ -21,16 +23,18 @@ Browser: serve the repo root over HTTP and open `/test/browser.html`
 
 | Path | Purpose |
 |---|---|
-| `harness.js` | suite contract, `register()` for describe/it frameworks, `run()` standalone runner, `skip()` |
+| `harness.js` | suite contract, `register()` for describe/it frameworks, `run()` standalone runner, `skip()`, `slow()`, `quick()` |
 | `assert.js` | tiny portable assertions (`bytes`, `equal`, `expect`, `ok`, `throws`) |
 | `cbor.js` | composes library atoms into full items (`text`, `array`, `map`, `tag`, indefinite `array_` …) |
 | `aes_ccm.js` | AES-CCM out of what WebCrypto has, for the RFC 8392 and COSE examples; not for real use |
 | `suites/*.js` | individual suites; each module's exports are its tests |
-| `all.js` | composite suite re-exporting every suite module |
+| `groups/*.js` | the suites by topic: `encode`, `decode`, `streams`, `cose`; a new suite goes in one of these |
+| `all.js` | composite suite of every group |
 | `props/*.js` | property-based suites; `arbitraries.js` holds their generators and oracles |
 | `all_props.js` | composite suite of the property-based suites |
 | `all_shake.js` | tree-shaking tests; needs bun as the bundler |
 | `../scripts/test-*.mjs` | short runners binding the suite to each runtime |
+| `../scripts/test-node/*.mjs` | one file per group for node:test, so that runtimes run them in parallel |
 | `vectors/` | downloaded by `scripts/fetch-test-vectors.mjs` (`mise run vectors`); do not edit |
 
 ## Suite contract
@@ -47,6 +51,12 @@ import { register } from '../harness.js'
 import * as suite from '../all.js'
 register(suite, { describe, it })   // `it.skip` is used for skipped tests
 ```
+
+## Slow tests
+
+`test:quick` should finish within a second. When it no longer does, wrap the
+slowest tests in `slow(fn)` from `harness.js`. Only `test:quick` and the
+`test:watch` script skip them, and list them as skipped; every other task runs them.
 
 ## Property-based tests
 

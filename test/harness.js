@@ -20,6 +20,17 @@ export function skip(reason, fn = () => {}) {
   return t
 }
 
+/** Mark a test as slow, so that `quick()` skips it. */
+export function slow(fn) {
+  const t = () => fn()
+  t.slow = true
+  return t
+}
+
+/** The same suite tree, with the slow tests skipped. */
+export const quick = suite => Object.fromEntries(Object.entries(suite).map(([name, v]) =>
+  [name, v?.slow ? skip('slow', v) : v && typeof v === 'object' ? quick(v) : v]))
+
 /** Register a suite tree with any describe/it style framework. */
 export function register(suite, { describe, it }) {
   for (const [name, v] of Object.entries(suite)) {

@@ -1,6 +1,7 @@
 // The value of each document in a stream, against decoding the same bytes whole.
 import vectors from '../vectors/appendix_a.json' with {type: 'json'}
 import * as assert from '../assert.js'
+import { slow } from '../harness.js'
 import { expect, hex } from '../assert.js'
 import { from_hex } from '../cbor.js'
 import { cbor_cursor, iter_decode_with, decode, r_any, r_any_std, r_any_basic, as_obj, rtag_cbor, cbor_explain } from '../../src/decoder.js'
@@ -176,18 +177,18 @@ export const waiting = {
       }
     }
   },
-  async 'also from a source that then hangs, for each kind of container'() {
+  'also from a source that then hangs, for each kind of container': slow(async () => {
     for (const h of ['01', '420102', '8101', '80', 'a10102', 'a0', 'c101', '9f01ff', '9fff', 'bf0102ff', 'bfff', '5f4101ff', '5fff',
       '7f6161ff', '82019f01ff', '9f8101ff', 'c15fff', 'a1019f80ff']) {
       const u8 = from_hex(h), it = docs(hanging(by_byte(u8)))
       expect(await next_of(it), decode_std(u8))
       assert.equal(await next_of(it), HANG)
     }
-  },
-  async 'documents in one chunk are yielded before asking for the next'() {
+  }),
+  'documents in one chunk are yielded before asking for the next': slow(async () => {
     const it = docs(hanging([from_hex('018102039f')]))
     for (const want of [1, [2], 3, HANG]) expect(await next_of(it), want)
-  },
+  }),
   async 'malformed input is an error at once'() {
     for (const h of ['ff', '81ff', '9f1c', '9f81ff', '9f8201ff', '5f01', '7f41', 'bf01ff', '1f', 'df'])
       assert.ok(await next_of(docs(hanging(by_byte(from_hex(h))))) instanceof SyntaxError, h)
@@ -302,7 +303,7 @@ function endless(head, byte, size, noted) {
 }
 
 export const recipe_for_a_limit = {
-  async 'never refuses documents of exactly max'() {
+  'never refuses documents of exactly max': slow(async () => {
     for (const h of ['8101', '9f819f8101ffff', '58' + '3c' + 'aa'.repeat(60), '9f' + '01'.repeat(40) + 'ff', 'bf8101c102ff']) {
       const u8 = from_hex(h.repeat(20)), want = [...iter_decode_with(r_any_std, u8)]
       for (let k = 0; k < 50; k++) {
@@ -310,7 +311,7 @@ export const recipe_for_a_limit = {
         expect(await outcome(iter_docs_max(r_any_std, chunks, h.length/2)), { got: want, err: undefined })
       }
     }
-  },
+  }),
   async 'stops an array, and a string, that never ends'() {
     for (const [head, byte] of [[[0x9f], 1], [[0x81], 0x81], [[0x5b, 0, 0x1f, 255, 255, 255, 255, 255, 255], 7], [[0x5f], 0x41]])
       for (const size of [10, 64, 1000]) for (const max of [0, 9, 100, 1024]) {
@@ -345,7 +346,7 @@ export const recipe_for_a_limit = {
 // Size
 
 export const large = {
-  async 'deep nesting'() {
+  'deep nesting': slow(async () => {
     const n = 1e5
     for (const [open, close] of [[0x81], [0xc1], [0x9f, 0xff]]) {
       const u8 = new Uint8Array(close ? 2*n + 1 : n + 1).fill(open, 0, n)
@@ -358,15 +359,15 @@ export const large = {
         assert.equal(`${depth} ${v}`, `${n} 0`)
       }
     }
-  },
+  }),
   // copying what is held for each chunk would take minutes
-  async 'long strings in tiny chunks'() {
+  'long strings in tiny chunks': slow(async () => {
     const n = 1e6
     function * source() { yield U8(0x5a, 0, 15, 66, 64); for (let i = 0; i < n; i++) yield U8(0x61) }
     const { value } = await docs(source()).next()
     assert.equal(value.length, n)
     assert.ok(value.every(b => 0x61 === b))
-  },
+  }),
   async 'a declared length allocates nothing'() {
     for (const h of ['5bffffffffffffffff01', '5b001fffffffffffff01', '9bffffffffffffffff01', 'bb001fffffffffffff01'])
       for (const chunks of [[from_hex(h)], by_byte(from_hex(h))])
