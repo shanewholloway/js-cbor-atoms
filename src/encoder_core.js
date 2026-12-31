@@ -193,23 +193,24 @@ const h_map = z => mval(0xa0, 'number' === typeof z ? z :
   /** @type {any} */ (z).length ?? /** @type {any} */ (z).size)
 
 /**
- * Map of entries that are encoded already: one `[key, value]` of atoms for each, not flat, as
- * they are counted.
- * @type {(atom_pairs: readonly (readonly [CBOR_Atom, CBOR_Atom])[]) => CBOR_Atom}
- */
-const _map = atom_pairs => [h_map(atom_pairs), atom_pairs]
-
-/**
  * @template K, V
  * @typedef {Iterable<readonly [K, V]> | {readonly [k: string]: V}} CBOR_Entries
  *   The entries of a map: a Map or other iterable of pairs, or an object.
  */
 
 /**
- * The entries, as an array. `in` throws TypeError for null, and anything but an object.
- * @type {(z: any) => [any, any][]}
+ * One map of the entries of every part of `list`: its header, then each key and value.
+ * `in` throws TypeError for null, and anything but an object.
+ * @type {(list: Iterable<any>, kfn: (k: any) => CBOR_Atom, vfn: (v: any) => CBOR_Atom) => CBOR_Atom}
  */
-const _entries = z => Symbol.iterator in z ? [...z] : Object.entries(z)
+const _map = (list, kfn, vfn) => {
+  let k, v, n = 0, /** @type {CBOR_Atom[]} */ res = [0] // replaced by the header, once counted
+  for (let z of list)
+    if (Symbol.iterator in z) for ([k, v] of z) n++, res.push(kfn(k), vfn(v))
+    else for (k of Object.keys(z)) n++, res.push(kfn(k), vfn(z[k]))
+  res[0] = h_map(n)
+  return res
+}
 
 /**
  * Definite-length map (major type 5): the header plus, for each `[key, value]`
@@ -231,7 +232,7 @@ const _entries = z => Symbol.iterator in z ? [...z] : Object.entries(z)
  * @throws {TypeError} when `z` is not an object
  */
 const map = (z, kfn, vfn=/** @type {any} */ (kfn)) =>
-  _map(_entries(z).map(([k,v]) => [kfn(k),vfn(v)]))
+  _map([z], kfn, vfn)
 
 /**
  * One definite-length map (major type 5) of the entries of every part of `list`, in order, as
@@ -249,7 +250,7 @@ const map = (z, kfn, vfn=/** @type {any} */ (kfn)) =>
  * @returns {CBOR_Atom}
  * @throws {TypeError} for a part that is not an object
  */
-const map_list = (list, kfn, vfn) => map([...list].flatMap(z => _entries(z)), kfn, vfn)
+const map_list = (list, kfn, vfn=/** @type {any} */ (kfn)) => _map(list, kfn, vfn)
 
 
 //////////////////////////////////////////////////////
@@ -463,6 +464,9 @@ const untagged = (v, fn) =>
   : _is_plain(v) ? map(v, text, fn)
   : fn(v)
 
+/** @type {CBOR_ObjEncoder} */
+const _text_map = (o, fn) => map(o, text, fn)
+
 /**
  * Encode an object by class; the `object` handler of `by_typenames`, for encoders
  * made by `bind_encoder`.
@@ -491,7 +495,7 @@ function obj(o, _enc) {
   // from the prototype, as `o.constructor` may be a key of the data
   let use, p = _protoOf(o), K = p?.constructor ?? OBJ
   if (K === OBJ) {
-    use = obj_type_map?.get(OBJ) ?? ((/** @type {any} */ o) => map(o, text, _enc))
+    use = obj_type_map?.get(OBJ) ?? _text_map
   } else {
     // nearest class with an entry; 0 stops there, as unsupported
     while (p && (K = p.constructor) !== OBJ && null == (use = obj_type_map?.get(K)))
@@ -501,12 +505,12 @@ function obj(o, _enc) {
   // cast: `flat_bytes` rejects undefined
   if (!use) return /** @type {any} */ (undefined)
 
-  if (active.has(o)) throw new TypeError() // cycle detected
+  if (active.includes(o)) throw new TypeError() // cycle detected
   try {
-    active.add(o)
+    active.push(o)
     return use(o, _enc)
   } finally {
-    active.delete(o)
+    active.pop()
   }
 }
 
@@ -518,9 +522,9 @@ function obj(o, _enc) {
  * @typedef {readonly (readonly [Function, CBOR_ObjEncoder | 0])[]} CBOR_ObjTypePairs
  *   The entries of a `CBOR_ObjTypeMap`; later pairs replace earlier ones.
  *   Used as `obj_types` of a `CBOR_Proto`.
- * @typedef {((v: any) => CBOR_Atom) & {active: Set<object>, obj_type_map: CBOR_ObjTypeMap}} CBOR_Enc
+ * @typedef {((v: any) => CBOR_Atom) & {active: object[], obj_type_map: CBOR_ObjTypeMap}} CBOR_Enc
  *   Encoder for nested values, made by each call of an encoder: `active`
- *   has the objects on the current path, and `obj_type_map` is made from the
+ *   has the objects on the current path, outermost first, and `obj_type_map` is made from the
  *   `obj_types` given to `bind_encoder`.
  * @typedef {(v: any, fn: CBOR_Enc) => CBOR_Atom} CBOR_TypeEncoder
  *   Encoder for one `typeof` kind, with `fn` encoding nested values.
@@ -593,7 +597,7 @@ const by_typenames = /** @type {any} */ ({ // cast: TS reads `__proto__: null` a
  *     })
  *
  * `obj_types` is read once, here; later changes to it have no effect. Each call
- * of `encode` or `encode.enc` makes its own `CBOR_Enc`, with an `active` Set for
+ * of `encode` or `encode.enc` makes its own `CBOR_Enc`, with an `active` array for
  * cycle detection, so calls are independent and reentrant, and nothing is left
  * over when one throws.
  * @param {CBOR_Proto} proto encoders by `typeof` kind, and by class
@@ -610,8 +614,8 @@ function bind_encoder(proto) {
    * @returns {CBOR_Atom}
    */
   function enc(v) {
-    /** @type {Set<object>} */
-    _enc.active = new Set()
+    /** @type {object[]} */
+    _enc.active = []
     _enc.obj_type_map = obj_type_map
     return _enc(v)
 
@@ -620,9 +624,11 @@ function bind_encoder(proto) {
      * @returns {CBOR_Atom}
      */
     function _enc(v) {
-      if (null === v) return v_null
-      if (v instanceof Number || v instanceof String || v instanceof Boolean || v instanceof BigInt)
-        v = v.valueOf()
+      if ('object' === typeof v) { // first, as most values are not
+        if (null === v) return v_null
+        if (v instanceof Number || v instanceof String || v instanceof Boolean || v instanceof BigInt)
+          v = v.valueOf()
+      }
       // cast: a kind missing from `proto` yields undefined, which `flat_bytes` rejects
       return /** @type {CBOR_Atom} */ (proto[typeof v]?.(v, _enc))
     }
