@@ -15,7 +15,7 @@ export {
   tag_uri,
   tag_set, tag_map, tag_text_map,
   tag_typed_array,
-} from './tags.js' // only for what `decode` converts, by `as_tag_common`: import any other from there
+} from './tags.js' // only for what `decode` converts, by `by_tag_common`: import any other from there
 
 
 //////////////////////////////////////////////////////
@@ -54,8 +54,7 @@ const by_typenames = /** @type {any} */ ({
  * Encode any JavaScript value as CBOR bytes; a stand-in for `JSON.stringify`.
  * As `encode` in encoder_core.js, and also supports Dates, URLs, and all typed arrays
  * (see `obj_types`). Sets are written in tag 258 (see `tag_set`), and plain objects in 275
- * (see `tag_text_map`), so that `decode` gives them again. Everything else gives the same
- * bytes. Also exported as `encode_tagged`, for use alongside the other `encode`.
+ * (see `tag_text_map`), so that `decode` gives them again. Everything else gives the same bytes.
  *
  * `encode.enc` gives atoms, for composing into larger items, e.g.
  * `tag_self_describe(encode.enc(v))`.
@@ -74,5 +73,5 @@ const encode = /* @__PURE__ */ bind_encoder(by_typenames)
 
 export {
   obj_types, by_typenames,
-  encode, encode as encode_tagged, encode as default,
+  encode, encode as default,
 }

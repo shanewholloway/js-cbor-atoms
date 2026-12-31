@@ -6,7 +6,7 @@ import {
   flat_bytes, U8, h_arr2, h_map1, int, bytes, text, bool, tag, array, map, f16, f32, f64,
   mval, v_null, h_ind_array, h_brk, encode,
 } from '../../src/encoder_core.js'
-import { encode_tagged } from '../../src/encoder.js'
+import { encode as encode_tagged } from '../../src/encoder.js'
 import {
   cbor_cursor, r_end, r_peek, r_head, rh_arr, rh_map, r_tag, r_int, r_bytes, r_text, r_bool, r_float,
   r_array, r_map, r_pairs, r_skip, r_raw,

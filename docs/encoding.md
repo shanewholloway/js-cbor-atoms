@@ -25,7 +25,7 @@ of import path:
 
 ```js
 import { encode } from 'cbor-atoms/encoder_core.js'
-import { encode_tagged } from 'cbor-atoms/encoder.js' // also named encode
+import { encode as encode_tagged } from 'cbor-atoms/encoder.js'
 
 encode({a: [1, true]})             // a1 61 61 82 01 f5
 encode_tagged({a: [1, true]})      // d9 01 13 a1 61 61 82 01 f5

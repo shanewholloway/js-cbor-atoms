@@ -4,7 +4,7 @@ import * as assert from '../assert.js'
 import { expect } from '../assert.js'
 import { from_hex } from '../cbor.js'
 import { encode, flat_bytes, map, tag } from '../../src/encoder_core.js'
-import { encode_tagged as encode_tags } from '../../src/encoder.js'
+import { encode as encode_tags } from '../../src/encoder.js'
 import decode_map, {
   decode, decode_with, iter_decode, iter_decode_with, cbor_cursor, r_any, r_any_std,
   r_head, r_int, r_text, r_array, r_map, r_pairs, r_skip, as_map, as_obj, Tag, Simple,

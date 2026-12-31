@@ -1,5 +1,5 @@
 import { decode_with, iter_decode_with, r_any_std } from './decoder_core.js'
-import { as_tag_common } from './tags.js'
+import { by_tag_common } from './tags.js'
 
 /** @import { CBOR_AnyResults } from './decoder_core.js' */
 
@@ -14,8 +14,8 @@ export {
   rtag_set, rtag_map, rtag_text_map,
   rtag_typed_array,
   lut_basic, lut_typed_array,
-  by_tag, as_tag_common,
-} from './tags.js' // only what `as_tag_common` has: import any other from there
+  by_tag, by_tag_common,
+} from './tags.js' // only what `by_tag_common` has: import any other from there
 
 /**
  * @template [T=any]
@@ -30,7 +30,7 @@ export {
  *
  *     r_any.with({tag: by_tag(lut_basic, [[24, rtag_cbor]])})
  */
-const r_any = /* @__PURE__ */ r_any_std.with({tag: as_tag_common})
+const r_any = /* @__PURE__ */ r_any_std.with({tag: by_tag_common})
 
 /**
  * Decode `u8` as exactly one document, with the values that `r_any` builds: `decode_with` with

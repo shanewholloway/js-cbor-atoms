@@ -681,7 +681,7 @@ const lut_basic = [
 
 /**
  * Decoders of dates without a time, for `by_tag`. Apart from `lut_basic`, and not in
- * `as_tag_common`, as they require `Temporal`, which not every supported browser has.
+ * `by_tag_common`, as they require `Temporal`, which not every supported browser has.
  * @type {CBOR_TagTable}
  */
 const lut_date = [
@@ -691,7 +691,7 @@ const lut_date = [
 
 /**
  * Decoders of base64url, base64 and base16, for `by_tag`: 21, 22 and 23 give text, and 33 and
- * 34 bytes. Apart from `lut_basic`, and not in `as_tag_common`, so `decode` leaves these tags
+ * 34 bytes. Apart from `lut_basic`, and not in `by_tag_common`, so `decode` leaves these tags
  * as they are.
  * @type {CBOR_TagTable}
  */
@@ -740,14 +740,14 @@ const by_tag = (...tables) => {
 }
 
 /** `by_tag` for all of `lut_basic` and `lut_typed_array`: what `r_any` and `decode` use. */
-const as_tag_common = /* @__PURE__ */ by_tag(lut_basic, lut_typed_array)
+const by_tag_common = /* @__PURE__ */ by_tag(lut_basic, lut_typed_array)
 
 export {
   lut_basic, lut_date,
   lut_byte_encodings,
   lut_typed_array,
 
-  Tag, by_tag, as_tag_common,
+  Tag, by_tag, by_tag_common,
 
   tag_dt_str, rtag_dt_str,
   tag_dt_epoch, rtag_dt_epoch,

@@ -4,7 +4,7 @@
 //
 //     node examples/generic_object.js  # or: deno run, bun
 import { array, bind_encoder, by_typenames, flat_bytes, obj_types, tag } from 'cbor-atoms/encoder.js'
-import { as_tag_common, decode_with, r_any } from 'cbor-atoms/decoder.js'
+import { by_tag_common, decode_with, r_any } from 'cbor-atoms/decoder.js'
 
 /** Tag 27 around the name of a type, and arguments, each encoded by `fn`. */
 export const tag_object = (name, args, fn) => [tag(27), array([name, ...args], fn)]
@@ -60,7 +60,7 @@ const r_object = rtag_object(new Map([
 // Reads from the inside out, so a Line is given its Points. Other tags are as `decode` gives them.
 // With `r_object` in the tables of `by_tag`, an object that is refused would stay a `Tag`
 const r_mine = r_any.with({
-  tag: (z, ...args) => 27 === z.tag ? r_object(z.body) : as_tag_common(z, ...args),
+  tag: (z, ...args) => 27 === z.tag ? r_object(z.body) : by_tag_common(z, ...args),
 })
 
 /** Decodes a document, or throws for an object that is not on the list, or not valid. */

@@ -12,7 +12,7 @@ import {
   Simple, cbor_cursor, decode, r_any, r_tag, r_text, r_bytes, r_end, scan, iter_decode, iter_decode_with, decode_with, r_any_std, as_obj,
 } from '../../src/decoder.js'
 import {
-  Tag, by_tag, as_tag_common,
+  Tag, by_tag, by_tag_common,
   tag_dt_str, rtag_dt_str, tag_dt_epoch, rtag_dt_epoch, tag_bignum, rtag_bignum,
   tag_cbor, rtag_cbor, tag_uri, rtag_uri, tag_typed_array, rtag_typed_array, tag_self_describe, rtag_self_describe,
   tag_date_epoch, rtag_date_epoch, tag_date_str, rtag_date_str, tag_cbor_seq, rtag_cbor_seq, tag_set, rtag_set, tag_map, rtag_map, tag_text_map, rtag_text_map, tag_uuid, rtag_uuid,
@@ -54,11 +54,11 @@ const NOT_BYTES = [undefined, null, 0, 1n, 'a', [], [new Uint8Array(1)], new Tag
 // Modules
 
 export const modules = {
-  'encoder.js and decoder.js re-export what is for the tags of as_tag_common, as it is'() {
+  'encoder.js and decoder.js re-export what is for the tags of by_tag_common, as it is'() {
     const common = ['dt_str', 'dt_epoch', 'uri', 'set', 'map', 'text_map', 'typed_array']
     for (const [m, names] of [
       [encoder, ['Tag', ...common.map(k => `tag_${k}`)]],
-      [decoder, ['Tag', 'by_tag', 'as_tag_common', 'lut_basic', 'lut_typed_array', ...common.map(k => `rtag_${k}`)]],
+      [decoder, ['Tag', 'by_tag', 'by_tag_common', 'lut_basic', 'lut_typed_array', ...common.map(k => `rtag_${k}`)]],
     ]) {
       assert.equal(Object.keys(tags).filter(k => k in m).sort().join(), names.sort().join())
       for (const k of names) assert.ok(m[k] === tags[k], k)
@@ -1036,7 +1036,7 @@ export const common = {
     assert.equal(Object.keys(lut_common).join(), [0, 1, 32, ...TYPED_TAGS, 258, 259, 275].join())
     assert.equal(lut_date.map(([n]) => n).join(), '100,1004')
     assert.equal(lut_byte_encodings.map(([n]) => n).join(), '21,22,23,33,34')
-    for (const n of [2, 3, 21, 22, 23, 24, 33, 34, 37, 63, 100, 1004]) assert.expect(as_tag_common(new Tag(n, 0)), new Tag(n, 0))
+    for (const n of [2, 3, 21, 22, 23, 24, 33, 34, 37, 63, 100, 1004]) assert.expect(by_tag_common(new Tag(n, 0)), new Tag(n, 0))
   },
   'converts what encode writes with a tag'() {
     const [d, u, f] = read(encode.enc([new Date(1500), new URL('http://a.example/b'), Float64Array.of(1.5)]))
@@ -1072,7 +1072,7 @@ export const common = {
       tag(32, text_(utf8_text('http://a.example/'))), tag(64, bytes_(hex_bytes('01'))),
     ]
     assert.expect(items.map(u8 => String(read(u8, [...with_bignums, ...lut_typed_array]))), [String(new Date(0)), '256', 'http://a.example/', '1'])
-    assert.throws(() => r_chunks.with({ ...strict, tag: as_tag_common })(cbor_cursor(items[0])), TypeError)
+    assert.throws(() => r_chunks.with({ ...strict, tag: by_tag_common })(cbor_cursor(items[0])), TypeError)
     for (const u8 of [items[1], items[3], tag(24, bytes_(hex_bytes('01')))])
       assert.throws(() => r_chunks.with({ ...strict, tag: by_tag(with_bignums, lut_typed_array, [[24, rtag_cbor]]) })(cbor_cursor(u8)), TypeError)
   },

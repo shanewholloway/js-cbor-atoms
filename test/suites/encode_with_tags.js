@@ -31,8 +31,7 @@ export const superset = {
     for (const name of REPLACED)
       assert.ok(tagged[name] && tagged[name] !== lean[name], name)
   },
-  'encode, encode_tagged and default are the same function'() {
-    assert.equal(tagged.encode_tagged, encode)
+  'encode and default are the same function'() {
     assert.equal(tagged.default, encode)
   },
   'encoder_core.js exports no specific tags, only tag_any': () =>

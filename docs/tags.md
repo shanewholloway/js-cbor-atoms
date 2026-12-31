@@ -104,7 +104,7 @@ values, import the class: `v instanceof Tag`. `r_any_std` gives every tag so.
 To choose the tags, make a [reader](./reading_atoms.md#parts-of-any-shape) whose `tag` function is
 from `by_tag`. It takes any number of tables, each an array of pairs of a tag number and a decoder;
 the last wins for a tag that is in several. `lut_basic` is for dates with a time,
-URLs, sets, maps and maps with text keys, and `lut_typed_array` for typed arrays; `as_tag_common` is
+URLs, sets, maps and maps with text keys, and `lut_typed_array` for typed arrays; `by_tag_common` is
 `by_tag` of both, as `r_any` has. `lut_date` is for dates without a time, and `lut_byte_encodings` for
 base64url, base64 and base16:
 

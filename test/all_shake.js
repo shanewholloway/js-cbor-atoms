@@ -91,7 +91,7 @@ const TAG_ENCODER = {
   tag_dt_epoch: 715, tag_typed_array: 735, tag_bignum: 695,
 }
 const TAG_DECODER = {
-  Tag: 285, by_tag: 210, as_tag_common: 1640, rtag_dt_str: 360, rtag_dt_epoch: 255, rtag_bignum: 230, rtag_cbor: 2710,
+  Tag: 285, by_tag: 210, by_tag_common: 1640, rtag_dt_str: 360, rtag_dt_epoch: 255, rtag_bignum: 230, rtag_cbor: 2710,
   rtag_uri: 120, rtag_typed_array: 675, rtag_date_str: 205, rtag_date_epoch: 225, rtag_cbor_seq: 2665, rtag_set: 100, rtag_map: 90, rtag_text_map: 215, rtag_uuid: 240,
   rtag_base64url: 180, rtag_base64: 135, rtag_base16: 150, rtag_base64url_text: 120, rtag_base64_text: 70,
   lut_basic: 850, lut_date: 375, lut_byte_encodings: 355, lut_typed_array: 900, rtag_self_describe: 40,
@@ -100,14 +100,14 @@ const TAGS = { ...TAG_ENCODER, ...TAG_DECODER }
 const pick = (o, ...names) => Object.fromEntries(names.map(k => [k, o[k]]))
 const COMMON_ENCODER = pick(TAG_ENCODER, 'tag_dt_str', 'tag_dt_epoch', 'tag_uri', 'tag_set', 'tag_map', 'tag_text_map', 'tag_typed_array')
 const COMMON_DECODER = pick(TAG_DECODER, 'rtag_dt_str', 'rtag_dt_epoch', 'rtag_uri', 'rtag_set', 'rtag_map', 'rtag_text_map', 'rtag_typed_array',
-  'lut_basic', 'lut_typed_array', 'by_tag', 'as_tag_common', 'Tag')
+  'lut_basic', 'lut_typed_array', 'by_tag', 'by_tag_common', 'Tag')
 const BUDGETS = {
   encoder_core: ENCODER,
   encoder: {
     ...ENCODER,
     ...COMMON_ENCODER,
     obj_types: 2450, by_typenames: 3500,
-    encode: 4090, encode_tagged: 4090, default: 4090,
+    encode: 4090, default: 4090,
   },
   decoder_core: DECODER,
   decoder_streams: { iter_atoms: 1035, iter_docs: 1115 },
@@ -146,7 +146,7 @@ export const budgets = Object.fromEntries(Object.entries(MODULES).map(([module, 
 // What is kept: property names and globals survive minifying, so they show
 // which features are in a bundle, whatever its size.
 
-const ENCODES = ['by_typenames', 'encode', 'encode_tagged', 'default']
+const ENCODES = ['by_typenames', 'encode', 'default']
 // feature -> [text in the bundle, the only encoder.js exports with it]
 const FEATURES = {
   'UTF-8 encoding': ['TextEncoder', ['text', 'ind_text', 'tag_dt_str', 'tag_uri', 'tag_text_map', 'untagged', 'tag_any', 'obj', 'obj_types', ...ENCODES]],
@@ -171,15 +171,15 @@ const TAG_FEATURES = {
   'typed array tags': ['BigUint64Array:', ['tag_typed_array']],
 }
 const RTAG_FEATURES = {
-  'reading date strings': ['padEnd', ['rtag_dt_str', 'lut_basic', 'as_tag_common']],
-  'reading epoch dates': ['Math.round', ['rtag_dt_epoch', 'lut_basic', 'as_tag_common']],
+  'reading date strings': ['padEnd', ['rtag_dt_str', 'lut_basic', 'by_tag_common']],
+  'reading epoch dates': ['Math.round', ['rtag_dt_epoch', 'lut_basic', 'by_tag_common']],
   'reading bignums, UUIDs and base16': ['toHex', ['rtag_bignum', 'rtag_uuid', 'rtag_base16', 'lut_byte_encodings']],
   'giving base64': ['toBase64', ['rtag_base64url', 'rtag_base64', 'lut_byte_encodings']],
   'reading base64': ['fromBase64', ['rtag_base64url_text', 'rtag_base64_text', 'lut_byte_encodings']],
-  'reading sets': ['new Set(', ['rtag_set', 'lut_basic', 'as_tag_common']],
-  'reading maps with text keys': ['Object.fromEntries', ['rtag_text_map', 'rtag_cbor', 'rtag_cbor_seq', 'lut_basic', 'as_tag_common']],
-  'reading URIs': ['new URL(', ['rtag_uri', 'lut_basic', 'as_tag_common']],
-  'reading typed arrays': ['globalThis.Float16Array', ['rtag_typed_array', 'lut_typed_array', 'as_tag_common']],
+  'reading sets': ['new Set(', ['rtag_set', 'lut_basic', 'by_tag_common']],
+  'reading maps with text keys': ['Object.fromEntries', ['rtag_text_map', 'rtag_cbor', 'rtag_cbor_seq', 'lut_basic', 'by_tag_common']],
+  'reading URIs': ['new URL(', ['rtag_uri', 'lut_basic', 'by_tag_common']],
+  'reading typed arrays': ['globalThis.Float16Array', ['rtag_typed_array', 'lut_typed_array', 'by_tag_common']],
   'reading any item': ['MAX_SAFE_INTEGER', ['rtag_cbor', 'rtag_cbor_seq']],
   'UTF-8 decoding': ['TextDecoder', ['rtag_cbor', 'rtag_cbor_seq']],
 }
