@@ -1,10 +1,10 @@
-import { U8, AB, _u8, flat_bytes } from './codec_common.js'
+import { U8, AB, _u8, _is_plain, flat_bytes } from './codec_common.js'
 export { U8, AB, DV, flat_bytes, as_bytes } from './codec_common.js'
 
 
-// Everything but specific tags: `tag(n)` writes any tag header, but nothing here
-// chooses one. encoder.js is a superset, with the same names, that adds
-// `tag_*` helpers and bignums, and teaches `encode` about Dates, URLs and
+// Everything but specific tags, except 275, which `encode` writes for plain objects:
+// `tag(n)` writes any other tag header. encoder.js is a superset, with the same names,
+// that adds more `tag_*` helpers and bignums, and teaches `encode` about Dates, URLs and
 // typed arrays.
 
 /**
@@ -426,21 +426,67 @@ const number = v => Number.isSafeInteger(v)
 //////////////////////////////////////////////////////
 // All together
 
-// A plain object: its keys are always text, whatever `fn` does with strings
-/** @type {(o: any, fn: (v: any) => CBOR_Atom) => CBOR_Atom} */
-const _obj_map = (o, fn) => map(o, text, fn)
+// Here and not in tags.js, which imports this module; its decoder, `rtag_text_map`, is there
+/**
+ * Tag 275: map with only text keys, each value encoded by `fn`, as for `map`. It tells a
+ * decoder up front that the map can be an object. Keys are not checked, but converted by
+ * `text`: 1 becomes '1', even if '1' is a key too, which is not valid.
+ *
+ *     tag_text_map({a: 1}, int)    // d9 01 13 a1 61 61 01
+ *
+ * `encode` writes plain objects with it, but a Map as a map, without the tag. When all of
+ * yours have only text keys, add to `obj_types`: `[Map, tag_text_map]`. For plain objects
+ * without the tag, add `[Object, untagged]`.
+ * @template V
+ * @param {CBOR_Entries<any, V>} v the entries, as for `map`
+ * @param {(v: V) => CBOR_Atom} fn value encoder
+ * @returns {CBOR_Atom}
+ * @throws {TypeError} when `v` is not an object, or a key is a symbol, or has lone surrogates
+ */
+const tag_text_map = (v, fn) => [0xd9, 1, 19, map(v, text, fn)]
+
+/**
+ * `v` without a tag of its own, for the content of a tag that says what it is: a Map as `map`,
+ * a Uint8Array as `bytes`, an array as `array`, and a plain object as a map with text keys.
+ * Anything else is given to `fn`, and so is what is inside these.
+ *
+ *     [tag(1001), untagged({a: {}}, encode.enc)]    // d9 03e9 a1 61 61 d9 0113 a0
+ *
+ * So encoders of your own for those four, in `obj_types` or for `object`, are not used for `v`
+ * itself, but are for what is inside it. Nor is an entry of 0, so it does not refuse `v`. An
+ * instance of a subclass of Map, Array or Uint8Array is written as its base class, even if the
+ * subclass has its own entry: to use that, call `fn(v)` instead.
+ *
+ * As an entry for Object, `[Object, untagged]`, it writes plain objects without tag 275, at
+ * every level. Use it only inside a tag, or as an entry for those four. As the `object` handler
+ * of `bind_encoder` it calls itself without end for any other class, such as a Set: a
+ * RangeError, or a hang in engines with tail calls. As an entry for one, `[Set, untagged]`, it
+ * throws TypeError.
+ * @param {any} v
+ * @param {(v: any) => CBOR_Atom} fn encoder of what is inside `v`, or of any other `v`
+ * @returns {CBOR_Atom}
+ */
+const untagged = (v, fn) =>
+  v instanceof Map ? map(v, fn)
+  : v instanceof U8 ? bytes(v)
+  : Array.isArray(v) ? array(v, fn)
+  : _is_plain(v) ? map(v, text, fn)
+  : fn(v)
 
 /**
  * Encode an object by class; the `object` handler of `by_typenames`, for encoders
  * made by `bind_encoder`.
  *
  * Plain objects are maps of their own enumerable string keys (as
- * `Object.entries`), in that order: integer-like keys first, ascending, then
- * insertion order. Anything else uses the encoder of its nearest class in
- * `_enc.obj_type_map` (from `obj_types`), following the prototype chain, so a
- * subclass is encoded as its base class unless it has its own entry. Object itself is not
- * considered: a class without an entry is unsupported, and yields undefined,
- * which throws TypeError when flattened (see `flat_bytes`).
+ * `Object.entries`), with tag 275 (`tag_text_map`), in that order: integer-like
+ * keys first, ascending, then insertion order. An entry for Object in
+ * `_enc.obj_type_map` (from `obj_types`) replaces that encoder, also for objects with
+ * a null prototype.
+ *
+ * Anything else uses the encoder of its nearest class there, following the prototype
+ * chain, so a subclass is encoded as its base class unless it has its own entry. The
+ * entry for Object is only for plain objects: a class without an entry is unsupported,
+ * and yields undefined, which throws TypeError when flattened (see `flat_bytes`).
  *
  * An object that is already being encoded, on the current path, is a cycle.
  * Shared (non-cyclic) references encode normally, once per occurrence.
@@ -450,15 +496,17 @@ const _obj_map = (o, fn) => map(o, text, fn)
  * @throws {TypeError} on a cycle
  */
 function obj(o, _enc) {
-  let {active, obj_type_map} = _enc
+  const {active, obj_type_map} = _enc,
+    OBJ=Object, _protoOf=OBJ.getPrototypeOf // for minification
+
   // from the prototype, as `o.constructor` may be a key of the data
-  let use, p = Object.getPrototypeOf(o), K = p?.constructor
-  if (K == null || K === Object) {
-    use = _obj_map
+  let use, p = _protoOf(o), K = p?.constructor ?? OBJ
+  if (K === OBJ) {
+    use = obj_type_map?.get(OBJ) ?? tag_text_map
   } else {
     // nearest class with an entry; 0 stops there, as unsupported
-    while (p && (K = p.constructor) !== Object && null == (use = obj_type_map?.get(K)))
-      p = Object.getPrototypeOf(p)
+    while (p && (K = p.constructor) !== OBJ && null == (use = obj_type_map?.get(K)))
+      p = _protoOf(p)
   }
 
   // cast: `flat_bytes` rejects undefined
@@ -498,8 +546,8 @@ function obj(o, _enc) {
  */
 
 /**
- * Encoders by class, for objects that are not plain; see `obj`. Extend with a
- * copy: `[...obj_types, [URL, tag_uri]]`.
+ * Encoders by class, for `obj`. Extend with a copy: `[...obj_types, [URL, tag_uri]]`.
+ * Plain objects need no entry: `obj` uses `tag_text_map`, unless there is one for Object.
  * @type {CBOR_ObjTypePairs}
  */
 const obj_types = [
@@ -604,10 +652,10 @@ function bind_encoder(proto) {
  * - bigint: `bigint` (int; RangeError beyond 64 bits)
  * - string: text string (UTF-8)
  * - Boolean, Number, String, BigInt objects: as their primitive value
- * - objects: see `obj` (arrays, Sets, Maps, plain objects, bytes)
+ * - objects: see `obj` (arrays, Sets, Maps, bytes, and plain objects, as tag 275)
  *
  * Instances of any other class throw, unless added to `obj_types` (see `bind_encoder`).
- * So do values that need a tag -- Dates, URLs, typed arrays other than
+ * So do values that need another tag -- Dates, URLs, typed arrays other than
  * Uint8Array, larger BigInts -- but the `encode` in encoder.js supports them.
  *
  * Like JSON.stringify, a cyclic structure throws TypeError; shared
@@ -631,7 +679,8 @@ export {
   int, bool, simple,
   tag,
   h_arr, array, array_list,
-  h_map, map, map_list,
+  h_map, map, map_list, tag_text_map,
+  untagged,
   bytes, text, ind_bytes, ind_text,
   bigint,
   float, f64, f32, f16,

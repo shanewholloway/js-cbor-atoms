@@ -15,13 +15,14 @@ Start with `encode` and `decode`, much like `JSON.stringify` and `JSON.parse`:
 ```js
 import { encode, decode } from 'cbor-atoms'
 
-let u8 = encode({a: [1, true]})   // a1 61 61 82 01 f5
-decode(u8)                        // Map {'a' => [1, true]}
+let u8 = encode({a: [1, true]})   // d9 01 13 a1 61 61 82 01 f5
+decode(u8).tval                   // {a: [1, true]}
 ```
 
-Maps decode to `Map` by default; [Decoding](./docs/decoding.md) shows how to get
-objects instead. Dates, URLs, typed arrays and large BigInts are written with a
-[tag](./docs/tags.md), and come back as a `Tag`, with the value as its `tval`.
+Plain objects, dates, URLs, typed arrays and large BigInts are written with a
+[tag](./docs/tags.md), and come back as a `Tag`, with the value as its `tval`, also
+inside other values. Maps without a tag decode to `Map`.
+[Decoding](./docs/decoding.md#objects-as-they-were) shows how to get plain values instead.
 
 ## Atoms
 
@@ -40,11 +41,11 @@ flat_bytes(map([[1, 'a'], [2, 'b']], int, text))   // a2 01 61 61 02 61 62
 |---|---|
 | `cbor-atoms` | `encode` and `decode`, and the modules below, except COSE, as `encoder`, `decoder`, `decoder_streams`, `tags` and `diag` |
 | `cbor-atoms/encoder.js` | `encode` for any value, with dates, URLs, typed arrays and large BigInts |
-| `cbor-atoms/encoder_core.js` | atoms, and a smaller `encode` without specific tags |
-| `cbor-atoms/decoder.js` | `decode` and `iter_decode` for any document, with tags for dates, URLs, typed arrays, large BigInts and sets that convert to those; and all of `decoder_core.js` and `tags.js` |
+| `cbor-atoms/encoder_core.js` | atoms, and a smaller `encode` without specific tags, but that of plain objects |
+| `cbor-atoms/decoder.js` | `decode` and `iter_decode` for any document, with tags for dates, URLs, typed arrays, large BigInts, sets and objects that convert to those; and all of `decoder_core.js` and `tags.js` |
 | `cbor-atoms/decoder_core.js` | atoms for reading data of a known shape, parts of any shape, and whole documents with a reader you choose |
 | `cbor-atoms/decoder_streams.js` | `iter_docs` decodes the documents in a [stream](./docs/decoding.md#streams) of bytes; `iter_atoms` regroups it into whole atoms |
-| `cbor-atoms/tags.js` | the encoder and the decoder of each [common tag](./docs/tags.md): dates, bignums, embedded CBOR, URLs, UUIDs, sets, typed arrays |
+| `cbor-atoms/tags.js` | the encoder and the decoder of each [common tag](./docs/tags.md): dates, bignums, embedded CBOR, URLs, UUIDs, sets, maps with text keys, typed arrays |
 | `cbor-atoms/cose/tag_18_COSE_Sign1.js` | create and verify [signed messages](./docs/cose.md), with cryptography that you supply |
 | `cbor-atoms/cose/tag_17_COSE_Mac0.js` | the same, for messages with a MAC |
 | `cbor-atoms/cose/cose_key.js` | convert [COSE keys](./docs/cose.md#keys) to and from JWK, for WebCrypto |
@@ -84,7 +85,7 @@ from 139 and Safari from 27.3.
 - [Decoding](./docs/decoding.md): decode documents, sequences and streams
 - [Reading atoms](./docs/reading_atoms.md): read your own data structure, item by item,
   or choose what decoding builds
-- [Tags](./docs/tags.md): write and read dates, bignums, URLs, UUIDs, sets, typed arrays and embedded CBOR
+- [Tags](./docs/tags.md): write and read dates, bignums, URLs, UUIDs, sets, maps with text keys, typed arrays and embedded CBOR
 - [COSE](./docs/cose.md): signed messages, messages with a MAC, encrypted messages, tokens, and keys
 - [Diagnostics](./docs/diagnostics.md): print CBOR for people to read, in a terminal or browser
 

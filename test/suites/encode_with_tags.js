@@ -7,7 +7,7 @@ import * as lean from '../../src/encoder_core.js'
 import * as tagged from '../../src/encoder.js'
 import {
   encode, bind_encoder, by_typenames, tag_bignum, bigtag, flat_bytes, int, text, v_null,
-  tag_date_str, tag_date_epoch, tag_cbor_seq, tag_set, tag_uuid,
+  tag_date_str, tag_date_epoch, tag_cbor_seq, tag_set, tag_text_map, tag_uuid,
   tag_dt_str, tag_dt_epoch, tag_cbor, tag_uri, tag_self_describe, tag_typed_array,
 } from '../../src/encoder.js'
 
@@ -33,8 +33,8 @@ export const superset = {
     assert.equal(tagged.encode_tagged, encode)
     assert.equal(tagged.default, encode)
   },
-  'encoder_core.js exports no specific tags': () =>
-    assert.equal(Object.keys(lean).filter(k => /^tag_|^big(num|tag)$/.test(k)).join(), ''),
+  'encoder_core.js exports no specific tags but 275, for plain objects': () =>
+    assert.equal(Object.keys(lean).filter(k => /^tag_|^big(num|tag)$/.test(k)).join(), 'tag_text_map'),
   'by_typenames has only typeof kinds, and obj_types'() {
     const kinds = ['boolean', 'number', 'bigint', 'string', 'object', 'function', 'symbol', 'undefined']
     for (const m of [lean, tagged]) {
@@ -83,6 +83,14 @@ export const tag_helpers = {
     assert.bytes(tag_cbor_seq(Uint8Array.of(1, 0x61, 0x61)), 'd83f43016161')
     assert.bytes(tag_cbor_seq(new ArrayBuffer(0)), 'd83f40')
     assert.throws(() => tag_cbor_seq([1]), TypeError)
+  },
+  'tag_text_map(object, value encoder)': () => assert.bytes(tag_text_map({ a: 1 }, int), 'd90113a1616101'),
+  'tag_text_map takes the entries of map, and converts keys to text'() {
+    for (const v of [new Map([[1, 2], [null, 3]]), [[1, 2], [null, 3]]])
+      assert.bytes(tag_text_map(v, int), 'd90113a2613102646e756c6c03')
+    assert.bytes(tag_text_map({}, int), 'd90113a0')
+    for (const v of [null, undefined, 1, 'a', new Map([[Symbol('s'), 1]]), { '\ud800': 1 }])
+      assert.throws(() => tag_text_map(v, int), TypeError)
   },
   'tag_set(Set, item encoder)': () => assert.bytes(tag_set(new Set([1, 2, 3]), int), 'd9010283010203'), // of its spec
   'tag_uuid(text)': () => assert.bytes(tag_uuid('F81d4fae-7dec-11d0-a765-00a0c91e6bf6'), 'd82550f81d4fae7dec11d0a76500a0c91e6bf6'),
@@ -151,7 +159,7 @@ export const dates = table([
 export const urls = table([
   ['URL', () => new URL('http://a.example/b'), 'd82072' + hex_of('http://a.example/b')],
   ['{u: URL} (nested)', () => ({ u: new URL('http://a.example/b') }),
-    'a16175d82072' + hex_of('http://a.example/b')],
+    'd90113a16175d82072' + hex_of('http://a.example/b')],
 ])
 
 export const date_rejects = {

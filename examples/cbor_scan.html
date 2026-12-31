@@ -175,6 +175,7 @@ function row_builder() {
 const TAGS = {
   0: 'date/time text', 1: 'epoch time', 2: 'bignum', 3: 'negative bignum', 16: 'COSE_Encrypt0',
   17: 'COSE_Mac0', 18: 'COSE_Sign1', 24: 'encoded CBOR', 32: 'URI', 37: 'UUID', 61: 'CWT',
+  258: 'set', 275: 'map with text keys',
   55799: 'self-described CBOR',
 }
 const plural = (n, what) => `${n} ${what}${1 === n ? '' : 's'}`

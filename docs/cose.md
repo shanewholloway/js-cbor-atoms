@@ -110,12 +110,16 @@ To create, `options` may have:
 import { encode } from 'cbor-atoms/encoder.js'
 
 let u8 = await cose_sign1(Ed25519, privateKey, payload, {
-  protected: [[3, 'application/cbor'], ['purpose', { test: true }]],   // 3 is the content type
-  unprotected: new Map([[4, key_id]]),                                 // the same as kid
-  fn: encode.enc,                                                      // for the object
+  protected: [[3, 'application/cbor'], ['use', new Map([['test', true]])]], // 3 is the content type
+  unprotected: new Map([[4, key_id]]),                                      // the same as kid
+  fn: encode.enc,                                                           // for the Map
 })
 let headers = (await cose_verify1(Ed25519, publicKey, u8)).protected   // Map {1 => -19, 3 => ..}
 ```
+
+`encode.enc` writes a plain object in [tag 275](./encoding.md#plain-objects). Where the other side
+expects a map, give a `Map`, or use an encoder that
+[writes objects without the tag](./encoding.md#plain-objects).
 
 Put everything that matters in `protected`. A label may be there only once, in one of the two.
 
@@ -387,6 +391,9 @@ import { encode } from 'cbor-atoms/encoder.js'
 
 cwt_payload({ iss: 'me', exp, others: [[9, 'read write'], ['my-app/roles', ['admin']]] }, encode.enc)
 ```
+
+For a claim that is a map, give a `Map`: `encode.enc` writes a plain object in
+tag 275. Or use an encoder that [writes objects without the tag](./encoding.md#plain-objects).
 
 `cwt_payload` throws for a name that it does not know, for a wrong type, and for a claim that is there
 but undefined.

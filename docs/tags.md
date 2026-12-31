@@ -16,12 +16,13 @@ the ones you import end up in your bundle:
 | 64 to 86 | `tag_typed_array(v)` | typed array | `rtag_typed_array(bytes, n)` | typed array |
 | 100 | `tag_date_epoch(v)` | `Temporal.PlainDate` | `rtag_date_epoch(number)` | `Temporal.PlainDate` |
 | 258 | `tag_set(v, fn)` | `Set`, and an encoder for its items | `rtag_set(array)` | `Set` |
+| 275 | `tag_text_map(v, fn)` | object, `Map` or pairs, and an encoder for the values | `rtag_text_map(map)` | object |
 | 1004 | `tag_date_str(v)` | `Temporal.PlainDate` or string | `rtag_date_str(text)` | `Temporal.PlainDate` |
 | 55799 | `tag_self_describe(atom)` | any item, marked as CBOR | `rtag_self_describe` | the item, as it is |
 
 Encoders return atoms, so finish with `flat_bytes`. `cbor-atoms/encoder.js` exports them too,
-and its `encode` uses those for dates with a time, bignums, URLs and typed arrays. `cbor-atoms/decoder.js` exports all of this module, and its `decode`
-uses the decoders.
+and its `encode` uses those for dates with a time, bignums, URLs, plain objects and typed arrays.
+`cbor-atoms/decoder.js` exports all of this module, and its `decode` uses the decoders.
 
 Tags 17 and 18, for authenticated and signed messages, and 61, for tokens, have modules of their
 own: see [COSE](./cose.md).
@@ -30,6 +31,17 @@ For any other tag, write the header with `tag(n)`, or `bigtag(n)` when the tag n
 `BigInt`, followed by the content. [`generic_object.js`](../examples/generic_object.js) does so for
 tag 27, which holds an object of a class of your own, by name: it writes them with an encoder, and
 reads them with a decoder that builds only the types on its list.
+
+When the content may be an object, `encode.enc` would give it [tag 275](#maps-with-text-keys). For an
+encoder of your own, `untagged` writes the content without a tag, and what is inside it by `fn`:
+
+```js
+import { tag, untagged } from 'cbor-atoms/encoder.js'
+
+const tag_time = (v, fn) => [tag(1001), untagged(v, fn)]   // for a Map or an object
+```
+
+See [The content of a tag](./encoding.md#the-content-of-a-tag).
 
 ## Data of a known shape
 
@@ -88,13 +100,16 @@ values, import the class: `v instanceof Tag`. `r_any_std` and `r_any_basic` give
 `['tag', n, content]`.
 
 `encode` of `encoder.js` writes a `Tag` again, by `tag_any`, from its `tag` and `body`, whether or not it has a
-decoder. Its `tval` is not used, so a change to a `Date` there is not written.
+decoder. Its `tval` is not used, so a change to a `Date` there is not written. The `body` is written
+[without a tag of its own](./encoding.md#the-content-of-a-tag). A map read as an object has only text
+keys, and, when it is not directly in a tag, gets [tag 275](#maps-with-text-keys). To keep those as
+they were, read maps as a `Map`.
 
 To choose the tags, make a [reader](./reading_atoms.md#parts-of-any-shape) whose `tag` function is
 from `by_tag`. It takes any number of tables, each an array of pairs of a tag number and a decoder;
 the last wins for a tag that is in several. `lut_basic` is for dates with a time, bignums,
-URLs and sets, and `lut_typed_array` for typed arrays; `as_tag_common` is `by_tag` of both, as
-`r_any` has. `lut_date` is for dates without a time:
+URLs, sets and maps with text keys, and `lut_typed_array` for typed arrays; `as_tag_common` is
+`by_tag` of both, as `r_any` has. `lut_date` is for dates without a time:
 
 ```js
 import { cbor_cursor, r_any_std } from 'cbor-atoms/decoder_core.js'
@@ -270,6 +285,33 @@ Readers give some other items as an array too: an unassigned simple value, with 
 and with `r_any_basic` also a map, and a string in chunks. None is valid as the content of tag 258, but
 `rtag_set` cannot tell, and gives a set of the parts.
 
+## Maps with text keys
+
+[Tag 275][] around a map says that all its keys are text. A decoder then knows from the start that it
+can build an object, or write JSON, before it has seen the keys. `encode` writes
+[plain objects](./encoding.md#plain-objects) with it, and `rtag_text_map` gives an object:
+
+```js
+import { encode } from 'cbor-atoms/encoder.js'
+import { decode } from 'cbor-atoms/decoder.js'
+
+let u8 = encode({a: 1})   // d9 01 13 a1 61 61 01
+decode(u8).tval           // {a: 1}
+decode(u8).body           // Map {'a' => 1}
+```
+
+Only the map in the tag is converted: the maps inside it are a `Map`, or a `Tag` when they have the
+tag too. See [Objects as they were](./decoding.md#objects-as-they-were) to convert every level.
+
+When you know the shape, give the encoder of the values: `tag_text_map(v, int)`. It takes what `map`
+takes, and converts keys to text rather than check them. So 1 becomes `'1'`, and is written twice
+if `'1'` is a key too, which is not valid.
+
+`rtag_text_map` throws `TypeError` for a key that is not text, also one in chunks from `r_any_basic`.
+With `as_obj` for `map` the content is an object already, so it is given as it is, and keys that
+were not text go unnoticed. As for any object, integer-like keys move to the front, and the last of
+duplicate keys wins.
+
 ## URLs
 
 `rtag_uri` uses `new URL`, which normalizes: `http://a.example` becomes `http://a.example/`. If you
@@ -307,6 +349,7 @@ have no JavaScript type: 76, which is reserved, and 83 and 87, for 128-bit float
 
  [`Temporal`]: https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Temporal
  [Tag 258]: https://github.com/input-output-hk/cbor-sets-spec/blob/master/CBOR_SETS.md
+ [Tag 275]: https://github.com/ecorm/cbor-tag-text-key-map
  [RFC 3339]: https://www.rfc-editor.org/info/rfc3339/
  [RFC 8742]: https://www.rfc-editor.org/info/rfc8742/
  [RFC 8746]: https://www.rfc-editor.org/info/rfc8746/

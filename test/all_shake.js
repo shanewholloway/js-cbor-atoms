@@ -67,7 +67,7 @@ const ENCODER = {
   U8: 40, AB: 40, DV: 40, bool: 60, neg_zero: 75, inf: 75, pos_inf: 80, neg_inf: 75, nan: 75,
   f16: 130, f32: 135, f64: 135, float: 280,
   mval: 285, tag: 305, int: 320, h_arr: 325, h_map: 325, simple: 370,
-  array: 365, array_list: 420, map: 480, map_list: 550, text: 425, bytes: 500, as_bytes: 425, flat_bytes: 460,
+  array: 365, array_list: 420, map: 480, map_list: 550, tag_text_map: 650, untagged: 1150, text: 425, bytes: 500, as_bytes: 425, flat_bytes: 460,
   ind_bytes: 750, ind_text: 670,
   mbig: 390, bigint: 430, number: 660,
   obj: 900, obj_types: 890, by_typenames: 2000,
@@ -84,13 +84,13 @@ const DECODER = {
 }
 const TAG_ENCODER = {
   tag_self_describe: 55, tag_uri: 455, tag_cbor: 510, tag_dt_str: 540,
-  tag_date_str: 660, tag_date_epoch: 485, tag_cbor_seq: 510, tag_set: 430, tag_uuid: 710,
-  tag_dt_epoch: 715, tag_typed_array: 735, tag_any: 450, bigtag: 415, tag_bignum: 625,
+  tag_date_str: 660, tag_date_epoch: 485, tag_cbor_seq: 510, tag_set: 430, tag_text_map: 650, tag_uuid: 710,
+  tag_dt_epoch: 715, tag_typed_array: 735, tag_any: 1320, bigtag: 415, tag_bignum: 625,
 }
 const TAGS = {
   ...TAG_ENCODER,
-  Tag: 35, by_tag: 210, as_tag_common: 1550, rtag_dt_str: 390, rtag_dt_epoch: 255, rtag_bignum: 230, rtag_cbor: 2395,
-  rtag_uri: 120, rtag_typed_array: 675, rtag_date_str: 205, rtag_date_epoch: 225, rtag_cbor_seq: 2395, rtag_set: 100, rtag_uuid: 240,
+  Tag: 35, by_tag: 210, as_tag_common: 1880, rtag_dt_str: 390, rtag_dt_epoch: 255, rtag_bignum: 230, rtag_cbor: 2395,
+  rtag_uri: 120, rtag_typed_array: 675, rtag_date_str: 205, rtag_date_epoch: 225, rtag_cbor_seq: 2395, rtag_set: 100, rtag_text_map: 330, rtag_uuid: 240,
   lut_basic: 1000, lut_date: 375, lut_typed_array: 900, rtag_self_describe: 40,
 }
 const BUDGETS = {
@@ -98,7 +98,7 @@ const BUDGETS = {
   encoder: {
     ...ENCODER,
     ...TAG_ENCODER,
-    obj_types: 1880, by_typenames: 3050,
+    obj_types: 2070, by_typenames: 3050,
     encode: 3750, encode_tagged: 3750, default: 3750,
   },
   decoder_core: DECODER,
@@ -141,7 +141,7 @@ export const budgets = Object.fromEntries(Object.entries(MODULES).map(([module, 
 const ENCODES = ['by_typenames', 'encode', 'encode_tagged', 'default']
 // feature -> [text in the bundle, the only encoder.js exports with it]
 const FEATURES = {
-  'UTF-8 encoding': ['TextEncoder', ['text', 'ind_text', 'tag_dt_str', 'tag_date_str', 'tag_uri', 'obj', 'obj_types', ...ENCODES]],
+  'UTF-8 encoding': ['TextEncoder', ['text', 'ind_text', 'tag_dt_str', 'tag_date_str', 'tag_uri', 'tag_text_map', 'untagged', 'tag_any', 'obj', 'obj_types', ...ENCODES]],
   'typed array tags': ['BigUint64Array', ['tag_typed_array', 'obj_types', ...ENCODES]],
   'date strings': ['toISOString', ['tag_dt_str', 'obj_types', ...ENCODES]],
   'epoch dates': ['getTime', ['tag_dt_epoch']],
@@ -149,12 +149,12 @@ const FEATURES = {
   'bignums and UUIDs': ['fromHex', ['tag_bignum', 'tag_uuid', ...ENCODES]],
   'half floats': ['setFloat16', ['f16']],
   'encoding by typeof': ['symbol:', ENCODES],
-  'object traversal': ['Object.entries', ['map', 'map_list', 'obj', 'obj_types', ...ENCODES]],
+  'object traversal': ['Object.entries', ['map', 'map_list', 'tag_text_map', 'untagged', 'tag_any', 'obj', 'obj_types', ...ENCODES]],
 }
 // the same, for tags.js: encoders, then decoders, which are never in one another; but
 // `Temporal` is in both
 const TAG_FEATURES = {
-  'UTF-8 encoding': ['TextEncoder', ['tag_dt_str', 'tag_date_str', 'tag_uri']],
+  'UTF-8 encoding': ['TextEncoder', ['tag_dt_str', 'tag_date_str', 'tag_uri', 'tag_text_map', 'tag_any']],
   'epoch dates': ['getTime', ['tag_dt_epoch']],
   'dates without a time': ['Temporal', ['tag_date_str', 'tag_date_epoch', 'rtag_date_str', 'rtag_date_epoch', 'lut_date']],
   'bignums and UUIDs': ['fromHex', ['tag_bignum', 'tag_uuid']],
@@ -165,6 +165,7 @@ const RTAG_FEATURES = {
   'reading epoch dates': ['Math.round', ['rtag_dt_epoch', 'lut_basic', 'as_tag_common']],
   'reading bignums and UUIDs': ['toHex', ['rtag_bignum', 'rtag_uuid', 'lut_basic', 'as_tag_common']],
   'reading sets': ['new Set(', ['rtag_set', 'lut_basic', 'as_tag_common']],
+  'reading maps with text keys': ['Object.fromEntries', ['rtag_text_map', 'rtag_cbor', 'rtag_cbor_seq', 'lut_basic', 'as_tag_common']],
   'reading URIs': ['new URL(', ['rtag_uri', 'lut_basic', 'as_tag_common']],
   'reading typed arrays': ['globalThis.Float16Array', ['rtag_typed_array', 'lut_typed_array', 'as_tag_common']],
   'reading any item': ['MAX_SAFE_INTEGER', ['rtag_cbor', 'rtag_cbor_seq']],

@@ -9,8 +9,8 @@ structure, composing [atoms](./atoms.md) gives a smaller bundle.
 of import path:
 
 - `cbor-atoms/encoder_core.js` is the smaller one. It has `tag(n)` to write any tag
-  header, but no specific tags.
-- `cbor-atoms/encoder.js` is a superset. It adds the [`tag_*` encoders](./tags.md) and
+  header, but only one specific tag: [275](#plain-objects), for plain objects.
+- `cbor-atoms/encoder.js` is a superset. It adds the other [`tag_*` encoders](./tags.md) and
   `bigtag`, and its `encode` uses them.
 
 | `encode` of | `encoder_core.js` | `encoder.js` |
@@ -26,7 +26,7 @@ of import path:
 import { encode } from 'cbor-atoms/encoder_core.js'
 import { encode_tagged } from 'cbor-atoms/encoder.js' // also named encode
 
-encode({a: [1, true]})             // a1 61 61 82 01 f5
+encode({a: [1, true]})             // d9 01 13 a1 61 61 82 01 f5
 encode_tagged(Int8Array.of(1))     // d8 48 41 01
 ```
 
@@ -49,7 +49,8 @@ encoder.flat_bytes(encoder.int(1000))   // 19 03 e8
 | strings | text string; lone surrogates throw `TypeError` |
 | `Uint8Array`, `ArrayBuffer`, `DataView` | byte string |
 | arrays, `Set` | array; see [Sets](./tags.md#sets) for a tag that tells them apart |
-| `Map`, plain objects | map, in iteration order |
+| `Map` | map, in iteration order |
+| plain objects | [tag 275](#plain-objects) around a map, in iteration order |
 | `undefined`, functions, symbols | undefined |
 | instances of other classes | throw `TypeError`, see [Your own types](#your-own-types) |
 
@@ -57,6 +58,46 @@ Unlike `JSON.stringify`, object keys with an `undefined` value are kept, and
 `toJSON` is not called. As with `JSON.stringify`, cycles throw `TypeError`.
 
 For sorted keys, see [Map key order](./atoms.md#map-key-order).
+
+## Plain objects
+
+`encode` of both modules writes a plain object in [tag 275](./tags.md#maps-with-text-keys), at every
+level. It says that all keys of the map are text, so that a decoder knows from the start that it can
+be an object:
+
+```js
+import { encode } from 'cbor-atoms/encoder_core.js'
+
+encode({a: {b: 1}})             // d9 01 13 a1 61 61 d9 01 13 a1 61 62 01
+encode(new Map([['a', 1]]))     // a1 61 61 01
+```
+
+A `Map` is written without the tag, as its keys may be anything. When all of yours have only text
+keys, `tag_text_map` can write them in the tag too. It does not check the keys, but converts them to
+text: 1 becomes `'1'`.
+
+```js
+import { bind_encoder, by_typenames, obj_types, tag_text_map } from 'cbor-atoms/encoder_core.js'
+
+const encode = bind_encoder({ __proto__: by_typenames, obj_types: [...obj_types, [Map, tag_text_map]] })
+
+encode(new Map([[1, true]]))   // d9 01 13 a1 61 31 f5
+```
+
+Where the other side does not expect the tag, choose another encoder for plain objects, with an entry
+for `Object`. This one writes them as a map without the tag, at every level:
+
+```js
+import { bind_encoder, by_typenames, obj_types, untagged } from 'cbor-atoms/encoder.js'
+
+const encode = bind_encoder({ __proto__: by_typenames, obj_types: [...obj_types, [Object, untagged]] })
+
+encode({a: {b: 1}})   // a1 61 61 a1 61 62 01
+```
+
+The entry is only for plain objects, also those without a prototype. Instances of a class still need
+[an entry of their own](#your-own-types). A `Tag` that `decode` gave for tag 275 is written with its
+tag, whatever the entry.
 
 ## Tags
 
@@ -85,6 +126,31 @@ encode(decode(Uint8Array.of(0xc1, 0)))   // c1 00
 This is `tag_any`, in `obj_types`. The `['tag', n, value]` of `r_any_std` is an array, and is written
 as one.
 
+### The content of a tag
+
+The content of a tag should often have no tag of its own, but `encode.enc` gives a plain object tag
+275, and an encoder of your own may add tags to others. `untagged(v, fn)` writes a `Map`, plain
+object, array or `Uint8Array` without one. What is inside it, and any other value, is encoded by
+`fn`:
+
+```js
+import { flat_bytes, encode, tag, untagged } from 'cbor-atoms/encoder.js'
+
+flat_bytes(tag(1001), untagged({a: {}}, encode.enc))   // d9 03 e9 a1 61 61 d9 01 13 a0
+```
+
+`tag_any` uses it for the `body` of a `Tag`. So [encoders of your own](#your-own-types) for those four,
+such as one that sorts the keys of a `Map`, are not used for the direct content of a decoded tag, only
+for what is inside it. Nor is an entry of `0`: `[Map, 0]` does not refuse a `Map` directly in a tag.
+
+`untagged` writes an instance of a subclass of `Map`, `Array` or `Uint8Array` as its base class, even
+if the subclass has an entry of its own. To use that entry, call `fn(v)` instead.
+
+Use `untagged` only inside a tag, or in `obj_types` for one of those four, such as
+`[Object, untagged]`. It is not an `object` handler for `bind_encoder`: there, it calls itself without
+end for any other class, such as a `Set`: a `RangeError` in some engines, such as that of Node.js, but
+Bun hangs. An entry such as `[Set, untagged]` throws `TypeError`.
+
 ## Your own types
 
 `encode` has a fixed set of encoders. To support other classes, make your own with
@@ -108,7 +174,9 @@ encode(new URL('http://a.example/'))   // d8 20 71 68 74 74 70 ...
 Each encoder is called as `(o, fn)` and returns an atom; call `fn` to encode a
 nested value. Subclasses use the encoder of their nearest base class in the list,
 later pairs replace earlier ones, and `0` in place of an encoder makes a class
-unsupported. To write a class as a plain object, use `map`: `[Point, map]`.
+unsupported, except [directly in a decoded tag](#the-content-of-a-tag) for the
+classes that `untagged` writes. To write a class as a plain object, use `tag_text_map`:
+`[Point, tag_text_map]`; or `map`, for a map without the tag.
 
 Bind once and keep the result, rather than binding for each value. To extend the
 encoder with tags, import the same names from `cbor-atoms/encoder.js`.

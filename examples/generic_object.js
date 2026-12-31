@@ -68,7 +68,7 @@ export const decode = u8 => decode_with(r_mine, u8)
 if (import.meta.main) {
   let u8 = encode({ shape: new Line(new Point(0, 0), new Point(3, 4)) })
   console.log('encoded    ', u8.toHex())
-  console.log('decoded    ', decode(u8).get('shape'))
+  console.log('decoded    ', decode(u8).tval.shape)
 
   // written by someone else, who can put anything in it
   let refused = (what, name, ...args) => {

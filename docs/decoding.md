@@ -24,14 +24,14 @@ decode(Uint8Array.of(0x82, 1, 2))              // [1, 2]
 | false, true, null, undefined | the same |
 | unassigned simple value | `['simple', n]` |
 
-The `tval` of a [common tag](./tags.md) is what it stands for: a `Date`, `URL`, large `BigInt`, `Set`
-or typed array. For any other tag it is `['tag', n, body]`.
+The `tval` of a [common tag](./tags.md) is what it stands for: a `Date`, `URL`, large `BigInt`, `Set`,
+[object](#objects-as-they-were) or typed array. For any other tag it is `['tag', n, body]`.
 
 ```js
 import { encode } from 'cbor-atoms/encoder.js'
 import decode from 'cbor-atoms/decoder.js'
 
-let v = decode(encode({ at: new Date(0) }))
+let v = decode(encode(new Map([['at', new Date(0)]])))
 v.get('at').tval       // 1970-01-01T00:00:00.000Z, a Date
 v.get('at').tag        // 0
 v.get('at').body       // '1970-01-01T00:00:00.000Z', the text
@@ -63,8 +63,8 @@ without keeping the whole input in memory. If you need its `buffer`, use its
 
 ## Maps as objects
 
-`decode` takes what to build as its second argument. With `as_obj` for `map`, maps are objects,
-at every level:
+Maps without a tag decode to `Map`. `decode` takes what to build as its second argument. With
+`as_obj` for `map`, maps are objects, at every level:
 
 ```js
 import { decode, as_obj } from 'cbor-atoms/decoder.js'
@@ -100,6 +100,33 @@ import { decode_with, r_array, r_int } from 'cbor-atoms/decoder.js'
 
 decode_with(c => r_array(c, r_int), Uint8Array.of(0x82, 1, 2))  // [1, 2]; else throws
 ```
+
+### Objects as they were
+
+`encode` writes a plain object in [tag 275](./tags.md#maps-with-text-keys), so it comes back as a
+`Tag`, at every level, also with `as_obj`. Its `tval` is an object:
+
+```js
+import { encode } from 'cbor-atoms/encoder.js'
+import { decode } from 'cbor-atoms/decoder.js'
+
+let v = decode(encode({a: {b: 1}}))
+v.tval.a.tval.b   // 1
+```
+
+To have all values in place of the tags, [convert at once](./tags.md#converting-at-once):
+
+```js
+import { encode } from 'cbor-atoms/encoder.js'
+import { decode, as_obj, as_tag_common } from 'cbor-atoms/decoder.js'
+
+const as_values = { map: as_obj, tag: z => as_tag_common(z).tval }
+
+decode(encode({a: {b: new Date(0)}}), as_values)   // {a: {b: 1970-01-01T00:00:00.000Z}}
+```
+
+Leave out `map` to have a `Map` for maps without the tag, but objects for those with it. As with any
+tag converted at once, bad content throws, and you get nothing of the document.
 
 ## Several documents
 

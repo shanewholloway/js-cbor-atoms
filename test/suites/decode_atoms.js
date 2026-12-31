@@ -128,7 +128,7 @@ export const r_any_ = {
       tag: ([, n, v]) => `tag ${n} ${v}`,
       array: z => new Set(z), map: Object.fromEntries,
     })
-    const z = read(fn, encode({ a: [{ b: [1, 1] }] }))
+    const z = read(fn, encode(new Map([['a', [new Map([['b', [1, 1]]])]]])))
     const [inner] = z.a
     assert.ok(z.a instanceof Set && inner.b instanceof Set)
     assert.equal(inner.b.size, 1)

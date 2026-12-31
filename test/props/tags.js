@@ -1,11 +1,11 @@
 // Properties of tags.js: decoders against their encoders, and independent oracles.
 import * as fc from 'fast-check'
 import * as assert from '../assert.js'
-import { flat_bytes, as_bytes, encode, text } from '../../src/encoder.js'
+import { flat_bytes, as_bytes, encode, text, tag_text_map } from '../../src/encoder.js'
 import { cbor_cursor, r_tag, r_end, r_any_std } from '../../src/decoder.js'
 import {
   by_tag, lut_basic, lut_date, lut_typed_array,
-  tag_date_epoch, rtag_date_epoch, tag_date_str, rtag_date_str, tag_cbor_seq, rtag_cbor_seq, tag_set, rtag_set, tag_uuid, rtag_uuid,
+  tag_date_epoch, rtag_date_epoch, tag_date_str, rtag_date_str, tag_cbor_seq, rtag_cbor_seq, tag_set, rtag_set, rtag_text_map, tag_uuid, rtag_uuid,
   tag_dt_str, rtag_dt_str, tag_dt_epoch, rtag_dt_epoch, tag_bignum, rtag_bignum,
   tag_cbor, rtag_cbor, tag_uri, rtag_uri, tag_typed_array, rtag_typed_array,
 } from '../../src/tags.js'
@@ -29,6 +29,7 @@ const TYPED = [
   [Float32Array, 81, 85], [Float64Array, 82, 86],
   ...(globalThis.Float16Array ? [[Float16Array, 80, 84]] : []),
 ]
+const text_value = fc.string({ unit: 'binary' })
 const pad2 = n => String(n).padStart(2, '0')
 
 export const pairs = {
@@ -65,6 +66,12 @@ export const pairs = {
     for (const v of both(tag_set(items, text), rtag_set)) {
       assert.ok(v instanceof Set)
       assert.expect([...v], items.filter((s, i) => i === items.indexOf(s)))
+    }
+  }),
+  'tag 275: any text keys, with the last of duplicates': prop(fc.array(fc.tuple(fc.string({ unit: 'binary', maxLength: 2 }), text_value)), entries => {
+    for (const v of both(tag_text_map(entries, text), rtag_text_map)) {
+      assert.equal(Object.getPrototypeOf(v), Object.prototype)
+      assert.expect(v, Object.fromEntries(entries))
     }
   }),
   'tag 32: any URL': prop(fc.webUrl({ withQueryParameters: true, withFragments: true }), s => {

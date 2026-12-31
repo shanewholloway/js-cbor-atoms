@@ -5,7 +5,7 @@ import { cbor_cursor, r_head, rdr_with, scan, cbor_explain } from './decoder_cor
 
 // CBOR as diagnostic notation (RFC 8949 §8, RFC 8610 appendix G), for people to read.
 //
-//     diag(encode({a: [1, 2.5]}))    // {"a": [1, 2.5]} /end of item 1, bytes 0..10/
+//     diag(encode([1, {a: 2.5}]))    // [1, /tag/ 275 ({"a": 2.5})] /end of item 1, bytes 0..13/
 //
 // All of it is made by `iter_diag`, as tokens; the others only add colors. Nothing here
 // recurses, and time and output stay in proportion to the input, whatever its nesting.
@@ -496,6 +496,7 @@ const diag_tags = {
   112: 'private enterprise OID',
   256: 'string reference namespace',
   258: 'set',
+  275: 'map with text keys',
   1001: 'extended time',
   1002: 'duration',
   1003: 'time period',

@@ -128,7 +128,7 @@ export const headers_given = for_each(({ n, context, create, verify }) => ({
     assert.equal((await verify(alg, KEY, changed('B'))).unprotected.get(5), 'CBBB')
   },
   async 'values that are not simple need fn'() {
-    const alg = fake(), opts = { protected: [['o', { a: [1, true] }]], unprotected: [[33, [KID, KID]]] }
+    const alg = fake(), opts = { protected: [['o', new Map([['a', [1, true]]])]], unprotected: [[33, [KID, KID]]] }
     await rejects(create(alg, KEY, PAYLOAD, opts), 'TypeError')
     const res = await verify(alg, KEY, await create(alg, KEY, PAYLOAD, { ...opts, fn: encode.enc }))
     assert.expect(res.protected.get('o'), new Map([['a', [1, true]]]))

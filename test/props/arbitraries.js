@@ -94,7 +94,8 @@ export function decoded(v, to_map = entries => new Map(entries)) {
   if (v === null || typeof v !== 'object' || v instanceof Uint8Array) return v
   if (v instanceof Date) return ['tag', 0, v.toISOString()]
   if (Array.isArray(v) || v instanceof Set) return Array.from(v, again)
-  return to_map((v instanceof Map ? [...v] : Object.entries(v)).map(e => e.map(again)))
+  const z = to_map((v instanceof Map ? [...v] : Object.entries(v)).map(e => e.map(again)))
+  return v instanceof Map ? z : ['tag', 275, z] // only text keys
 }
 
 

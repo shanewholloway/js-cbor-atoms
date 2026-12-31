@@ -152,7 +152,7 @@ export const headers_given = {
     assert.equal((await cose_decrypt0(alg, KEY, changed('u'))).unprotected.get('x'), 'vuuu')
   },
   async 'values that are not simple need fn'() {
-    const alg = fake(), opts = { protected: [['o', { a: [1, true] }]], unprotected: [[33, [KID, KID]]] }
+    const alg = fake(), opts = { protected: [['o', new Map([['a', [1, true]]])]], unprotected: [[33, [KID, KID]]] }
     await rejects(cose_encrypt0(alg, KEY, PAYLOAD, opts), 'TypeError')
     const res = await cose_decrypt0(alg, KEY, await cose_encrypt0(alg, KEY, PAYLOAD, { ...opts, fn: encode.enc }))
     assert.expect(res.protected.get('o'), new Map([['a', [1, true]]]))

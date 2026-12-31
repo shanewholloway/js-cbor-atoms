@@ -26,6 +26,14 @@ const _dv = z => new DV(z.buffer, z.byteOffset, z.byteLength)
 
 
 /**
+ * Whether `v` is a plain object, also with a null prototype, as `obj` of encoder_core.js tells
+ * them. From the prototype, as `v.constructor` may be a key of the data.
+ * @type {(v: any) => boolean}
+ */
+const _is_plain = v => null != v && Object === (Object.getPrototypeOf(v)?.constructor ?? Object)
+
+
+/**
  * @typedef {number} CBOR_Byte
  *   A single CBOR byte, 0..255 (e.g. `v_true`, `p7`, `n24`).
  * @typedef {CBOR_Byte | Uint8Array | readonly CBOR_Atom[]} CBOR_Atom
@@ -108,7 +116,7 @@ const _skip = (c, n, i=c.i) => (c.i = i+n) > c.u8.length ? c.err(c) : i // past 
 const I = x=>x
 
 export {
-  U8, AB, DV, _u8, _dv, _type_error, _utf8dec,
+  U8, AB, DV, _u8, _dv, _type_error, _utf8dec, _is_plain,
   _cbor_err, _skip,
   I, flat_bytes, as_bytes,
 }

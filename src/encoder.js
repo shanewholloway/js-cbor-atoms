@@ -9,7 +9,7 @@ import { Tag, tag_any, tag_bignum, tag_dt_str, tag_uri, tag_typed_array } from '
 // only a change of import path. It adds `bigtag` and the `tag_*` encoders of tags.js, and
 // its own `obj_types`, `by_typenames` and `encode` that use them for Dates, URLs, typed
 // arrays, large BigInts, and the tags of `decode`. Local exports take precedence over `export *`.
-export * from './encoder_core.js'
+export * from './encoder_core.js' // with `tag_text_map`
 export {
   bigtag, tag_bignum,
   tag_dt_str, tag_dt_epoch,

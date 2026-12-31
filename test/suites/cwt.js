@@ -42,9 +42,10 @@ export const payload = {
       assert.bytes(cwt_payload({ exp: 1, others }), assert.hex(want))
   },
   'others of any type, with an encoder'() {
-    const others = [[8, { a: [true] }]]
+    const others = [[8, new Map([['a', [true]]])]]
     refused(() => cwt_payload({ exp: 1, others }), 'TypeError')
     assert.bytes(cwt_payload({ exp: 1, others }, encode.enc), assert.hex(map(4, 1, 8, map(t('a'), array(0xf5)))))
+    assert.bytes(cwt_payload({ exp: 1, others: [[8, { a: [true] }]] }, encode.enc), 'a2040108d90113a1616181f5') // an object has tag 275
   },
   'exp is required, unless it is null'() {
     const message = 'exp is missing: use null for a token that never expires'

@@ -7,7 +7,7 @@ import { encode } from '../../src/encoder_core.js'
 import { encode_tagged as encode_tags } from '../../src/encoder.js'
 import decode_map, {
   decode, decode_with, iter_decode, iter_decode_with, cbor_cursor, r_any_basic, r_any, r_any_obj, r_any_std,
-  r_head, r_int, r_text, r_array, r_map, r_skip, as_map, as_obj, Tag,
+  r_head, r_int, r_text, r_array, r_map, r_skip, as_map, as_obj, as_tag_common, Tag,
 } from '../../src/decoder.js'
 
 // Read every document with the iterator
@@ -311,7 +311,7 @@ export const tags = {
     const v = [new Date(1500), new URL('http://a.example/'), 2n ** 70n, -(2n ** 70n), Float32Array.of(1.5), Uint8Array.of(1)]
     const u8 = encode_tags(v)
     for (const got of [decode(u8), decode_with(r_any, u8), decode_with(r_any_obj, u8), ...iter_decode(u8)]) expect(got.map(converted), v)
-    expect(decode_with(r_any_obj, encode_tags({ a: { b: new Date(0) } })).a.b.tval, new Date(0))
+    expect(decode_with(r_any_obj, encode_tags({ a: { b: new Date(0) } })).tval.a.tval.b.tval, new Date(0))
   },
   'tag 24, and others that are not common, stay as they are'() {
     expect(decode(from_hex('82d8184101c601')).map(v => v.tval), [['tag', 24, U8(1)], ['tag', 6, 1]])
@@ -327,12 +327,13 @@ export const tags = {
   },
 }
 
+const NESTED = new Map([['a', new Map([['b', [1, new Map([['c', 2]])]]])]])
 export const readers = {
   'r_any_obj decodes maps as objects, nested too'() {
-    expect(decode_with(r_any_obj, encode({ a: { b: [1, { c: 2 }] } })), { a: { b: [1, { c: 2 }] } })
+    expect(decode_with(r_any_obj, encode(NESTED)), { a: { b: [1, { c: 2 }] } })
   },
   'kw chooses what is built, as with() does, for this call only'() {
-    const u8 = encode({ a: { b: [1, { c: 2 }] } }), want = { a: { b: [1, { c: 2 }] } }, kw = { map: as_obj }
+    const u8 = encode(NESTED), want = { a: { b: [1, { c: 2 }] } }, kw = { map: as_obj }
     for (const got of [decode(u8, kw), ...iter_decode(u8, kw), decode_with(r_any_std, u8, kw), ...iter_decode_with(r_any_std, u8, kw)])
       expect(got, want)
     for (const none of [undefined, null]) {
@@ -342,14 +343,18 @@ export const readers = {
     assert.ok(decode(u8) instanceof Map)
   },
   'kw keeps the rest of the reader'() {
-    expect(decode(encode_tags({ a: new Date(0) }), { map: as_obj }).a.tval, new Date(0))
+    expect(decode(encode_tags(new Map([['a', new Date(0)]])), { map: as_obj }).a.tval, new Date(0))
+  },
+  'plain objects come back as they were, by tval at once'() {
+    const v = { a: { b: [1, { c: new Date(0) }] }, d: {} }, kw = { map: as_obj, tag: z => as_tag_common(z).tval }
+    expect(decode(encode_tags(v), kw), v)
   },
   'kw throws TypeError for a reader without with()'() {
     assert.throws(() => decode_with(r_int, U8(1), {}), TypeError)
     assert.throws(() => [...iter_decode_with(r_int, U8(1), {})], TypeError)
   },
   'maps have an as_obj(), which leaves the maps inside'() {
-    const u8 = encode({ a: { b: 1 } })
+    const u8 = encode(new Map([['a', new Map([['b', 1]])]]))
     for (const v of [decode(u8), decode_with(r_any_std, u8), r_map(cbor_cursor(u8), r_text, r_any), as_map([['a', new Map([['b', 1]])]])]) {
       assert.ok(v instanceof Map)
       const o = v.as_obj()

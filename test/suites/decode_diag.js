@@ -108,13 +108,16 @@ export const tags = {
   },
 }
 
-const NESTED = encode({ name: 'Ada', list: [1, 2, 3], deep: { a: [true, null], b: 'x' } })
+const NESTED = encode(new Map([['name', 'Ada'], ['list', [1, 2, 3]], ['deep', new Map([['a', [true, null]], ['b', 'x']])]]))
 export const width = {
   'on one line when it fits exactly'() {
     const line = '{"name": "Ada", "list": [1, 2, 3], "deep": {"a": [true, null], "b": "x"}}'
     assert.equal(diag1(NESTED), line)
     assert.equal(diag1(NESTED, { width: line.length }), line)
     assert.ok(diag1(NESTED, { width: line.length - 1 }).includes('\n'))
+  },
+  'a plain object has its tag'() {
+    assert.equal(diag1(encode({ a: 1 }), { tags: diag_tags }), '/tag: map with text keys/ 275 ({"a": 1})')
   },
   'breaks only what does not fit, counting the comma after it'() {
     const want = wide => `{

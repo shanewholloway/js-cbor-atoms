@@ -8,7 +8,7 @@ extensions of [RFC 8610 appendix G](https://www.rfc-editor.org/rfc/rfc8610#appen
 import { diag, diag_tags } from 'cbor-atoms/decode_diag.js'
 import { encode } from 'cbor-atoms/encoder.js'
 
-let u8 = encode({name: 'Ada', born: new Date(0), scores: [1, 2.5]})
+let u8 = encode(new Map([['name', 'Ada'], ['born', new Date(0)], ['scores', [1, 2.5]]]))
 console.log(diag(u8, {tags: diag_tags, width: 60}))
 ```
 

@@ -1,6 +1,6 @@
-import { U8, _type_error } from './codec_common.js'
-import { mval, mbig, int, float, bytes, text, array } from './encoder_core.js'
-import { decode_with, iter_decode_with, r_any_std } from './decoder_core.js'
+import { U8, _type_error, _is_plain } from './codec_common.js'
+import { mval, mbig, int, float, bytes, text, array, tag_text_map, untagged } from './encoder_core.js'
+import { decode_with, iter_decode_with, r_any_std, as_obj } from './decoder_core.js'
 
 /** @import { CBOR_Atom } from './encoder_core.js' */
 
@@ -361,6 +361,33 @@ const rtag_set = v => Array.isArray(v) ? new Set(v) : _type_error()
 
 
 //////////////////////////////////////////////////////
+// Tag 275: maps with only text keys
+
+// The encoder, `tag_text_map`, is in encoder_core.js, for its `encode`
+
+/**
+ * Object from the content of tag 275, a map: a Map, or the pairs of `r_any_basic`. As
+ * `as_obj`, so integer-like keys move to the front. Only this map: those inside are left as
+ * they are.
+ *
+ * A plain object, as readers with `as_obj` for `map` give, is returned as it is, not a copy.
+ * Its keys were converted already, so any that were not text go unnoticed. An array of
+ * arrays may be taken for pairs, though it is not valid.
+ * @param {Iterable<[string, any]> | {[k: string]: any}} v
+ * @returns {{[k: string]: any}}
+ * @throws {TypeError} when a key is not a string, and for any other content
+ */
+function rtag_text_map(v) {
+  if (v instanceof Map || Array.isArray(v)) {
+    for (let z of v)
+      if (2 !== z.length || 'string' !== typeof z[0]) _type_error()
+    return as_obj(v) // throws TypeError itself for a string of 2, as in ['ab']
+  }
+  return _is_plain(v) ? v : _type_error()
+}
+
+
+//////////////////////////////////////////////////////
 // Tag 55799: self-described CBOR
 
 /**
@@ -497,9 +524,9 @@ function rtag_typed_array(u8buf, n) {
 // All together
 
 /**
- * Decoders of the small tags, for `by_tag`: dates with a time, bignums, URIs and sets. Not
- * `rtag_cbor`, for tag 24, `rtag_uuid`, for 37, nor `rtag_cbor_seq`, for 63: add them as
- * `[[24, rtag_cbor]]`. Nor `lut_date`, which needs `Temporal`.
+ * Decoders of the small tags, for `by_tag`: dates with a time, bignums, URIs, sets and maps
+ * with text keys. Not `rtag_cbor`, for tag 24, `rtag_uuid`, for 37, nor `rtag_cbor_seq`, for
+ * 63: add them as `[[24, rtag_cbor]]`. Nor `lut_date`, which needs `Temporal`.
  * @type {CBOR_TagTable}
  */
 const lut_basic = [
@@ -508,6 +535,7 @@ const lut_basic = [
   [2, rtag_bignum], [3, rtag_bignum],
   [32, rtag_uri],
   [258, rtag_set],
+  [275, rtag_text_map],
 ]
 
 /**
@@ -543,11 +571,15 @@ const Tag = /** @type {Function & {readonly prototype: CBOR_Tag}} */ (/** @type 
  *
  *     encode(decode(u8))    // with the tags of `u8`, whether or not `decode` knows them
  *
+ * The content is written by `untagged`, as it had no tag of its own when it was read: else `body`
+ * would be a `Tag`. So encoders of your own for a Map, plain object, array or Uint8Array are not
+ * used for `body` itself, only for what is inside it.
+ *
  * @param {CBOR_Tag} v
- * @param {(v: any) => CBOR_Atom} fn encoder of the content
+ * @param {(v: any) => CBOR_Atom} fn encoder of the content, as for `untagged`
  * @returns {CBOR_Atom}
  */
-const tag_any = (v, fn) => [bigtag(v.tag), fn(v.body)]
+const tag_any = (v, fn) => [bigtag(v.tag), untagged(v.body, fn)]
 
 /**
  * Makes a function for `tag` of a `CBOR_AnyReader`, or of the `res` of `r_next` and `scan`,
@@ -606,6 +638,7 @@ export {
   tag_cbor, rtag_cbor,
   tag_cbor_seq, rtag_cbor_seq,
   tag_set, rtag_set,
+  tag_text_map, rtag_text_map,
   tag_self_describe, rtag_self_describe,
   tag_uri, rtag_uri,
   tag_uuid, rtag_uuid,
