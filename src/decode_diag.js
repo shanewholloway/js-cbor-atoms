@@ -223,7 +223,7 @@ function _item(u8, i, opts) {
     }
 
     // ten times the kind at the start of a container, where `maj` has '0' appended
-    let {maj, i0, v, z} = r.value, m = z ? 10*_kinds[maj.slice(0, -1)] : _kinds[maj]
+    let {maj, i0, v, z, n: tag} = r.value, m = z ? 10*_kinds[maj.slice(0, -1)] : _kinds[maj]
     i = r.value.i1
     if (4 === m) close('punct', ']')
     else if (5 === m) close('punct', '}')
@@ -235,7 +235,7 @@ function _item(u8, i, opts) {
       next_item()
 
       if (60 === m) {
-        let tag = /** @type {any[]} */ (z)[1], about = _describe(tags, tag)
+        let about = _describe(tags, /** @type {number | bigint} */ (tag))
         // before the number, which else reads as a value
         put('comment', _comment(about ? `tag: ${about}` : 'tag'))
         put('space', ' ')

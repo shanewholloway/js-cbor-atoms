@@ -57,9 +57,11 @@ const r_object = rtag_object(new Map([
   }],
 ]))
 
-// Converts while reading, from the inside out, so a Line is given its Points. Other tags are
-// left as `decode` gives them
-const r_mine = r_any.with({ tag: z => 27 === z[1] ? r_object(z[2]) : as_tag_common(z) })
+// Reads from the inside out, so a Line is given its Points. Other tags are as `decode` gives them.
+// With `r_object` in the tables of `by_tag`, an object that is refused would stay a `Tag`
+const r_mine = r_any.with({
+  tag: (z, ...args) => 27 === z.tag ? r_object(z.body) : as_tag_common(z, ...args),
+})
 
 /** Decodes a document, or throws for an object that is not on the list, or not valid. */
 export const decode = u8 => decode_with(r_mine, u8)
@@ -68,7 +70,7 @@ export const decode = u8 => decode_with(r_mine, u8)
 if (import.meta.main) {
   let u8 = encode({ shape: new Line(new Point(0, 0), new Point(3, 4)) })
   console.log('encoded    ', u8.toHex())
-  console.log('decoded    ', decode(u8).tval.shape)
+  console.log('decoded    ', decode(u8).shape)
 
   // written by someone else, who can put anything in it
   let refused = (what, name, ...args) => {

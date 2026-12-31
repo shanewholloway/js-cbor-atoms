@@ -2,7 +2,7 @@
 import * as fc from 'fast-check'
 import * as assert from '../assert.js'
 import { expect } from '../assert.js'
-import { cbor_cursor, iter_decode_with, r_any_std } from '../../src/decoder.js'
+import { cbor_cursor, iter_decode_with, r_any_std, Tag } from '../../src/decoder.js'
 import { iter_docs } from '../../src/decoder_streams.js'
 import { wire, malformed } from './arbitraries.js'
 
@@ -44,6 +44,12 @@ async function outcome(it) {
 }
 
 export const any_split = {
+  'a tag function is told when the content is directly a tag': prop(input, sizes, async (u8, sizes) => {
+    const r_told = r_any_std.with({ tag(z, _, nested) { assert.equal(nested, z.body instanceof Tag); return z } })
+    const got = await outcome(iter_docs(r_told, source(u8, sizes)))
+    expect(got, await outcome(iter_decode_with(r_told, u8)))
+    assert.ok('AssertionError' !== got.name)
+  }),
   'gives the values and error of iter_decode_with': prop(input, sizes, async (u8, sizes) =>
     expect(await outcome(iter_docs(r_any_std, source(u8, sizes))), await outcome(iter_decode_with(r_any_std, u8)))),
   'yields each document before asking for a chunk after it': prop(docs, sizes, async (z, sizes) => {

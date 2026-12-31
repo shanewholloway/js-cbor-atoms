@@ -5,7 +5,7 @@ import { slow } from '../harness.js'
 import { cat, from_hex, hex_bytes, utf8_text, array, map, tag, map_, text_, DUPS_INSIDE, deep_around } from '../cbor.js'
 import { encode } from '../../src/encoder.js'
 import { flat_bytes, int, f16, f64, bytes } from '../../src/encoder_core.js'
-import { decode } from '../../src/decoder.js'
+import { decode, Tag } from '../../src/decoder.js'
 import { cwt_payload, cwt_claims, tag_cwt, untag_cwt } from '../../src/cose/tag_61_CWT.js'
 
 const NOW = 1_700_000_000, CTI = from_hex('0b71')
@@ -119,7 +119,7 @@ export const claims = {
   'others by their own label, of any type'() {
     const big = from_hex('1bffffffffffffffff')
     const { others } = read([...EXP, 0, 1, 8, map(1, array(0xf5, 0xf6)), i(-1), tag(1, 5), t('__proto__'), t('x'), t('others'), 2, big, 3])
-    assert.expect(others, new Map([[0, 1], [8, new Map([[1, [true, null]]])], [-1, ['tag', 1, 5]], ['__proto__', 'x'], ['others', 2], [2n ** 64n - 1n, 3]]))
+    assert.expect(others, new Map([[0, 1], [8, new Map([[1, [true, null]]])], [-1, new Tag(1, 5)], ['__proto__', 'x'], ['others', 2], [2n ** 64n - 1n, 3]]))
   },
   'claims of the wrong type'() {
     const text = [1, hex_bytes('61'), 0xf6, 0xf7, 0xf5, map(), tag(32, t('a:b'))]

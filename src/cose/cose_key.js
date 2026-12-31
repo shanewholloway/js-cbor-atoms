@@ -130,7 +130,8 @@ function _key_ops(ops, fn) {
  * `decode`, `r_any_std` and `r_any_basic` give, or its pairs; not an object, which cannot hold
  * integer labels.
  *
- * Labels that are not known are ignored.
+ * Labels that are not known are ignored. `decode` converts tags, so the key may have been in tag
+ * 259, and its byte strings in tag 64.
  * @param {any} z
  * @param {COSE_KeyOptions} [options]
  * @returns {COSE_KeyResult}

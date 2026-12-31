@@ -350,13 +350,19 @@ const r_raw = c => {
 }
 
 /**
+ * @typedef {(err: any, tag: Tag) => any} CBOR_TagError
+ *   What to give in place of a tag whose content is bad: called with what its decoder threw, and
+ *   the `Tag`. As for `tag`, that must not be a function. Or it throws, to refuse the document.
+ */
+/**
  * @typedef {{
- *   tag?: (z: ['tag', number | bigint, any]) => any,
+ *   tag?: (z: Tag, tag_error?: CBOR_TagError | null, nested?: boolean) => any,
+ *   tag_error?: CBOR_TagError | null,
  *   text?: ((z: string[]) => any) | null,
  *   bytes?: ((z: Uint8Array[]) => any) | null,
- *   open?: (z: any[], i1: number, m: number) => void,
+ *   open?: (z: any[], i1: number, m: number, arg: number | bigint | undefined) => void,
  * }} CBOR_AnyResults
- *   What a `CBOR_AnyReader`, `r_next` and `scan` build from a tag with its content, and from the
+ *   What a `CBOR_AnyReader`, `r_next` and `scan` build from a `Tag`, with its content, and from the
  *   chunks of a string. The result is used whatever it is, null and undefined included, but must
  *   not be a function, which is not checked: it would be taken for an item that is still open.
  *   Other items are always read as the same values: an array as an array, a map as a `CBORMap`,
@@ -366,10 +372,15 @@ const r_raw = c => {
  *   null or missing, such a string is a SyntaxError. They are not used for strings of
  *   definite length, which are always a string or Uint8Array.
  *
+ *   `tag_error` is only passed on, as the second argument of `tag`: that of `by_tag` calls it for
+ *   bad content, but one of your own has to do so itself. `nested`, the third argument, is whether
+ *   the content is directly a tag, whatever that was converted to: `by_tag` then leaves the `Tag`.
+ *
  *   `open` builds nothing: it is called after the header of each of these, and of each array and
- *   map, which ends at `i1`, with the array that the content will be added to: empty, or
- *   `['tag', n]`; for a map, that is of `[key, value]` pairs. `m` is the major type: 2 for bytes,
- *   3 for text, 4 for an array, 5 for a map, 6 for a tag.
+ *   map, which ends at `i1`, with the array that the content will be added to, still empty; for a
+ *   map, that is of `[key, value]` pairs. `m` is the major type: 2 for bytes, 3 for text, 4 for an
+ *   array, 5 for a map, 6 for a tag. `arg` is the argument of the header: the tag number, or the
+ *   count of items or pairs; undefined for an indefinite length.
  */
 /**
  * @typedef {Required<Pick<CBOR_AnyResults, 'tag'>> & CBOR_AnyResults} CBOR_AllResults
@@ -386,7 +397,7 @@ const as_obj = z => Object.fromEntries(z)
 
 /**
  * The Map that every reader gives for a map: with an `as_obj()`, and `dups` when a key was
- * repeated. Not exported: `as_map` makes one.
+ * repeated. `as_map` makes one too.
  * @template K, V
  * @extends {Map<K, V>}
  */
@@ -420,7 +431,6 @@ class CBORMap extends Map {
  */
 const as_map = z => new CBORMap(z)
 
-
 /**
  * String from the chunks of a text string, for `text` of a `res`. Not the encoder `text`,
  * which gives an atom.
@@ -443,6 +453,73 @@ const as_text = z => z.join('')
 const as_blob = z => new Blob(/** @type {any} */ (z))
 
 /**
+ * A tag that was not converted, as every reader makes for one: its number, `tag`, and its content,
+ * `body`. `v instanceof Tag` tells it from other values. `r_any_std` and `r_any_basic` give all tags
+ * so; `r_any` and `decode` only those without a decoder, those directly around another tag, and those
+ * whose content is bad, which then have an `error`. `tag_decode()` converts one by hand.
+ *
+ * `encode` of encoder.js writes one again, by `tag_any`, from its `tag` and `body`.
+ */
+class Tag {
+  /**
+   * @param {number | bigint} tag a bigint when above 2**53 - 1
+   * @param {any} body
+   */
+  constructor(tag,body) {
+    this.tag = tag
+    this.body = body
+    if (0) {// only declares it: it is not there without an error
+      /**
+       * What the decoder of the tag threw for its content, only there when it did.
+       * @type {any}
+       */
+      this.error = 0
+    }
+  }
+
+  /** @type {((body: any, tag: number | bigint) => any) | undefined} */
+  #f; // the decoder of this tag, from by_tag
+
+  /**
+   * Converts the content by hand, with the decoder that `by_tag` had for this tag: for a tag directly
+   * around another, whose `body` is then what that one gave. Only this tag, on each call, and nothing is
+   * kept. Bad content throws again. Without a decoder, also after `new Tag` or from `r_any_std`, gives
+   * this Tag itself: use its `body`.
+   *
+   *     decode(Uint8Array.of(0xd9, 1, 3, 0xd9, 1, 3, 0xa0)).tag_decode()    // Map, from 259 around 259
+   *
+   * @returns {any}
+   * @throws whatever the decoder throws
+   */
+  tag_decode() {
+    let tag_decode = this.#f
+    return tag_decode ? tag_decode(this.body, this.tag) : this
+  }
+
+  /**
+   * What the function that `by_tag` of tags.js makes gives for this tag, with its tables as one Map;
+   * use that. Notes the decoder for `tag_decode()`, then converts, unless `nested`.
+   * @param {ReadonlyMap<number | bigint, (body: any, tag: number | bigint) => any>} lut
+   * @param {CBOR_TagError | null} [tag_error]
+   * @param {boolean} [nested]
+   * @returns {any}
+   */
+  by_tag(lut, tag_error, nested) {
+    let {tag, body}=this, tag_decode = this.#f = lut.get(tag)
+    // nested: else a decoder that takes its own result could be called for each of many tags, on all of it
+    if (!nested && tag_decode)
+      try {
+        return tag_decode(body, tag)
+      } catch (err) {
+        if (tag_error)
+          return tag_error(err, this)
+        this.error = err
+      }
+    return this
+  }
+}
+
+/**
  * Reads one header, with the body of a string: a single item, or the start of a tag,
  * array, map or string of indefinite length. The step that a `CBOR_AnyReader` and `scan` repeat,
  * for loops of your own.
@@ -451,6 +528,9 @@ const as_blob = z => new Blob(/** @type {any} */ (z))
  *     fn(r_any_std.step(c))         // [5]
  *
  * `step` of a `CBOR_AnyReader` is this, with its `res`.
+ *
+ * What is inside may be read by any other reader too. If the input may end after the header of a tag,
+ * with more to come, wait for the next byte first: `tag` is told whether that starts another tag.
  *
  * @param {CBOR_Cursor} c
  * @param {CBOR_AllResults} res what to build, with no defaults
@@ -480,10 +560,11 @@ function r_next(c, res) {
     ? [false, true, null][n-20] // 23, undefined, is past the end
     : ['simple', n]
 
-  const t=n
+  const arg=n
   let /** @type {any} */ z = m<6 ? []
-    : ['tag', (n=1,t)] // tag is a 1-item container; reset n=1
-  res.open?.(z,c.i,m)
+    : (n=1,[]) // tag is a 1-item container; reset n=1
+  let nested = 6 === c.u8[c.i] >> 5 // whether another tag follows, which for a tag is its content
+  res.open?.(z,c.i,m,arg)
 
   let /** @type {(e: any) => any} */ f = // takes the next item, or key
     // CBOR Map
@@ -494,9 +575,9 @@ function r_next(c, res) {
   // whether another item or pair follows: if definite, consume one from the count;
   // else look for the break, and move past it when found
   let next = () =>
-    (null == t ? _more(c, m) : n-- > 0)
+    (null == arg ? _more(c, m) : n-- > 0)
       ? f // if more, read next
-    : m>5 ? res.tag(z)
+    : m>5 ? res.tag(new Tag(arg,z[0]), res.tag_error, nested)
     : m>4 ? new CBORMap(z)
     : m>3 ? z
     : m>2 ? res.text?.(z) // text and bytes were checked at the header
@@ -516,7 +597,7 @@ function r_next(c, res) {
  *   `with(kw)` makes another, with the functions of `kw`, and those of this one for the
  *   rest. Make it once, not for each item:
  *
- *       const r_mine = r_any_std.with({tag: z => 1 === z[1] ? new Date(z[2] * 1000) : z})
+ *       const r_mine = r_any_std.with({tag: z => 1 === z.tag ? new Date(z.body * 1000) : z})
  *       r_map(c, r_text, r_mine)
  *
  *   Without `kw`, or for null, it is this one.
@@ -565,7 +646,7 @@ function rdr_with(res) {
 const r_any_basic = /* @__PURE__ */ rdr_with({tag: I, text: I, bytes: I})
 
 /**
- * Any one item, with maps as a `CBORMap`, a Map with an `as_obj()`, tags as `['tag', n, value]`,
+ * Any one item, with maps as a `CBORMap`, a Map with an `as_obj()`, tags as a `Tag`, not converted,
  * and unassigned simple values as `['simple', n]`. The chunks of a string of indefinite length
  * are joined. The last of any duplicate keys wins, and the `dups` of the map then has all pairs.
  *
@@ -580,14 +661,15 @@ const r_any_std = /* @__PURE__ */ rdr_with({tag: I, text: as_text, bytes: as_byt
 // Scanning
 
 /**
- * @typedef {{maj: string, i0: number, i1: number, v?: any, z?: any[]}} CBOR_ScanEvent
+ * @typedef {{maj: string, i0: number, i1: number, v?: any, z?: any[], n?: number | bigint}} CBOR_ScanEvent
  *   One step of a scan. For an item that is complete: its kind, `maj`, one of 'uint',
  *   'nint', 'bytes', 'text', 'array', 'map', 'tag', 'simple', 'literal' and 'float'; its
  *   value `v` as the reader builds it; and its bytes, from `i0` up to `i1`. For the
  *   start of a tag, array, map or string of indefinite length: its kind with '0' appended,
- *   the bytes of its header, and `z`, the array that its content will be added to, and its
- *   `v` built from: empty, or `['tag', n]`. For a map, that is of `[key, value]` pairs; for a
- *   string, of its chunks, each also an event of its own.
+ *   the bytes of its header; `z`, the array that its content will be added to, and its `v` built
+ *   from, still empty; and `n`, the tag number, or the count of items or pairs, undefined for an
+ *   indefinite length. For a map, `z` is of `[key, value]` pairs; for a string, of its chunks, each
+ *   also an event of its own.
  */
 // The kinds of items: by major type, 0..7, then 8 for false, true, null and undefined, and 9
 // for floats; so 7 is only for unassigned simple values
@@ -600,7 +682,7 @@ const _by_major = ['uint','nint','bytes','text','array','map','tag','simple','li
  * them. Ignores what follows the item; the last event has its end, as `i1`.
  *
  *     for (let e of scan(r_any_basic, flat_bytes(h_arr2, int(1), text('a')))) ...
- *     // {maj: 'array0', i0: 0, i1: 1, z: []}
+ *     // {maj: 'array0', i0: 0, i1: 1, z: [], n: 2}
  *     // {maj: 'uint', i0: 1, i1: 2, v: 1}
  *     // {maj: 'text', i0: 2, i1: 4, v: 'a'}
  *     // {maj: 'array', i0: 0, i1: 4, v: [1, 'a']}
@@ -613,8 +695,8 @@ const _by_major = ['uint','nint','bytes','text','array','map','tag','simple','li
  *   same as the last `v`
  */
 function * scan(r_scan, u8, i=0) {
-  let /** @type {{i1: number, z: any[]} | null | undefined} */ _opener
-  let {step} = r_scan.with({open(z,i1) { _opener = {i1,z} }})
+  let /** @type {{i1: number, z: any[], n?: number | bigint} | null | undefined} */ _opener
+  let {step} = r_scan.with({open(z,i1,_m,n) { _opener = {i1,z,n} }})
 
   let c = cbor_cursor(u8, i) // self-contained cursor for independent iteration
   let /** @type {[fn: (v: any) => any, maj: string, i0: number][]} */ stack = []
@@ -689,12 +771,14 @@ export {
   iter_decode_with,
 
   r_head, rh_arr, rh_map,
-  r_tag, r_int,
-  r_bool, r_float,
+  r_tag,
+  r_int, r_bool, r_float,
   r_bytes, r_text, r_ind_bytes, r_ind_text,
   r_array, r_map, r_pairs,
   r_skip, r_raw,
   r_next,
+
+  CBORMap, Tag,
 
   as_map, as_obj, as_text, as_bytes, as_blob,
   rdr_with, r_any_basic, r_any_std,

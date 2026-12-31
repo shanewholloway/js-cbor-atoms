@@ -3,7 +3,7 @@
 import * as fc from 'fast-check'
 import { expect, equal, hex } from '../assert.js'
 import { encode, bind_encoder, by_typenames, obj_types, tag, map, array, bytes, tag_map, tag_text_map, text as cbor_text, tag_self_describe, tag_cbor, flat_bytes, ind_bytes, ind_text } from '../../src/encoder.js'
-import { decode as decode_tags, decode_with, r_any_std, r_any_basic, r_ind_bytes, r_ind_text, Tag, as_tag_common } from '../../src/decoder.js'
+import { decode as decode_tags, decode_with, r_any_std, r_any_basic, r_ind_bytes, r_ind_text, Tag } from '../../src/decoder.js'
 import { prop, header, decoded, js_value, wire, text } from './arbitraries.js'
 
 // with tags as they are
@@ -21,15 +21,11 @@ const encode_maps = bind_encoder({ __proto__: by_typenames, obj_types: [...obj_t
 
 export const values = {
   'any JavaScript value': prop(js_value, v => expect(decode(encode(v)), decoded(v))),
-  'dates, big integers and typed arrays come back by tval': prop(tagged, z =>
-    expect(decode_tags(encode(z)).map(v => v instanceof Tag ? v.tval : v), z)),
-  'JSON values, by tval at once, are the same': prop(json, v => {
-    const kw = { tag: z => as_tag_common(z).tval }
-    expect(decode_tags(encode(v), kw), v)
-  }),
+  'dates, big integers and typed arrays come back': prop(tagged, z => expect(decode_tags(encode(z)), z)),
+  'JSON values are the same': prop(json, v => expect(decode_tags(encode(v)), v)),
   'tag_self_describe and tag_cbor keep the item': prop(js_value, v => {
-    expect(decode(flat_bytes(tag_self_describe(encode.enc(v)))), ['tag', 55799, decoded(v)])
-    const [, n, item] = decode(flat_bytes(tag_cbor(encode(v))))
+    expect(decode(flat_bytes(tag_self_describe(encode.enc(v)))), new Tag(55799, decoded(v)))
+    const { tag: n, body: item } = decode(flat_bytes(tag_cbor(encode(v))))
     equal(n, 24)
     expect(decode(item), decoded(v))
   }),
@@ -71,24 +67,23 @@ const taggable = fc.letrec(tie => {
 export const reencoding = {
   'content directly in a tag gets none, whatever the encoder adds elsewhere': prop(taggable, item => {
     const u8 = Uint8Array.from(item())
-    equal(hex(encode_marked(decode_tags(u8))), hex(Uint8Array.from(item(MARK))))
+    equal(hex(encode_marked(decode(u8))), hex(Uint8Array.from(item(MARK))))
   }),
-  'tags are written again as they were': prop(tagged, z => {
+  'values in place of tags are written again as they were, as are the tags': prop(tagged, z => {
     const u8 = encode(z)
-    equal(hex(encode(decode_tags(u8))), hex(u8))
+    for (const fn of [decode, decode_tags]) equal(hex(encode(fn(u8))), hex(u8))
   }),
   'objects are written again as they were': prop(json, v => {
     const u8 = encode(v)
-    equal(hex(encode(decode_tags(u8))), hex(u8))
+    for (const fn of [decode, decode_tags]) equal(hex(encode(fn(u8))), hex(u8))
   }),
   'and so by an encoder that writes each Map with tag 275': prop(json, v => {
     const u8 = encode(v)
-    equal(hex(encode_text_maps(decode_tags(u8))), hex(u8))
+    for (const fn of [decode, decode_tags]) equal(hex(encode_text_maps(fn(u8))), hex(u8))
   }),
   'a Map in tag 259 is written again as it was, at every level': prop(js_value, v => {
-    const u8 = encode_maps(decode_tags(encode_maps(v))) // twice, as keys may become duplicates
-    equal(hex(encode_maps(decode_tags(u8))), hex(u8))
-    equal(hex(encode(decode_tags(u8))), hex(u8))
+    const u8 = encode_maps(decode(encode_maps(v))) // twice, as keys may become duplicates
+    for (const enc of [encode, encode_maps]) equal(hex(enc(decode(u8))), hex(u8))
   }),
   'a decoded value encodes and decodes to the same value': prop(wire, ({ bytes }) => {
     const v = decode_with(r_chunks, Uint8Array.from(bytes))

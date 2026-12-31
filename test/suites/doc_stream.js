@@ -3,8 +3,9 @@ import vectors from '../vectors/appendix_a.json' with {type: 'json'}
 import * as assert from '../assert.js'
 import { slow } from '../harness.js'
 import { expect, hex } from '../assert.js'
-import { from_hex } from '../cbor.js'
-import { cbor_cursor, iter_decode_with, decode, r_any, r_any_std, r_any_basic, rtag_cbor, cbor_explain } from '../../src/decoder.js'
+import { cat, from_hex } from '../cbor.js'
+import { flat_bytes, tag_typed_array } from '../../src/encoder.js'
+import { cbor_cursor, iter_decode_with, decode, r_any, r_any_std, r_any_basic, rtag_cbor, cbor_explain, Tag } from '../../src/decoder.js'
 import { iter_docs } from '../../src/decoder_streams.js'
 
 const U8 = (...b) => Uint8Array.from(b)
@@ -122,13 +123,76 @@ export const readers = {
   'functions that give null, undefined and false': is_same_for(
     r_any_std.with({ tag: () => false, text: () => null, bytes: () => undefined })),
   'without text and bytes, strings in chunks are refused': is_same_for(r_any_std.with({ text: null, bytes: null })),
-  async 'r_any, with a Tag'() {
-    const { got: [v] } = await outcome(iter_docs(r_any, by_byte(from_hex('c100'))))
-    assert.equal(+v.tval, 0)
+  async 'typed arrays, also views, stay as they were while the stream goes on'() {
+    const list = [Uint8Array.of(1, 2), Float32Array.of(1.5, -2), Int8Array.of(-1), Float64Array.of(0.1), Uint16Array.of(1, 0xfffe, 3)]
+    const u8 = cat(...[1, 2, 3].flatMap(() => list).map(v => flat_bytes(tag_typed_array(v)))), got = []
+    for (let size = 1; size < 24; size++) {
+      function * source() { // uses its chunk again
+        const chunk = new Uint8Array(size)
+        for (let i = 0; i < u8.length; i += size) {
+          const part = u8.subarray(i, i + size)
+          chunk.set(part)
+          yield chunk.subarray(0, part.length)
+          chunk.fill(0xff)
+        }
+      }
+      got.length = 0
+      for await (const v of iter_docs(r_any, source())) got.push(v)
+      expect(got, [...list, ...list, ...list])
+    }
+  },
+  async 'r_any, with tags converted, and a Tag for bad content'() {
+    const u8 = from_hex('c100' + '82c161610a' + 'c601' + '05'), want = [new Date(0), [new Tag(1, 'a'), 10], new Tag(6, 1), 5]
+    want[1][0].error = new TypeError
+    for (const chunks of splits(u8)) {
+      const { got, err } = await outcome(iter_docs(r_any, chunks))
+      expect(got, want)
+      assert.ok(got[1][0].error instanceof TypeError && !err)
+    }
+  },
+  async 'only the innermost of nested tags is converted, wherever the stream is split'() {
+    const h = 'd9d9f7d90113a16161c1c105' + '82c105d820c26161' + 'd840d8405f4101ff' + 'c19fc105ff' + 'd8208101'
+    const want = [...iter_decode_with(r_any, from_hex(h))]
+    expect(want[0], new Tag(55799, { a: new Tag(1, new Date(5000)) }))
+    expect(want[2], new Tag(64, U8(1)))
+    for (const chunks of splits(from_hex(h))) {
+      const { got, err } = await outcome(iter_docs(r_any, chunks))
+      expect(got, want)
+      assert.ok(!err)
+      assert.ok(got[0].tag_decode() === got[0])
+      expect(got[2].tag_decode(), U8(1))
+    }
+  },
+  async 'with tag headers of every length, split anywhere'() {
+    for (const [outer, n] of [['c0', 0], ['c1', 1], ['d801', 1], ['d90001', 1], ['da00000001', 1], ['db0000000000000001', 1]])
+      for (const [inner, nested] of [['c205', true], ['d80205', true], ['db000000000000000205', true], ['05', false], ['81c205', false], ['9fc205ff', false], ['5f4101ff', false]]) {
+        const u8 = from_hex(outer + inner + 'c300'), got = []
+        const r_told = r_any_std.with({ tag: (z, _, nested) => { if (n === z.tag) got.push(nested); return z } })
+        for (const chunks of splits(u8)) {
+          const { got: docs, err } = await outcome(iter_docs(r_told, chunks))
+          assert.ok(2 === docs.length && !err)
+          assert.equal(got.splice(0).join(), `${nested}`, label(chunks))
+        }
+      }
+  },
+  async 'a tag header that is malformed is an error at once'() {
+    for (const h of ['dc', 'dd', 'de', 'df']) {
+      const err = await next_of(iter_docs(r_any, hanging([from_hex(h)])))
+      assert.ok(err instanceof SyntaxError, h)
+    }
+  },
+  async 'tag_error, which may throw'() {
+    const u8 = from_hex('c100' + '82c161610a' + '05'), mine = new Error('mine')
+    for (const chunks of splits(u8)) {
+      expect((await outcome(iter_docs(r_any.with({ tag_error: (err, z) => z.body }), chunks))).got, [new Date(0), ['a', 10], 5])
+      const { got, err } = await outcome(iter_docs(r_any.with({ tag_error() { throw mine } }), chunks))
+      expect(got, [new Date(0)])
+      assert.ok(err === mine)
+    }
   },
   async 'open is called once for each header'() {
     const u8 = from_hex('9f8201a10203c1045f4101ff80ff'), calls = []
-    const r_open = r_any_std.with({ open: (z, i1, m) => { calls.push(m) } })
+    const r_open = r_any_std.with({ open: (z, i1, m, n) => { calls.push(`${m}:${n}`) } })
     r_open(cbor_cursor(u8))
     const want = calls.splice(0).join()
     for (const chunks of splits(u8)) {
@@ -150,7 +214,7 @@ export const readers = {
         }
   },
   async 'embedded CBOR that is truncated is not taken for a stream that is cut'() {
-    const r_embedded = r_any_std.with({ tag: z => 24 === z[1] ? rtag_cbor(z[2]) : z })
+    const r_embedded = r_any_std.with({ tag: z => 24 === z.tag ? rtag_cbor(z.body) : z })
     for (const chunks of splits(from_hex('d818428101' + 'd8184182' + '03'))) {
       const { got, err } = await outcome(iter_docs(r_embedded, chunks))
       expect(got, [[1]])
@@ -354,7 +418,7 @@ export const large = {
         const chunks = []
         for (let i = 0; i < u8.length; i += size) chunks.push(u8.subarray(i, i + size))
         let { value: v } = await docs(chunks).next(), depth = 0
-        for (; Array.isArray(v); depth++) v = v.at(-1)
+        for (; Array.isArray(v) || v instanceof Tag; depth++) v = v instanceof Tag ? v.body : v.at(-1)
         assert.equal(`${depth} ${v}`, `${n} 0`)
       }
     }

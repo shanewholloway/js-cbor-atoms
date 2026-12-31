@@ -1,6 +1,7 @@
 // decoder_core.js: reading data of a known shape, from what the encoding atoms write.
 import * as assert from '../assert.js'
 import { slow } from '../harness.js'
+import { from_hex } from '../cbor.js'
 import {
   flat_bytes, U8, h_arr2, h_map1, int, bytes, text, bool, tag, array, map, f16, f32, f64,
   mval, v_null, h_ind_array, h_brk, encode,
@@ -9,7 +10,7 @@ import { encode_tagged } from '../../src/encoder.js'
 import {
   cbor_cursor, r_end, r_peek, r_head, rh_arr, rh_map, r_tag, r_int, r_bytes, r_text, r_bool, r_float,
   r_array, r_map, r_pairs, r_skip, r_raw,
-  r_next, rdr_with, r_any_basic, r_any_std, scan, cbor_explain,
+  r_next, rdr_with, r_any_basic, r_any_std, Tag, scan, cbor_explain,
 } from '../../src/decoder_core.js'
 
 // Read one item, which must be all of the input
@@ -125,7 +126,7 @@ export const r_any_ = {
     }
   },
   'with replaces what is built, at every level'() {
-    const fn = one({ tag: ([, n, v]) => `tag ${n} ${v}` })
+    const fn = one({ tag: z => `tag ${z.tag} ${z.body}` })
     const z = read(fn, encode_tagged(new Map([['a', [new Map([['b', [new Date(0)]]])]]])))
     assert.equal(z.get('a')[0].get('b')[0], 'tag 0 1970-01-01T00:00:00.000Z')
     assert.equal(read(fn, tag(7), tag(8), 0xe0), 'tag 7 tag 8 simple,0')
@@ -146,9 +147,8 @@ export const r_any_ = {
         assert.equal(JSON.stringify(read(fn, b)), JSON.stringify(['simple', n]))
   },
   'results not replaced are the defaults'() {
-    const [a, n, v] = read(one({ text: z => z.length }), tag(7), h_map1, text('a'), 0xe0)
-    assert.equal(a + n, 'tag7')
-    assert.equal(v.get('a').join(), 'simple,0')
+    const z = read(one({ text: z => z.length }), tag(7), h_map1, text('a'), 0xe0)
+    assert.expect(z, new Tag(7, new Map([['a', ['simple', 0]]])))
     for (const fn of [one(), one({}), r_basic])
       assert.equal(JSON.stringify(read(fn, 0x7f, text('a'), 0xff)), '["a"]')
   },
@@ -157,21 +157,95 @@ export const r_any_ = {
     for (const fn of [r_std, r_basic, one(other), rdr_with({ tag: z => z, ...other })])
       assert.expect(read(fn, h_arr2, 1, h_map1, 1, 2), [1, new Map([[1, 2]])])
   },
-  'open is given each array as it starts, where its header ends, and the major type'() {
+  'open is given each array as it starts, where its header ends, the major type, and the argument'() {
     const got = [], zs = []
-    const open = (z, i1, m) => { zs.push(z); got.push(`${m}:${z}@${i1}`) }
+    const open = (z, i1, m, n) => { zs.push(z); assert.equal(z.length, 0); got.push(`${m}:${typeof n} ${n}@${i1}`) }
     const v = read(one({ open }), h_arr2, tag(24), 5, h_map1, 1, 2)
-    assert.equal(got.join(' '), '4:@1 6:tag,24@3 5:@5')
-    assert.ok(zs[0] === v && zs[1] === v[0])
+    assert.equal(got.join(), '4:number 2@1,6:number 24@3,5:number 1@5')
+    assert.ok(zs[0] === v)
+    assert.expect(zs[1], [v[0].body])
     assert.expect(zs[2], [...v[1]]) // the pairs of the map
+    got.length = 0
+    read(one({ open }), 0x9f, 0xbf, 0xff, 0x5f, 0xff, 0x7f, 0xff, 0x80, 0xa0, 0xdb, 0xff, 0, 0, 0, 0, 0, 0, 0, 1, 0xff)
+    assert.equal(got.join(), '4:undefined undefined@1,5:undefined undefined@2,2:undefined undefined@4,3:undefined undefined@6,4:number 0@8,5:number 0@9,6:bigint 18374686479671623680@18')
   },
   'with keeps what it is not given, and changes nothing it is made from'() {
-    const a = r_any_std.with({ tag: z => z[2] }), b = a.with({ text: z => z.length })
+    const a = r_any_std.with({ tag: z => z.body }), b = a.with({ text: z => z.length })
     const u8 = flat_bytes(tag(7), 0x7f, text('a'), text('b'), 0xff)
     assert.equal(read(b, u8), 2)
     assert.equal(read(a, u8), 'ab')
-    assert.equal(read(r_std, u8).join(), 'tag,7,ab')
-    assert.equal(read(rdr_with({ tag: z => z[1] }), tag(7), 1), 7)
+    assert.expect(read(r_std, u8), new Tag(7, 'ab'))
+    assert.equal(read(rdr_with({ tag: z => z.tag }), tag(7), 1), 7)
+  },
+  'every reader makes a Tag, and passes tag_error on as it is'() {
+    for (const tag_error of [undefined, null, () => assert.fail('called')]) {
+      const calls = [], res = { tag: (...args) => { calls.push(args); return 0 }, tag_error }
+      for (const fn of [r_std.with(res), r_basic.with(res), rdr_with(res)]) assert.equal(read(fn, tag(7), 1), 0)
+      for (const [z, ...rest] of calls) {
+        assert.expect(z, new Tag(7, 1))
+        assert.ok(2 === rest.length && rest[0] === tag_error && rest[1] === false)
+      }
+      assert.equal(calls.length, 3)
+    }
+    // which those that convert nothing don't call
+    assert.expect(read(r_std.with({ tag_error: () => assert.fail('called') }), tag(1), text('a')), new Tag(1, 'a'))
+    assert.ok(!('error' in new Tag(1, 2)))
+  },
+  'tag is given whether its content is directly a tag, whatever that was converted to'() {
+    // calls as the tag number, and + for nested
+    for (const [h, want] of [
+      ['c105', '1-'], ['c1c205', '2-,1+'], ['c1c2c305', '3-,2+,1+'], ['c181c205', '2-,1-'], ['c19fc205ff', '2-,1-'],
+      ['c1a1c205c305', '2-,3-,1-'], ['c1bfc205c305ff', '2-,3-,1-'], ['82c105c205', '1-,2-'], ['82c1c20581c3c405', '2-,1+,4-,3+'],
+      ['82c10500', '1-'], ['82c105c200', '1-,2-'], ['82c105c280', '1-,2-'], ['82c105c2a0', '1-,2-'], ['82c105c29fff', '1-,2-'], ['82c105c2bfff', '1-,2-'],
+      ['82c105c25f4101ff', '1-,2-'], ['82c105c27fff', '1-,2-'], ['82c105c2f93c00', '1-,2-'], ['82c105c24101', '1-,2-'], ['82c105c26161', '1-,2-'],
+      ['82c105c2f6', '1-,2-'], ['82c105c2e0', '1-,2-'], ['82c105c21bffffffffffffffff', '1-,2-'], ['a1c105c2c305', '1-,3-,2+'],
+      ['a2c1c20500c3a000', '2-,1+,3-'], ['c182c205a0', '2-,1-'], ['c18200c205', '2-,1-'], ['c1a1c20500', '2-,1-'], ['c181c2c305', '3-,2+,1-'],
+      ['d820d9010281d84040', '64-,258-,32+'], ['c1d8405f4101ff', '64-,1+'],
+    ]) for (const result of [z => z, () => 0, () => undefined, () => [], () => new Tag(1, 1)]) {
+      const calls = [], res = { tag: (z, _, nested) => { calls.push(`${z.tag}${nested ? '+' : '-'}`); assert.equal(typeof nested, 'boolean'); return result(z) } }
+      const u8 = from_hex(h), check = how => assert.equal(calls.splice(0).join(), want, `${how} ${h}`)
+      for (const r of [r_std, r_basic]) { read_from(r.with(res), u8); check('reader') }
+      ;[...scan(r_std.with(res), u8)]; check('scan')
+      const { step } = r_std.with(res), c = cbor_cursor(u8), stack = []
+      for (;;) {
+        let v = step(c)
+        while ('function' !== typeof v && stack.length) v = stack.pop()(v)
+        if ('function' !== typeof v) break
+        stack.push(v)
+      }
+      check('step')
+    }
+  },
+  'and so when its content is read by another reader'() {
+    const calls = [], r = r_std.with({ tag: (z, _, nested) => { calls.push(`${z.tag}${nested ? '+' : '-'}`); return z.body } })
+    const own = c => { r_tag(c); return r_int(c) }, loop = c => { const f = r.step(c); return f(r(c)) }
+    for (const [h, fn, want] of [
+      ['c105', r_int, '1-'], ['c16161', r_text, '1-'], ['c14101', r_bytes, '1-'], ['c1a10102', c => r_map(c, r_int), '1-'], ['c105', r_raw, '1-'], ['c105', r_skip, '1-'],
+      ['c181c205', c => r_array(c, r), '2-,1-'], ['c1a1c205c305', c => r_map(c, r), '2-,3-,1-'], ['c182c2050a', c => { rh_arr(c, 2); return [r(c), r_int(c)] }, '2-,1-'],
+      ['c181c205', c => { rh_arr(c, 1); return r(c) }, '2-,1-'], ['c181c2c305', c => r_array(c, r), '3-,2+,1-'],
+      ['c1c205', own, '1+'], ['c1c205', r_raw, '1+'], ['c1c205', r_skip, '1+'], ['c1c205', r, '2-,1+'], ['c1c205', loop, '2-,1+'], ['c1c2c305', loop, '3-,2+,1+'],
+      ['c1c281c305', c => { r_tag(c); return r_array(c, r) }, '3-,1+'], ['d9d9f7d82005', own, '55799+'],
+    ]) {
+      const u8 = from_hex(h), c = cbor_cursor(u8)
+      for (let i = 0; i < 2; i++) { // again with the same cursor
+        c.i = 0
+        r.step(c)(fn(c))
+        r_end(c)
+        assert.equal(calls.splice(0).join(), want, h)
+      }
+      for (let n = 0; n < u8.length; n++) { // and after an error
+        Object.assign(c, { i: 0, u8: u8.subarray(0, n) })
+        assert.throws(() => r.step(c)(fn(c)), undefined, h)
+        calls.length = 0
+        Object.assign(c, { i: 0, u8 })
+        r.step(c)(fn(c))
+        assert.equal(calls.splice(0).join(), want, h)
+      }
+    }
+    // each level of the items of an array or map, by another reader or not
+    const c = cbor_cursor(from_hex('84c105c2c30681c40707')), f = r.step(c)
+    f(r.step(c)(r_int(c))); f(r.step(c)(r(c))); f(r_array(c, r)); f(r_int(c))
+    assert.equal(calls.join(), '1-,3-,2+,4-')
   },
   'open is never taken from the global object'() {
     const own = Object.getOwnPropertyDescriptor(globalThis, 'open')
@@ -180,12 +254,12 @@ export const r_any_ = {
     finally { own ? Object.defineProperty(globalThis, 'open', own) : delete globalThis.open }
   },
   'step and r_next read one step, building what res says'() {
-    const res = { tag: z => new Set(z) }
-    for (const [step, want] of [[r_any_basic.step, Array], [rdr_with(res).step, Set], [c => r_next(c, res), Set]]) {
+    const res = { tag: z => new Set([z.body]) }
+    for (const [step, want] of [[r_any_basic.step, Tag], [rdr_with(res).step, Set], [c => r_next(c, res), Set]]) {
       const c = cbor_cursor(U8.of(0xc7, 5, 0x81, 5, 0x80, 0xa0)), fn = step(c)
       assert.equal(c.i, 1)
       const v = fn(step(c))
-      assert.ok(v instanceof want && 5 === [...v][2])
+      assert.ok(v instanceof want && 5 === (v.body ?? [...v][0]))
       assert.expect(step(c)(step(c)), [5])
       assert.expect(step(c), []) // empty: complete at once
       assert.expect(step(c), new Map())
@@ -214,7 +288,7 @@ export const scan_ = {
     assert.equal(events(flat_bytes(NESTED)), [
       'array0 0-1 null', 'map0 1-2 null', 'text 2-4 "a"', 'array0 4-5 null', 'uint 5-6 1', 'uint 6-7 2',
       'array 4-7 [1,2]', 'map 1-7 {"map":[["a",[1,2]]]}', 'tag0 7-8 null', 'float 8-17 1.1',
-      'tag 7-17 ["tag",1,1.1]', 'array 0-17 [{"map":[["a",[1,2]]]},["tag",1,1.1]]'].join('; ')),
+      'tag 7-17 {"tag":1,"body":1.1}', 'array 0-17 [{"map":[["a",[1,2]]]},{"tag":1,"body":1.1}]'].join('; ')),
   'empty containers start and complete'() {
     for (const [b, want] of [
       [[0x80], 'array0 0-1 null; array 0-1 []'], [[0xa0], 'map0 0-1 null; map 0-1 {"map":[]}'],
@@ -224,7 +298,14 @@ export const scan_ = {
   'the start of a container has the array that becomes its value'() {
     const es = [...scan(r_any_basic, flat_bytes(h_arr2, 1, 2))]
     assert.equal(es[0].z, es.at(-1).v)
-    assert.equal(scan(r_any_basic, flat_bytes(tag(24), 0)).next().value.z.join(), 'tag,24')
+    const ts = [...scan(r_any_basic, flat_bytes(tag(24), 0))]
+    assert.expect(ts[0].z, [ts.at(-1).v.body])
+  },
+  'the start has the argument of the header, as n: a tag number or a count'() {
+    const start = (...b) => { const e = scan(r_any_std, U8.from(b)).next().value; return `${e.maj} ${'n' in e} ${e.n}` }
+    assert.equal([[0xc1, 0], [0xd8, 24, 0], [0x82, 1, 2], [0xa1, 1, 2], [0x80], [0x9f, 0xff], [0xbf, 0xff], [0x5f, 0xff], [0x7f, 0xff]].map(b => start(...b)).join(),
+      'tag0 true 1,tag0 true 24,array0 true 2,map0 true 1,array0 true 0,array0 true undefined,map0 true undefined,bytes0 true undefined,text0 true undefined')
+    assert.ok(!('n' in [...scan(r_any_std, U8.of(0xc1, 0))].at(-1)))
   },
   'kinds'() {
     const u8s = [[0], [0x20], [0x40], [0x60], [0x80], [0xa0], [0xc1, 0], [0xe0], [0xf3], [0xf8, 32],
@@ -234,13 +315,13 @@ export const scan_ = {
   },
   'the reader chooses what is built, from the same z, but not open'() {
     let opened = 0
-    const r_scan = one({ tag: z => z[2], text: z => z.length, open: () => opened++ })
+    const r_scan = one({ tag: z => z.body, text: z => z.length, open: () => opened++ })
     const es = [...scan(r_scan, flat_bytes(h_map1, 1, tag(7), 0x7f, text('a'), text('b'), 0xff))]
     assert.equal(es.map(e => e.maj).join(), 'map0,uint,tag0,text0,text,text,text,tag,map')
     assert.equal(es.at(-3).v, 2)
     assert.equal(es.at(-2).v, 2)
     assert.equal(es.at(-1).v.get(1), 2)
-    assert.equal(JSON.stringify([es[0].z, es[2].z, es[3].z]), '[[[1,2]],["tag",7,2],["a","b"]]')
+    assert.equal(JSON.stringify([es[0].z, es[2].z, es[3].z]), '[[[1,2]],[2],["a","b"]]')
     assert.equal(opened, 0)
   },
   'z has only complete pairs while a map is read'() {
@@ -255,7 +336,7 @@ export const scan_ = {
     assert.expect(es.at(-1).v.dups, es[0].z)
   },
   'with a reader made from others'() {
-    const r_mine = r_any_std.with({ tag: z => z[2] }).with({ bytes: z => z.length })
+    const r_mine = r_any_std.with({ tag: z => z.body }).with({ bytes: z => z.length })
     const { v } = [...scan(r_mine, U8.of(0xa1, 0x7f, 0x61, 0x61, 0x61, 0x62, 0xff, 0xc7, 0x5f, 0x41, 1, 0xff))].at(-1)
     assert.expect(v, new Map([['ab', 1]]))
   },

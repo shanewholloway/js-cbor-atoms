@@ -54,8 +54,7 @@ export const joined = {
   },
   'nested in other items'() {
     const h = '9f5f4101ff827f6161ff02c67f6162ffff'
-    expect(read(r_any_std, h), [U8(1), ['a', 2], ['tag', 6, 'b']])
-    expect(read(r_join, h).map(v => v instanceof Tag ? v.tval : v), [U8(1), ['a', 2], ['tag', 6, 'b']])
+    for (const fn of [r_any_std, r_join]) expect(read(fn, h), [U8(1), ['a', 2], new Tag(6, 'b')])
   },
   'as map keys and values'() {
     expect(read(r_join, 'a27f61616162ff015f4101ff7f6163ff'), new Map([['ab', 1], [U8(1), 'c']]))

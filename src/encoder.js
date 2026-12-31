@@ -8,7 +8,7 @@ import { Tag, tag_any, tag_bignum, tag_dt_str, tag_uri, tag_typed_array } from '
 // A superset of encoder_core.js with the same names, so switching between the two is
 // only a change of import path. It adds `bigtag` and the `tag_*` encoders of tags.js, and
 // its own `obj_types`, `by_typenames` and `encode` that use them for Dates, URLs, typed
-// arrays, large BigInts, and the tags of `decode`. Local exports take precedence over `export *`.
+// arrays, large BigInts, and a `Tag` of `decode`. Local exports take precedence over `export *`.
 export * from './encoder_core.js' // with `tag_text_map`
 export {
   bigtag, tag_bignum,
@@ -34,7 +34,7 @@ export {
  * - Date: tag 0 date/time string (`tag_dt_str`)
  * - URL: tag 32 URI (`tag_uri`)
  * - typed arrays other than Uint8Array: RFC 8746 tag (`tag_typed_array`, no copy)
- * - Tag, as `decode` gives: the same tag again (`tag_any`)
+ * - Tag, as `decode` gives for what it did not convert: the same tag again (`tag_any`)
  * @type {CBOR_ObjTypePairs}
  */
 const obj_types = /* @__PURE__ */ base_obj_types.concat([ // not a spread, which bundlers keep
@@ -59,8 +59,8 @@ const by_typenames = /** @type {any} */ ({
 /**
  * Encode any JavaScript value as CBOR bytes; a stand-in for `JSON.stringify`.
  * As `encode` in encoder_core.js, and also supports Dates, URLs, all typed arrays
- * (see `obj_types`), BigInts of any size (see `tag_bignum`), and the tags that `decode` of
- * decoder.js gives, as they were (see `tag_any`). Everything else gives
+ * (see `obj_types`), BigInts of any size (see `tag_bignum`), and each `Tag` that `decode` of
+ * decoder.js gives (see `tag_any`). Everything else gives
  * the same bytes. Also exported as `encode_tagged`, for use alongside the other
  * `encode`.
  *

@@ -35,7 +35,7 @@ there, and moves the cursor past it.
 | `rh_map(c, n)` | a map header; returns the count of pairs | `h_map` |
 | `r_tag(c, n)` | a tag header; returns the tag number | `tag` |
 | `r_any(c)` | any one item, as the value `decode` gives | `encode` |
-| `r_any_std(c)` | the same as `r_any`, with tags as `['tag', n, value]` | `encode` |
+| `r_any_std(c)` | the same as `r_any`, with every tag as a [`Tag`](./tags.md#data-of-any-shape), not converted | `encode` |
 | `r_any_basic(c)` | the same as `r_any_std`, with strings in chunks as an array of them | `encode` |
 | `r_skip(c)` | nothing: moves past any one item, with all it contains | |
 | `r_raw(c)` | the bytes of any one item, as a view of the input | |
@@ -128,8 +128,8 @@ of these, by `with`. Give it functions for those; what you leave out is inherite
 
 | | from | builds |
 |---|---|---|
-| `r_any` | `decoder.js` | as `r_any_std`, but tags as a [`Tag`](./tags.md#data-of-any-shape); used by `decode` |
-| `r_any_std` | `decoder_core.js` | a `Map`, joined [strings in chunks](#strings-in-chunks), and tags as `['tag', n, value]` |
+| `r_any` | `decoder.js` | as `r_any_std`, but [common tags](./tags.md#data-of-any-shape) converted; used by `decode` |
+| `r_any_std` | `decoder_core.js` | a `Map`, joined [strings in chunks](#strings-in-chunks), and tags as a `Tag` |
 | `r_any_basic` | `decoder_core.js` | as `r_any_std`, but strings in chunks as an array of them |
 
 For example, tag 1 as a `Date`:
@@ -138,7 +138,7 @@ For example, tag 1 as a `Date`:
 import { cbor_cursor, r_any_std } from 'cbor-atoms/decoder_core.js'
 
 const r_mine = r_any_std.with({
-  tag: z => 1 === z[1] ? new Date(z[2] * 1000) : z,
+  tag: z => 1 === z.tag ? new Date(z.body * 1000) : z,
 })
 r_mine(cbor_cursor(Uint8Array.of(0xa1, 0x61, 0x61, 0xc1, 0)))
 // Map {'a' => 1970-01-01T00:00:00.000Z}
@@ -152,15 +152,18 @@ once, not for each item. For a single call, `decode_with(r_any_std, u8, { bytes:
 as `r_any_std.with({ bytes: as_blob })`. `with` leaves the reader it is called on unchanged. To start from nothing,
 `rdr_with(res)` takes all the functions.
 
-For `tag`, [`by_tag`](./tags.md#data-of-any-shape) makes a function that gives a `Tag`, from
-decoders of common tags: `{ tag: by_tag([[1, rtag_dt_epoch]]) }`.
+For `tag`, [`by_tag`](./tags.md#data-of-any-shape) makes a function from decoders of common tags:
+`{ tag: by_tag([[1, rtag_dt_epoch]]) }`. It leaves other tags, those
+[directly around another](./tags.md#nested-tags), and those with [bad content](./tags.md#bad-content), as
+they are.
 
 | | is given | `r_any_std` | `r_any_basic` |
 |---|---|---|---|
-| `tag` | `['tag', n, value]` | the same | the same |
+| `tag` | `(z, tag_error, nested)`: a `Tag`, with `tag` and `body`; the next function; and whether its content is directly a tag | the `Tag` | the same |
+| `tag_error` | what a decoder threw, and the `Tag`, by `by_tag`; `tag` functions of your own must call it themselves | | |
 | `text` | an array of the chunks of a text string of indefinite length | `as_text` | the chunks |
 | `bytes` | the same, of a byte string | `as_bytes` | the chunks |
-| `open` | `(z, i1, m)`, at the start of each array, map, tag or string in chunks; its result is not used | | |
+| `open` | `(z, i1, m, arg)`, at the start of each array, map, tag or string in chunks; its result is not used | | |
 
 When `text` or `bytes` is null, such a string throws `SyntaxError`. They are not called for
 strings of definite length, which are always a string or a `Uint8Array`.
@@ -188,9 +191,10 @@ and `bytes: as_bytes`.
 These may return anything but a function. Other items are always read as the values that
 `decode` gives, such as `['simple', n]` for an unassigned simple value.
 
-`open` is for watching, not building. `z` is the array that the content will be added to: still
-empty, or `['tag', n]`; for a map, that is of `[key, value]` pairs. `i1` is where the header ends, and `m` the major type:
-2 for bytes and 3 for text, in chunks, 4 for an array, 5 for a map, 6 for a tag.
+`open` is for watching, not building. `z` is the array that the content will be added to, still
+empty; for a map, that is of `[key, value]` pairs. `i1` is where the header ends, and `m` the major type:
+2 for bytes and 3 for text, in chunks, 4 for an array, 5 for a map, 6 for a tag. `arg` is the argument of
+the header: the tag number, or the count of items or pairs; undefined for an indefinite length.
 
 Nesting is not limited, and cannot overflow the call stack while reading. Code that
 then walks the result by recursion, such as `JSON.stringify`, still can, so take care
@@ -206,7 +210,7 @@ import { scan, r_any_basic } from 'cbor-atoms/decoder_core.js'
 
 for (let e of scan(r_any_basic, Uint8Array.of(0x82, 1, 0x61, 0x61)))
   console.log(e)
-// {maj: 'array0', i0: 0, i1: 1, z: []}
+// {maj: 'array0', i0: 0, i1: 1, z: [], n: 2}
 // {maj: 'uint', i0: 1, i1: 2, v: 1}
 // {maj: 'text', i0: 2, i1: 4, v: 'a'}
 // {maj: 'array', i0: 0, i1: 4, v: [1, 'a']}
@@ -217,7 +221,8 @@ for (let e of scan(r_any_basic, Uint8Array.of(0x82, 1, 0x61, 0x61)))
 | `maj` | the kind of item: `uint`, `nint`, `bytes`, `text`, `array`, `map`, `tag`, `simple`, `literal` or `float`; with `'0'` appended when it starts |
 | `i0`, `i1` | where its bytes start and end in the input; only its header, when it starts |
 | `v` | its value, when complete |
-| `z` | when it starts: the array its content will be added to, empty or `['tag', n]` |
+| `z` | when it starts: the array its content will be added to, still empty |
+| `n` | when it starts: the tag number, or the count of items or pairs; undefined for an indefinite length |
 
 `literal` is false, true, null and undefined, and `simple` an unassigned simple value.
 
@@ -234,7 +239,7 @@ import { scan, r_any_std } from 'cbor-atoms/decoder_core.js'
 
 for (let e of scan(r_any_std, Uint8Array.of(0x7f, 0x61, 0x61, 0x61, 0x62, 0xff)))
   console.log(e)
-// {maj: 'text0', i0: 0, i1: 1, z: []}
+// {maj: 'text0', i0: 0, i1: 1, z: [], n: undefined}
 // {maj: 'text', i0: 1, i1: 3, v: 'a'}
 // {maj: 'text', i0: 3, i1: 5, v: 'b'}
 // {maj: 'text', i0: 0, i1: 6, v: 'ab'}

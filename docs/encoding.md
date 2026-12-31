@@ -19,7 +19,7 @@ of import path:
 | `URL` | throws `TypeError` | tag 32, URI |
 | typed arrays other than `Uint8Array` | throws `TypeError` | [RFC 8746][] tags |
 | `BigInt` beyond 64 bits | throws `RangeError` | tags 2 and 3 |
-| [`Tag`](./tags.md#data-of-any-shape), from `decode` | throws `TypeError` | the same tag again |
+| [`Tag`](./decoding.md#tags), from `decode` | throws `TypeError` | the same tag again |
 | anything else | same bytes | same bytes |
 
 ```js
@@ -100,8 +100,7 @@ encode({a: {b: 1}})   // a1 61 61 a1 61 62 01
 ```
 
 The entry is only for plain objects, also those without a prototype. Instances of a class still need
-[an entry of their own](#your-own-types). A `Tag` that `decode` gave for tag 275 is written with its
-tag, whatever the entry.
+[an entry of their own](#your-own-types).
 
 ## Tags
 
@@ -118,17 +117,40 @@ import { flat_bytes, tag_dt_epoch } from 'cbor-atoms/encoder.js'
 flat_bytes(tag_dt_epoch(new Date(0)))   // c1 00
 ```
 
-`encode` writes a `Tag`, as `decode` gives it, with the same number and `body`. It does not need to
-know the tag, nor convert it:
+`encode` writes a [`Tag`](./decoding.md#tags), as readers give for a tag that they don't convert, with its
+number and `body`, and without its `error`. This is `tag_any`, in `obj_types`.
+
+### Decoded values
+
+A value that `decode` converted does not tell which tag it had, so `encode` writes it with the tag
+that it uses for such a value, or none:
+
+| decoded | written again |
+|---|---|
+| tag 0 | tag 0, in UTC, with milliseconds |
+| tag 1 | tag 0 |
+| 2 and 3 | the same, but an integer when it fits 64 bits |
+| 32 | tag 32, with the URL normalized |
+| 64 to 86 | the byte order of the host; tag 64 as a byte string, without the tag |
+| 258 | an array, without the tag |
+| 259 | a map, without the tag |
+| 275 | the same |
+
+A `Tag` with an `error` is written as it was read, but what is in it may have been converted, as anywhere.
+To write all tags as they were, leave them as they are:
 
 ```js
 import { encode, decode } from 'cbor-atoms'
 
-encode(decode(Uint8Array.of(0xc1, 0)))   // c1 00
+let u8 = Uint8Array.of(0xc1, 0)
+encode(decode(u8))                      // c0 78 18 31 39 37 30 ..
+encode(decode(u8, { tag: z => z }))     // c1 00
 ```
 
-This is `tag_any`, in `obj_types`. The `['tag', n, value]` of `r_any_std` is an array, and is written
-as one.
+That is for tags. The rest may still differ: numbers and lengths are written in the shortest form, floats
+in at least 32 bits, strings in one piece, only the last of any
+[duplicate keys](./decoding.md#duplicate-keys), and an unassigned simple value as the array
+`['simple', n]` that it is read as.
 
 ### The content of a tag
 
@@ -143,9 +165,11 @@ import { flat_bytes, encode, tag, untagged } from 'cbor-atoms/encoder.js'
 flat_bytes(tag(1001), untagged({a: {}}, encode.enc))   // d9 03 e9 a1 61 61 d9 01 13 a0
 ```
 
-`tag_any` uses it for the `body` of a `Tag`. So [encoders of your own](#your-own-types) for those four,
-such as one that sorts the keys of a `Map`, are not used for the direct content of a decoded tag, only
-for what is inside it. Nor is an entry of `0`: `[Map, 0]` does not refuse a `Map` directly in a tag.
+`tag_any` uses it for the `body` of a `Tag`, but for a plain object, which was in tag 275 when it was
+read, and so is written by `fn`, except in tag 275 itself. So [encoders of your own](#your-own-types) for a
+`Map`, array or `Uint8Array`, such as one that sorts the keys of a `Map`, are not used for the direct
+content of a decoded tag, only for what is inside it. Nor is an entry of `0`: `[Map, 0]` does not refuse
+a `Map` directly in a tag.
 
 `untagged` writes an instance of a subclass of `Map`, `Array` or `Uint8Array` as its base class, even
 if the subclass has an entry of its own. To use that entry, call `fn(v)` instead.
@@ -178,8 +202,8 @@ encode(new URL('http://a.example/'))   // d8 20 71 68 74 74 70 ...
 Each encoder is called as `(o, fn)` and returns an atom; call `fn` to encode a
 nested value. Subclasses use the encoder of their nearest base class in the list,
 later pairs replace earlier ones, and `0` in place of an encoder makes a class
-unsupported, except [directly in a decoded tag](#the-content-of-a-tag) for the
-classes that `untagged` writes. To write a class as a plain object, use `tag_text_map`:
+unsupported, except [directly in a decoded tag](#the-content-of-a-tag) for `Map`,
+`Array` and `Uint8Array`. To write a class as a plain object, use `tag_text_map`:
 `[Point, tag_text_map]`; or `map`, for a map without the tag.
 
 Bind once and keep the result, rather than binding for each value. To extend the

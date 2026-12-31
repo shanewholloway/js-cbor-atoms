@@ -131,8 +131,8 @@ export const created_the_same = tests_for(async ({ u8, alg, raw, iv, aad, payloa
 
 export const written_back_the_same = tests_for(({ u8 }) => {
   const z = decode_with(r_any_std, u8)
-  assert.equal(z[1], 16)
-  assert.bytes(flat_bytes(tag_cose_encrypt0(rtag_cose_encrypt0(z[2]), encode.enc)), assert.hex(u8))
+  assert.equal(z.tag, 16)
+  assert.bytes(flat_bytes(tag_cose_encrypt0(rtag_cose_encrypt0(z.body), encode.enc)), assert.hex(u8))
 })([...passes, ...PARTIAL_IV, ...NO_CRYPTO])
 
 export const coverage = {

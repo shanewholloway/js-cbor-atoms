@@ -33,8 +33,9 @@ const tag_cose_mac0 = (z, fn) => cose_atoms(17, z, fn, z.unverified, z.mac)
  * key; then give the message itself to `cose_verify_mac0`.
  *
  * For content read by `r_any`, `r_any_std` or `r_any_basic`. Duplicate labels are refused in
- * every map in the headers, but for those in a tag that was converted already, and text in chunks
- * from `r_any_basic`, which gives it as an array.
+ * every map in the headers, also in a tag, unless a decoder of your own dropped them; but not for
+ * text in chunks from `r_any_basic`, which gives it as an array. `r_any` converts tags, so a part may
+ * have been in tag 64, for bytes, or 259, for the map.
  * @param {any} v
  * @returns {COSE_Mac0_Unverified}
  * @throws {TypeError} when `v` is not a COSE_Mac0

@@ -97,7 +97,7 @@
 </main>
 
 <script type="module">
-import { scan, cbor_explain, cbor_cursor, r_head, r_any_std } from 'cbor-atoms/decoder_core.js'
+import { scan, cbor_explain, r_any_std } from 'cbor-atoms/decoder_core.js'
 import { encode } from 'cbor-atoms/encoder.js'
 
 const $ = id => document.getElementById(id)
@@ -196,12 +196,12 @@ const is_string = ({ kind }) => 'text' === kind || 'bytes' === kind
 const items_in = row => 'map' === row.kind ? plural(row.count/2, 'pair') : plural(row.count, is_string(row) ? 'chunk' : 'item')
 
 function describe(row, max) {
-  let { kind, z } = row
+  let { kind, z, n } = row
   if (row.err) return row.why
   if (row.is_end) return `end of ${kind}${'tag' === kind ? '' : `, ${items_in(row.start)}`}${is_string(row) ? `: ${show(row, max)}` : ''}`
   if (!z) return show(row, max)
-  if ('tag' === kind) return `tag(${z[1]})${TAGS[z[1]] ? ` ${TAGS[z[1]]}` : ''}`
-  return `${kind}(${is_indefinite(row) ? '_' : r_head(cbor_cursor(u8, row.i0))[1]})`
+  if ('tag' === kind) return `tag(${n})${TAGS[n] ? ` ${TAGS[n]}` : ''}`
+  return `${kind}(${n ?? '_'})`
 }
 
 function path_of(row) {

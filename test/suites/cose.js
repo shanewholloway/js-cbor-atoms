@@ -187,7 +187,7 @@ export const tampering = for_each(({ n, context, field, create, verify, tag_x, r
   },
   async 'each changed part, key or aad is a COSE_VerifyError'() {
     const alg = fake(), u8 = await create(alg, KEY, PAYLOAD, { aad: AAD })
-    const parts = rtag(decode_with(r_any_std, u8)[2])
+    const parts = rtag(decode_with(r_any_std, u8).body)
     const other = change => flat_bytes(tag_x({ ...parts, ...change }))
     assert.expect((await verify(alg, KEY, other({}), { aad: AAD })).verified, PAYLOAD)
     for (const change of [
@@ -388,15 +388,11 @@ export const while_waiting = for_each(kind => ({
 const entries_of = v => v && typeof v === 'object' && !(v instanceof Uint8Array) && !(v instanceof Map)
   ? Object.entries(v).flatMap(([k, x]) => [[k, x], ...entries_of(x)]) : []
 
-/** The content of a tag, from any reader. */
-const content_of = z => z instanceof Tag ? z.body : z[2]
-
 export const converters = for_each(kind => ({
-  async 'the same from r_any, r_any_std and r_any_basic, by tval'() {
+  async 'the same from r_any, r_any_std and r_any_basic, by by_tag'() {
     const u8 = message(kind, { unprot: map(4, cat(bytes(KID)), utf8_text('x'), 1) })
     for (const [name, r] of Object.entries({ r_any, r_any_std, r_any_basic })) {
-      const z = decode_with(r.with({ tag: by_tag(lut_basic, [[kind.n, kind.rtag]]) }), u8)
-      const parts = z.tval
+      const parts = decode_with(r.with({ tag: by_tag(lut_basic, [[kind.n, kind.rtag]]) }), u8)
       assert.equal(Object.keys(parts).join(), `protected_bytes,unprotected,unverified,${kind.field}`, name)
       assert.expect(parts.protected_bytes, from_hex('a10120'))
       assert.expect(parts.unprotected, new Map([[4, KID], ['x', 1]]))
@@ -405,7 +401,7 @@ export const converters = for_each(kind => ({
     }
   },
   'unchecked content is only ever called unverified'() {
-    const parts = kind.rtag(decode_with(r_any_std, message(kind))[2])
+    const parts = kind.rtag(decode_with(r_any_std, message(kind)).body)
     const entries = entries_of(parts)
     assert.ok(!entries.some(([k]) => k === 'verified'), 'verified, without a check')
     assert.equal(entries.filter(([, v]) => v instanceof Uint8Array && assert.hex(v) === assert.hex(PAYLOAD)).map(([k]) => k).join(), 'unverified')
@@ -417,7 +413,7 @@ export const converters = for_each(kind => ({
   'an empty map, and detached content'() {
     const u8 = message(kind, { sent: 0xf6, prot: u8_of() })
     for (const r of [r_any, r_any_std, r_any_basic]) {
-      const parts = kind.rtag(content_of(decode_with(r, u8)))
+      const parts = kind.rtag(decode_with(r, u8).body)
       assert.expect(parts.unprotected, new Map())
       assert.equal(parts.unverified, null)
       assert.equal(parts.protected_bytes.length, 0)
@@ -427,27 +423,44 @@ export const converters = for_each(kind => ({
   'both forms of empty protected headers are read, and written as they are'() {
     for (const prot of [u8_of(), u8_of(0xa0)]) {
       const u8 = message(kind, { prot })
-      assert.bytes(kind.tag_x(kind.rtag(decode_with(r_any_std, u8)[2])), assert.hex(u8))
+      assert.bytes(kind.tag_x(kind.rtag(decode_with(r_any_std, u8).body)), assert.hex(u8))
     }
   },
   'duplicate labels throw RangeError from every reader, however deep'() {
     for (const r of [r_any, r_any_std, r_any_basic]) for (const unprot of [map(4, 1, 4, 2), ...DUPS_INSIDE.map(v => map(15, v))]) {
-      const z = decode_with(r, message(kind, { unprot })), err = assert.throws(() => kind.rtag(z instanceof Tag ? z.body : z[2]), RangeError)
+      const z = decode_with(r, message(kind, { unprot })), err = assert.throws(() => kind.rtag(z.body), RangeError)
       assert.equal(err.message, 'cose: duplicate label')
+      const kept = decode_with(r.with({ tag: by_tag(lut_basic, [[kind.n, kind.rtag]]) }), message(kind, { unprot }))
+      assert.ok(kept instanceof Tag && kept.error.message === err.message)
+    }
+  },
+  'a label that is a bignum of up to 54 bits throws TypeError, but not a large integer'() {
+    const range = ['c24101', 'c24104', 'c240', 'c34103', 'c2471fffffffffffff', 'c3471fffffffffffff']
+    for (const r of [r_any, r_any_std, r_any_basic]) {
+      for (const h of range) for (const more of [[], [4, 1]])
+        assert.throws(() => kind.rtag(decode_with(r, message(kind, { unprot: map(...more, from_hex(h), 1) })).body), TypeError, h)
+      const unprot = map(from_hex('1b0020000000000000'), 1, from_hex('3b0020000000000000'), 2, from_hex('3b001fffffffffffff'), 3, from_hex('1b001fffffffffffff'), 4)
+      assert.equal([...kind.rtag(decode_with(r, message(kind, { unprot })).body).unprotected.keys()].join(), '9007199254740992,-9007199254740993,-9007199254740992,9007199254740991')
+    }
+    // a larger bignum is the same as that integer after `decode`, but a tag from the others
+    const u8 = message(kind, { unprot: map(from_hex('c24720000000000000'), 1) })
+    assert.equal([...kind.rtag(decode_with(r_any, u8).body).unprotected.keys()].join(), '9007199254740992')
+    for (const r of [r_any_std, r_any_basic]) {
+      assert.throws(() => kind.rtag(decode_with(r, u8).body), TypeError)
     }
   },
   'a value that contains itself is taken as it is'() {
-    const loop = [new Map()], good = decode_with(r_any_std, message(kind))[2]
+    const loop = [new Map()], good = decode_with(r_any_std, message(kind)).body
     loop[0].set(1, loop)
     assert.equal(kind.rtag(good.with(1, new Map([[15, loop]]))).unprotected.get(15), loop)
   },
   'duplicate labels throw RangeError, where the reader kept them'() {
     const u8 = message(kind, { unprot: map(4, 1, 4, 2) })
-    assert.throws(() => kind.rtag(decode_with(r_any_basic, u8)[2]), RangeError)
+    assert.throws(() => kind.rtag(decode_with(r_any_basic, u8).body), RangeError)
     assert.throws(() => kind.tag_x({ protected_bytes: u8_of(), unprotected: [[4, 1], [4, 2]], unverified: null, [kind.field]: u8_of() }), RangeError)
   },
   'anything else throws TypeError'() {
-    const good = decode_with(r_any_std, message(kind))[2]
+    const good = decode_with(r_any_std, message(kind)).body
     for (const v of [undefined, null, 0, 'a', {}, PAYLOAD, new Map(), [], good.slice(1), [...good, 0], decode_with(r_any_std, message(kind)),
       ...[null, undefined, 1, 'a', [], new ArrayBuffer(1)].flatMap(x => [[x, ...good.slice(1)], [...good.slice(0, 3), x]]),
       ...[null, undefined, 1, {}, [1], [[1]], [[1, 2, 3]], [[1.5, 1]], [[KID, 1]], new Map([[null, 1]])].map(x => [good[0], x, good[2], good[3]]),

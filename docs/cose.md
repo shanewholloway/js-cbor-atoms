@@ -150,17 +150,26 @@ import { rtag_cose_sign1, cose_verify1 } from 'cbor-atoms/cose/tag_18_COSE_Sign1
 
 const r_sign1 = r_any_std.with({ tag: by_tag([[18, rtag_cose_sign1]]) })
 
-let { unprotected } = decode_with(r_sign1, u8).tval
+let { unprotected } = decode_with(r_sign1, u8)   // undefined for anything but a COSE_Sign1 with its tag
 let key = find_key(unprotected.get(4))   // yours; 4 is the label of `kid`
 let { verified } = await cose_verify1(Ed25519, key, u8)
 ```
 
 It gives `{ protected_bytes, unprotected, unverified, signature }`, or `mac` in place of `signature` for a
 COSE_Mac0. `protected_bytes` are the headers, still encoded, as they were signed; `unverified` is
-null when the content is detached. It works with what `r_any`, `r_any_std` and `r_any_basic` read,
-and throws `RangeError` for a duplicate label, also inside a header. It can't notice those in a tag
-there that was [converted at once](./tags.md#converting-at-once), nor text keys in
-[chunks](./reading_atoms.md#strings-in-chunks) from `r_any_basic`, which are arrays.
+null when the content is detached.
+
+`rtag_cose_sign1` works with what `r_any`, `r_any_std` and `r_any_basic` read. It throws `RangeError` for a
+duplicate label, also inside a header, and in what a tag there was converted to. It can't notice those
+that a decoder of your own dropped, nor text keys in [chunks](./reading_atoms.md#strings-in-chunks) from
+`r_any_basic`, which are arrays. With `by_tag`, what it throws is the `error` of a
+[`Tag`](./tags.md#bad-content). For a message in another tag, such as 61, the parts are the `body` of the
+`Tag` of that one.
+
+As `r_any` and `decode` convert tags, a byte string that was in tag 64, or a map in tag 259, is accepted
+here, and by `jwk_from_cose_key`; so is a label that was a bignum, tag 2 or 3, of 2^53 or more, or below
+-2^53. Smaller ones throw `TypeError`. `cose_verify1` and the others that read the message themselves refuse
+those.
 
 `tag_cose_sign1` is the reverse: it writes such parts as atoms, with `protected_bytes` as they are. It
 supports header values that are bytes, text or integers; for others, pass an encoder such as
@@ -530,8 +539,8 @@ let cose_key = flat_bytes(cose_key_from_jwk(jwk, { kid, alg: Ed25519.id }))
 ```
 
 `jwk_from_cose_key` takes what `decode`, `r_any_std` and `r_any_basic` read, but not an object, which
-can't have integer keys. It throws `RangeError` for a duplicate label, also in a map inside,
-with the same exceptions as [above](#looking-before-verifying).
+can't have integer keys, as `decode` gives for a map in tag 275. It throws `RangeError` for a duplicate
+label, also in a map inside, with the same exceptions as [above](#looking-before-verifying).
 
 ### Secret keys
 

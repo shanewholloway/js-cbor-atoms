@@ -179,6 +179,28 @@ export const secrets = {
       }
     }
   },
+  // a label is an integer, not a bignum: `decode` gives -4n for one, which is not the label -4
+  'under a label that is a bignum, is not a key'() {
+    const { cose, jwk } = pub('P-256'), k = cat(bytes(fill(9, 32)))
+    const entries = [...cose].flat().map(value), secret = (...label) => map(...entries, cat(...label), k)
+    for (const [name, r] of Object.entries(READERS)) for (const label of ['c34103', 'c3420003', 'd90103c34103']) {
+      const u8 = secret(from_hex(label))
+      for (const options of [undefined, SECRET]) refused(() => jwk_from_cose_key(decode_with(r, u8), options), 'TypeError')
+      assert.expect(jwks_from_cose_key_set(decode_with(r, array(u8, encoded(cose)))).map(z => z.jwk), [jwk], name)
+      // with the secret under its own label too, that is noticed first
+      const both = map(...entries, from_hex(label), k, value(-4), k)
+      refused(() => jwk_from_cose_key(decode_with(r, both)), 'RangeError', HOLDS)
+      refused(() => jwks_from_cose_key_set(decode_with(r, array(both))), 'RangeError', HOLDS)
+    }
+  },
+  'a label that is there as a bignum too is refused'() {
+    const { cose } = pub('P-256')
+    for (const r of Object.values(READERS)) for (const [label, v] of [['c24101', 2], ['c24101', 4], ['c2420002', KID], ['c34100', 1], ['c240', 1]]) {
+      const u8 = map(...[...cose].flat().map(value), from_hex(label), value(v))
+      refused(() => jwk_from_cose_key(decode_with(r, u8)), 'TypeError')
+      assert.expect(jwks_from_cose_key_set(decode_with(r, array(u8))), [])
+    }
+  },
   'also one that was added to a map with duplicate labels, or deleted from it'() {
     const { cose } = pub('P-256'), k = fill(9, 32)
     for (const r of Object.values(READERS)) {

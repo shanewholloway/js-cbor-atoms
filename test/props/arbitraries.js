@@ -1,6 +1,8 @@
 // Generators and oracles for the property-based tests. Not a suite.
-// The oracles never call the library, so a bug can't hide in both sides.
+// The oracles never call the library, so a bug can't hide in both sides. `Tag` only holds what
+// it is given.
 import * as fc from 'fast-check'
+import { Tag } from '../../src/decoder_core.js'
 
 const utf8 = new TextEncoder()
 
@@ -88,14 +90,15 @@ export function decoded(v, to_map = entries => new Map(entries)) {
     return Number.isSafeInteger(v) && !Object.is(v, -0) ? wire_int(BigInt(v)) : v
   if (typeof v === 'bigint') {
     const n = v < 0n ? -1n - v : v
-    return n <= U64_MAX ? wire_int(v) : ['tag', v < 0n ? 3 : 2, Uint8Array.from(be_bytes(n))]
+    return n <= U64_MAX ? wire_int(v) : new Tag(v < 0n ? 3 : 2, Uint8Array.from(be_bytes(n)))
   }
   if (typeof v === 'function' || typeof v === 'symbol') return undefined
   if (v === null || typeof v !== 'object' || v instanceof Uint8Array) return v
-  if (v instanceof Date) return ['tag', 0, v.toISOString()]
+  if (v instanceof Date) return new Tag(0, v.toISOString())
   if (Array.isArray(v) || v instanceof Set) return Array.from(v, again)
+  if (v instanceof Tag) return new Tag(wire_int(BigInt(v.tag)), again(v.body)) // its body is no plain object
   const z = to_map((v instanceof Map ? [...v] : Object.entries(v)).map(e => e.map(again)))
-  return v instanceof Map ? z : ['tag', 275, z] // only text keys
+  return v instanceof Map ? z : new Tag(275, z) // only text keys
 }
 
 
@@ -191,7 +194,7 @@ export const wire = fc.letrec(tie => ({
     container(5, fc.array(fc.tuple(tie('item'), tie('item')), { maxLength: 6 }),
       z => new Map(z.map(([k, v]) => [k.value, v.value]))),
     fc.tuple(u64, width, tie('item')).map(([n, w, e]) =>
-      ({ bytes: [...header(6, n, w), ...e.bytes], value: ['tag', wire_int(n), e.value] }))),
+      ({ bytes: [...header(6, n, w), ...e.bytes], value: new Tag(wire_int(n), e.value) }))),
   leaf: fc.oneof(
     fc.tuple(u64, width).map(([n, w]) => ({ bytes: header(0, n, w), value: wire_int(n) })),
     fc.tuple(u64, width).map(([n, w]) => ({ bytes: header(1, n, w), value: wire_int(-1n - n) })),

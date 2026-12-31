@@ -1,8 +1,9 @@
-import { U8, _type_error } from './codec_common.js'
+import { U8, _type_error, _is_plain } from './codec_common.js'
 import { mval, mbig, int, float, bytes, text, array, map, tag_text_map, untagged } from './encoder_core.js'
-import { decode_with, iter_decode_with, r_any_std, as_obj } from './decoder_core.js'
+import { decode_with, iter_decode_with, Tag, r_any_std, as_obj } from './decoder_core.js'
 
 /** @import { CBOR_Atom, CBOR_Entries } from './encoder_core.js' */
+/** @import { CBOR_TagError } from './decoder_core.js' */
 
 // Common tags, with the encoder and the decoder of each together. `tag_x(v)` gives the
 // atom of a tag and its content. `rtag_x(content, n)` is the reverse, for content that was
@@ -10,10 +11,10 @@ import { decode_with, iter_decode_with, r_any_std, as_obj } from './decoder_core
 // same decoder serves data of a known shape, and of any shape:
 //
 //     r_tag(c, 32); rtag_uri(r_text(c))
-//     r_any_std.with({tag: by_tag([[0, rtag_dt_str], [32, rtag_uri]])})(c).tval
+//     r_any_std.with({tag: by_tag([[0, rtag_dt_str], [32, rtag_uri]])})(c)
 //
 // The decoders throw for bad content: mostly RangeError for a value that is not valid, and
-// TypeError for the wrong type. Those for tags 0 and 32 take what converts to a valid string.
+// TypeError for the wrong type. None converts content of another type first, as an array to text.
 //
 // Each is standalone, with no shared state, so bundlers drop the ones you don't import.
 // This must not import encoder.js nor decoder.js, which both import this.
@@ -29,9 +30,8 @@ import { decode_with, iter_decode_with, r_any_std, as_obj } from './decoder_core
  *   others a number.
  */
 /**
- * @typedef {{readonly tag: number | bigint, readonly tval: any, body: any}} CBOR_Tag
- *   A tag, as `by_tag` gives it, and an instance of `Tag`: the tag number, what it stands for,
- *   converted when first read, and its content, as it was read.
+ * @typedef {{readonly tag: number | bigint, body: any, error?: any}} CBOR_Tag
+ *   What `tag_any` needs of a `Tag`: the tag number, and its content. Its `error` is not used.
  */
 
 /** @type {() => never} */
@@ -92,7 +92,7 @@ const _rfc3339 = /^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d{1,3})\d*)?(Z|[+-](?:
  *   leap second; and for content that is not text
  */
 function rtag_dt_str(v) {
-  let [, s, ms='', zone] = _rfc3339.exec(v) ?? _range_error()
+  let [, s, ms='', zone] = 'string' === typeof v && _rfc3339.exec(v) || _range_error()
   // toISOString throws RangeError for an invalid Date; but engines take February 30 as March 2
   if (s !== new Date(s+'Z').toISOString().slice(0, 19)) _range_error()
   return new Date(`${s}.${ms.padEnd(3, '0')}${zone}`)
@@ -279,8 +279,7 @@ const tag_cbor = v => [0xd8, 24, bytes(v)]
  * builds; its byte strings are views of `v`.
  *
  * Not in `lut_basic`, as formats such as COSE need the exact original bytes. Tags inside
- * the item are `['tag', n, content]`, not a `Tag`. To have those there too, use a decoder of
- * your own:
+ * the item are a `Tag`, not converted. To convert those too, use a decoder of your own:
  *
  *     const r_mine = r_any_std.with({tag: by_tag(lut_basic, [
  *       [24, u8 => decode_with(r_mine, u8)]])})
@@ -350,8 +349,8 @@ const tag_set = (v, fn) => [0xd9, 1, 2, array(v, fn)]
  * duplicates, or 1 and 1.0, are merged silently, as duplicate keys of a map are; but objects,
  * such as arrays and byte strings, are compared by identity, so never merged.
  *
- * Other content that readers give as an array, such as a tag of `r_any_std`, or a
- * simple value, is not valid either, but is taken for one.
+ * An unassigned simple value, which readers give as an array, is not valid either, but is taken
+ * for one.
  * @template T
  * @param {readonly T[]} v
  * @returns {Set<T>}
@@ -383,8 +382,7 @@ const tag_map = (v, kfn, vfn) => [0xd9, 1, 3, map(v, kfn, vfn)]
 
 /**
  * The content of tag 259, a Map, as readers give: the same one, not a copy, so with its `dups`
- * when a key was repeated. So the `tval` of the `Tag` is its `body`, and `encode` writes changes
- * to it.
+ * when a key was repeated. `encode` writes it without the tag.
  * @template {ReadonlyMap<any, any>} M
  * @param {M} v
  * @returns {M}
@@ -400,14 +398,14 @@ const rtag_map = v => v instanceof Map ? v : _type_error()
 
 /**
  * Object from the content of tag 275, a Map, as readers give. As `as_obj`, so integer-like keys
- * move to the front, and the last of any duplicate keys wins. Only this map: those inside are
- * left as they are.
+ * move to the front. Only this map: those inside are left as they are.
  * @param {ReadonlyMap<string, any>} v
  * @returns {{[k: string]: any}}
- * @throws {TypeError} when a key is not a string, and when `v` is not a Map
+ * @throws {TypeError} when a key is not a string or is repeated, as the `dups` of a `CBORMap` tell,
+ *   and when `v` is not a Map
  */
 function rtag_text_map(v) {
-  if (!(v instanceof Map)) _type_error()
+  if (!(v instanceof Map) || /** @type {any} */ (v).dups) _type_error()
   v.forEach((_, k) => _need_text(k))
   return as_obj(v)
 }
@@ -426,7 +424,7 @@ const tag_self_describe = v => [0xd9, 0xd9, 0xf7, v]
 
 /**
  * The content of tag 55799, as it is: the tag only marks it as CBOR. Any item, already
- * decoded, not bytes as for `rtag_cbor`.
+ * decoded, not bytes as for `rtag_cbor`. In a table of `by_tag`, not used for content with a tag.
  * @template T
  * @param {T} v
  * @returns {T}
@@ -452,7 +450,7 @@ const tag_uri = v => [0xd8, 32, text(''+v)]
  * @returns {URL}
  * @throws {TypeError} when `v` is not a string, or not an absolute URL
  */
-const rtag_uri = v => new URL(v)
+const rtag_uri = v => new URL(_need_text(v)) // which takes an array, and anything else, as text
 
 
 //////////////////////////////////////////////////////
@@ -624,8 +622,10 @@ function tag_typed_array(v) {
 /**
  * Typed array from the content of tags 64..87, of the type that the tag number says:
  * Uint8ClampedArray for 68, and Float16Array, where the runtime provides it, for 80 and 84.
- * Always a copy, with a buffer of its own, so `u8buf` may start anywhere in its buffer. The
- * bytes are swapped when their order is not that of the host.
+ * A view of `u8buf` where that is possible, so do not change the input while it is in use. It is
+ * a copy only for wider elements that are not in the byte order of the host, or do not start at a
+ * multiple of their size in the buffer, which may differ from one document to the next. `slice()`
+ * the result to be sure of a copy. For tag 64, always a plain Uint8Array, also for a Buffer.
  * @param {Uint8Array} u8buf
  * @param {number | bigint} n the tag number
  * @returns {Uint8Array | Uint8ClampedArray | Uint16Array | Uint32Array | BigUint64Array
@@ -646,12 +646,14 @@ function rtag_typed_array(u8buf, n) {
       ][t & ~4]
   if (!T || u8buf.length % T.BYTES_PER_ELEMENT) _range_error()
 
-  let z = new U8(u8buf), w = T.BYTES_PER_ELEMENT // copied; not by slice(), which is a view for a Buffer
-  if (w > 1 && !(t & 4) === (1 === new U8(Uint16Array.of(1).buffer)[0]))
+  let z = u8buf, w = T.BYTES_PER_ELEMENT
+  let swap = w > 1 && !(t & 4) === (1 === new U8(Uint16Array.of(1).buffer)[0])
+  if (swap || z.byteOffset % w) z = new U8(z) // copied; not by slice(), which is a view for a Buffer
+  if (swap)
     // as bytes: reversing floats could change the bits of a NaN
     for (let i = 0; i < z.length; i += w)
       for (let a = i, b = i+w; a < --b; a++) [z[a], z[b]] = [z[b], z[a]]
-  return new T(z.buffer)
+  return new T(/** @type {ArrayBuffer} */ (z.buffer), z.byteOffset, z.length / w)
 }
 
 
@@ -710,66 +712,47 @@ const lut_typed_array = /* @__PURE__ */ [
 ].map(n => [n, rtag_typed_array])
 
 /**
- * The class of the tags that `by_tag` gives, to tell them from other values: `v instanceof Tag`.
- * Only for that: `new Tag` has none of the properties. To make one, use
- * `by_tag()(['tag', n, content])`.
- */
-const Tag = /** @type {Function & {readonly prototype: CBOR_Tag}} */ (/** @type {any} */ (class Tag {}))
-
-/**
- * Any `Tag`, written again as it was read: its number, and its `body`, encoded by `fn`. Not its
- * `tval`, so bad content is kept, and nothing is converted. What `encode` of encoder.js uses.
+ * Any `Tag`, written again: its number, and its `body`, encoded by `fn`. Bad content is kept, and
+ * the `error` not written. What `encode` of encoder.js uses.
  *
- *     encode(decode(u8))    // with the tags of `u8`, whether or not `decode` knows them
+ *     encode(decode(u8, {tag: z => z}))    // with all the tags of `u8`
  *
- * The content is written by `untagged`, as it had no tag of its own when it was read: else `body`
- * would be a `Tag`. So encoders of your own for a Map, plain object, array or Uint8Array are not
- * used for `body` itself, only for what is inside it.
+ * The content is written by `untagged`, without a tag of its own. So encoders of your own for a Map,
+ * array or Uint8Array are not used for `body` itself, only for what is inside it. And when `body` was
+ * converted from tag 259, directly inside this one, that tag is lost. But a plain object is written by
+ * `fn`, as it was in tag 275 when it was read; unless this is tag 275 itself.
  *
  * @param {CBOR_Tag} v
  * @param {(v: any) => CBOR_Atom} fn encoder of the content, as for `untagged`
  * @returns {CBOR_Atom}
  */
-const tag_any = (v, fn) => [bigtag(v.tag), untagged(v.body, fn)]
+const tag_any = (v, fn) => [bigtag(v.tag),
+  275 != v.tag && _is_plain(v.body) ? fn(v.body) : untagged(v.body, fn)] // `!=`, for 275n too
 
 /**
- * Makes a function for `tag` of a `CBOR_AnyReader`, or of the `res` of `r_next` and `scan`,
- * that gives each tag as a `Tag`, with its number as `tag`, its content as `body`, and as `tval`
- * the content converted by the decoder in the tables given, the last of which wins for a tag
- * that is in several. For a tag in none, `tval` is `['tag', n, content]`.
+ * Makes a function for `tag` of a `CBOR_AnyReader`, or of the `res` of `r_next` and `scan`, that
+ * converts a `Tag` by the decoder in the tables given, the last of which wins for a tag that is in
+ * several. A tag in none stays a `Tag`. So does one directly around another tag, which
+ * `v.tag_decode()` then converts by hand.
  *
  *     const r_mine = r_any_std.with({tag: by_tag(lut_basic, [[24, rtag_cbor]])})
- *     r_mine(c).tval    // at d8 18 41 05: 5
+ *     r_mine(c)    // at d8 18 41 05: 5
  *
- * The content is converted when `tval` is first read, and the result kept. So bad content of a
- * tag does not stop reading the rest: only `tval` throws for it, each time. But what reads all
- * properties reads that too: `{...v}`, `JSON.stringify` and `structuredClone`.
+ * A decoder is called with the content and the tag number. As readers work from the inside out, tags
+ * in an array or map in the content are converted already.
  *
- * A decoder is called with the content and the tag number. Tags inside the content are not
- * converted, but have a `tval` of their own.
+ * Bad content does not stop reading the rest. When the decoder throws, the tag stays a `Tag`, with
+ * what was thrown as its `error`, and its `tag_decode()` throws that again; or, with a `tag_error`, is
+ * what that returns. It may throw too:
  *
- * To convert while reading, from the inside out, and throw at once for bad content:
- *
- *     r_any_std.with({tag: z => as_tag_common(z).tval})
+ *     decode(u8, {tag_error(err) { throw err }})    // strict
  *
  * @param {...CBOR_TagTable} tables
- * @returns {(z: any) => CBOR_Tag}
+ * @returns {(z: Tag, tag_error?: CBOR_TagError | null, nested?: boolean) => any}
  */
 const by_tag = (...tables) => {
   let lut = new Map(tables.flat(1))
-  return z => {
-    let [, tag, body] = z, /** @type {CBOR_TagDecoder | 0 | undefined} */ decode_tag = lut.get(tag)
-    return {
-      __proto__: Tag.prototype,
-      tag,
-      get tval() {
-        if (decode_tag) {
-          z = decode_tag(body, tag)
-          decode_tag = 0
-        }
-        return z
-      },
-      body } }
+  return (z, tag_error, nested) => z.by_tag(lut, tag_error, nested)
 }
 
 /** `by_tag` for all of `lut_basic` and `lut_typed_array`: what `r_any` and `decode` use. */

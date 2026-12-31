@@ -69,7 +69,7 @@ if (import.meta.main) {
 
     // Not checked yet: look only for which key to use
     let r_encrypt0 = r_any_std.with({ tag: by_tag([[16, rtag_cose_encrypt0]]) })
-    let { unprotected } = decode_with(r_encrypt0, message).tval
+    let { unprotected } = decode_with(r_encrypt0, message)
     console.log('kid           ', new TextDecoder().decode(unprotected.get(4)))
     console.log('iv            ', unprotected.get(5).toHex())
 

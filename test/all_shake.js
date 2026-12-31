@@ -78,8 +78,8 @@ const DECODER = {
   r_head: 280, rh_arr: 400, rh_map: 405, r_tag: 405,
   r_int: 400, r_bytes: 510, r_text: 570, r_ind_bytes: 745, r_ind_text: 805, r_bool: 275, r_float: 435,
   r_array: 470, r_map: 590, r_pairs: 495, r_skip: 460, r_raw: 520,
-  r_next: 1540, rdr_with: 1780, r_any_basic: 1800, r_any_std: 2160, decode_with: 260, iter_decode_with: 215,
-  as_map: 185, as_obj: 65, as_text: 60, as_blob: 60, as_bytes: 425,
+  r_next: 1840, rdr_with: 2040, r_any_basic: 2085, r_any_std: 2430, decode_with: 260, iter_decode_with: 215,
+  CBORMap: 170, Tag: 285, as_map: 185, as_obj: 65, as_text: 60, as_blob: 60, as_bytes: 425,
   scan: 580, cbor_explain: 550,
 }
 const TAG_ENCODER = {
@@ -90,8 +90,8 @@ const TAG_ENCODER = {
 }
 const TAGS = {
   ...TAG_ENCODER,
-  Tag: 35, by_tag: 210, as_tag_common: 1770, rtag_dt_str: 390, rtag_dt_epoch: 255, rtag_bignum: 230, rtag_cbor: 2395,
-  rtag_uri: 120, rtag_typed_array: 675, rtag_date_str: 205, rtag_date_epoch: 225, rtag_cbor_seq: 2395, rtag_set: 100, rtag_map: 90, rtag_text_map: 215, rtag_uuid: 240,
+  Tag: 285, by_tag: 210, as_tag_common: 1760, rtag_dt_str: 390, rtag_dt_epoch: 255, rtag_bignum: 230, rtag_cbor: 2710,
+  rtag_uri: 120, rtag_typed_array: 675, rtag_date_str: 205, rtag_date_epoch: 225, rtag_cbor_seq: 2665, rtag_set: 100, rtag_map: 90, rtag_text_map: 215, rtag_uuid: 240,
   rtag_base64url: 180, rtag_base64: 135, rtag_base16: 150, rtag_base64url_text: 120, rtag_base64_text: 70,
   lut_basic: 890, lut_date: 375, lut_byte_encodings: 355, lut_typed_array: 900, rtag_self_describe: 40,
 }
@@ -100,21 +100,21 @@ const BUDGETS = {
   encoder: {
     ...ENCODER,
     ...TAG_ENCODER,
-    obj_types: 2070, by_typenames: 3050,
-    encode: 3750, encode_tagged: 3750, default: 3750,
+    obj_types: 2215, by_typenames: 3340,
+    encode: 3890, encode_tagged: 3890, default: 3890,
   },
   decoder_core: DECODER,
   decoder_streams: { iter_atoms: 1035, iter_docs: 1115 },
   decoder: { ...DECODER, 
-    decode_with: 260, iter_decode_with: 215, r_any: 3710, decode: 3950, iter_decode: 3910, default: 3950,
+    decode_with: 260, iter_decode_with: 215, r_any: 4020, decode: 4260, iter_decode: 4220, default: 4260,
     ...TAGS },
   tags: TAGS,
-  tag_16_COSE_Encrypt0: { tag_cose_encrypt0: 1375, rtag_cose_encrypt0: 1000, cose_encrypt0: 2700, cose_decrypt0: 4700 },
-  tag_17_COSE_Mac0: { tag_cose_mac0: 1280, rtag_cose_mac0: 1010, cose_mac0: 2290, cose_verify_mac0: 4400 },
-  tag_18_COSE_Sign1: { tag_cose_sign1: 1280, rtag_cose_sign1: 1010, cose_sign1: 2290, cose_verify1: 4400 },
-  tag_61_CWT: { cwt_payload: 2640, cwt_claims: 3750, tag_cwt: 50, untag_cwt: 735 },
-  cose_key: { jwk_from_cose_key: 2800, jwks_from_cose_key_set: 3000, cose_key_from_jwk: 3550 },
-  decode_diag: { iter_diag: 6600, diag: 6660, diag_ansi: 6820, diag_console: 7040, diag_log: 7450, diag_tags: 1580 },
+  tag_16_COSE_Encrypt0: { tag_cose_encrypt0: 1375, rtag_cose_encrypt0: 1370, cose_encrypt0: 2700, cose_decrypt0: 5080 },
+  tag_17_COSE_Mac0: { tag_cose_mac0: 1280, rtag_cose_mac0: 1375, cose_mac0: 2290, cose_verify_mac0: 4780 },
+  tag_18_COSE_Sign1: { tag_cose_sign1: 1280, rtag_cose_sign1: 1380, cose_sign1: 2290, cose_verify1: 4785 },
+  tag_61_CWT: { cwt_payload: 2640, cwt_claims: 4100, tag_cwt: 50, untag_cwt: 735 },
+  cose_key: { jwk_from_cose_key: 3130, jwks_from_cose_key_set: 3330, cose_key_from_jwk: 3550 },
+  decode_diag: { iter_diag: 6750, diag: 6810, diag_ansi: 6970, diag_console: 7190, diag_log: 7600, diag_tags: 1580 },
 }
 const CONSTANT_BUDGET = 35 // p1, v_true, h_brk...
 
@@ -367,7 +367,7 @@ export const still_works = {
       import { by_tag, lut_basic, lut_typed_array } from './src/tags.js'
       globalThis.x = [u8 => r_any_std.with({ tag: by_tag(lut_basic, lut_typed_array) })(cbor_cursor(u8))]`))
     const [date, url, big, floats] = read(encoder.encode(
-      [new Date(1500), new URL('http://a.example/'), -(2n ** 70n), Float32Array.of(1.5, -2)])).map(z => z.tval)
+      [new Date(1500), new URL('http://a.example/'), -(2n ** 70n), Float32Array.of(1.5, -2)]))
     assert.equal(+date, 1500)
     assert.equal(url.href, 'http://a.example/')
     assert.equal(big, -(2n ** 70n))

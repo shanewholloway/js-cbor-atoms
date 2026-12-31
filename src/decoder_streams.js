@@ -119,8 +119,10 @@ async function * iter_docs(r_any, source) {
       while (short(1)) await chunks.next()
       if (c.i === c.u8.length && !stack.length) return // ended
       // an indefinite length looks for the break, so at one byte after each item in it
-      let ind = +[0x5f, 0x7f, 0x9f, 0xbf].includes(c.u8[c.i])
-      while (short(1 + ind)) await chunks.next()
+      let b = c.u8[c.i], ind = +[0x5f, 0x7f, 0x9f, 0xbf].includes(b)
+      // a tag looks at the first byte of its content, after a header of 1 to 9 bytes
+      let more = b < 0xc0 || b > 0xdb ? ind : b < 0xd8 ? 1 : 1 + (1 << b - 0xd8)
+      while (short(1 + more)) await chunks.next()
 
       let i = c.i, v
       try { v = r_any.step(c) }

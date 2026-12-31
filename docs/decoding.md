@@ -20,42 +20,63 @@ decode(Uint8Array.of(0x82, 1, 2))              // [1, 2]
 | text string | string |
 | array | array |
 | map | `Map`, with an [`as_obj()`](#maps-as-objects), and [`dups`](#duplicate-keys) when a key is repeated |
-| tag | [`Tag`](./tags.md#data-of-any-shape), with a `tag` number, its `body`, and what it stands for as `tval` |
+| [common tag](./tags.md) | what it stands for: a `Date`, `URL`, large `BigInt`, `Set`, `Map`, object or typed array |
+| other tag, [directly nested](./tags.md#nested-tags), or bad content | [`Tag`](#tags), with its number as `tag`, and its content as `body` |
 | false, true, null, undefined | the same |
 | unassigned simple value | `['simple', n]` |
 
-The `tval` of a [common tag](./tags.md) is what it stands for: a `Date`, `URL`, large `BigInt`, `Set`,
-`Map`, [object](#objects-as-they-were) or typed array. For any other tag it is `['tag', n, body]`.
+## Tags
+
+What `encode` writes with a tag comes back as it was, at every level:
 
 ```js
 import { encode } from 'cbor-atoms/encoder.js'
 import decode from 'cbor-atoms/decoder.js'
 
-let v = decode(encode(new Map([['at', new Date(0)]])))
-v.get('at').tval       // 1970-01-01T00:00:00.000Z, a Date
-v.get('at').tag        // 0
-v.get('at').body       // '1970-01-01T00:00:00.000Z', the text
+decode(encode({at: new Date(0), b: {c: 1}}))   // {at: 1970-01-01T00:00:00.000Z, b: {c: 1}}
 ```
 
-It is converted when you first read `tval`. When the content of a tag is not valid, as for a date
-that does not exist, only that throws, so you still get the rest of the document.
+A tag that `decode` does not know stays a `Tag`. So does one
+[directly around another](./tags.md#nested-tags), which `v.tag_decode()` converts; and one whose content
+is bad, such as a date that does not exist. That has an `error` too, and you still get the rest of the
+document. So bad content does not make `decode` throw, but **there may be a `Tag` where you expect a
+`Date`**. Check the type of what you use:
 
-`structuredClone`, `postMessage` and `JSON.stringify` read `tval` too, so they convert every tag,
-and throw for one that is not valid. The first two give plain objects in place of each `Tag`.
+```js
+import { decode, Tag } from 'cbor-atoms/decoder.js'
 
-`encode` of `encoder.js` writes a `Tag` [as it was](./encoding.md#tags). For tags as plain arrays,
-and a smaller bundle, use `r_any_std`:
+let v = decode(Uint8Array.of(0xc1, 0x61, 0x61))   // tag 1, around 'a' in place of a number
+v instanceof Tag   // true
+v.tag              // 1
+v.body             // 'a'
+v.error            // TypeError; undefined if it is only not known, or around another tag
+```
+
+To refuse a document with bad content, or log it, or use something else, give a `tag_error`. It is
+called with the error and the `Tag`, and what it returns takes the place of the tag:
+
+```js
+decode(u8, { tag_error(err) { throw err } })                                // strict
+decode(u8, { tag_error(err, tag) { console.warn(err, tag); return null } })
+```
+
+To have every tag as a `Tag`, use `decode(u8, { tag: z => z })`; or `r_any_std` in place of `r_any`, for a
+smaller bundle:
 
 ```js
 import { decode_with, r_any_std } from 'cbor-atoms/decoder_core.js'
 
-decode_with(r_any_std, Uint8Array.of(0xc1, 0))   // ['tag', 1, 0]
+decode_with(r_any_std, Uint8Array.of(0xc1, 0))   // Tag {tag: 1, body: 0}
 ```
+
+Use that also to [write the tags again](./encoding.md#decoded-values) as they were, as a value does not
+tell which one it had. See [Tags](./tags.md#data-of-any-shape) to choose which are converted.
 
 Tag 24 holds embedded CBOR, as `tag_cbor` writes it, and is left as bytes. Decode them
 with `rtag_cbor`, or see [Embedded CBOR](./tags.md#embedded-cbor).
 
-Byte strings are not copied: they share the memory of the input. Do not change the
+Byte strings are not copied: they share the memory of the input, and
+[typed arrays](./tags.md#typed-arrays) may too. Do not change the
 input's bytes, or reuse its buffer, while you use what was decoded from it. Call
 `slice()` on a byte string to get a copy of your own, for example to keep a small one
 without keeping the whole input in memory. If you need its `buffer`, use its
@@ -63,7 +84,8 @@ without keeping the whole input in memory. If you need its `buffer`, use its
 
 ## Maps as objects
 
-A map without a tag always decodes to a `Map`, at every level. Its `as_obj()` gives an object. That
+`encode` writes a plain object in [tag 275](./tags.md#maps-with-text-keys), so it comes back as one. A
+map without a tag always decodes to a `Map`, at every level. Its `as_obj()` gives an object. That
 converts only this map, and leaves the maps inside it:
 
 ```js
@@ -89,35 +111,6 @@ as_objs(decode(u8))   // {a: {b: 1}}
 
 This recurses, so very deep nesting, in input that you don't trust, can overflow the call stack.
 
-### Objects as they were
-
-`encode` writes a plain object in [tag 275](./tags.md#maps-with-text-keys), so it comes back as a
-`Tag`, at every level. Its `tval` is an object:
-
-```js
-import { encode } from 'cbor-atoms/encoder.js'
-import { decode } from 'cbor-atoms/decoder.js'
-
-let v = decode(encode({a: {b: 1}}))
-v.tval.a.tval.b   // 1
-```
-
-To have all values in place of the tags, [convert at once](./tags.md#converting-at-once):
-
-```js
-import { encode } from 'cbor-atoms/encoder.js'
-import { decode, as_tag_common } from 'cbor-atoms/decoder.js'
-
-const as_values = { tag: z => as_tag_common(z).tval }
-
-decode(encode({a: {b: new Date(0)}}), as_values)   // {a: {b: 1970-01-01T00:00:00.000Z}}
-```
-
-Maps without the tag are still a `Map`, and so are those in
-[tag 259](./tags.md#maps-with-keys-of-any-type). As with any tag converted at once, bad content throws, and
-you get nothing of the document. But a tag 259 directly inside 259 or 275, which is not valid, is not
-refused: it is a plain `Map` by then.
-
 ## Duplicate keys
 
 A map with the same key twice is not valid, but is not refused. The last value wins, and the `Map`
@@ -132,17 +125,18 @@ decode(Uint8Array.of(0xa1, 1, 2)).dups            // undefined
 ```
 
 Without duplicates, there is no `dups`. To refuse them, check each map that matters to you: `dups` is
-only about the map that has it, not those inside. The [COSE](./cose.md) modules check every level.
+only about the map that has it, not those inside. In [tag 275](./tags.md#maps-with-text-keys) they are
+bad content, so you get a `Tag`, whose `body` is the `Map`. The [COSE](./cose.md) modules check every level.
 
 Keys are the same when a `Map` takes them for the same: also `1` and the float `1.0`, which CBOR
-tells apart. Keys that are arrays, maps, byte strings or tags are compared by identity, so never are.
+tells apart. Keys that are objects, such as arrays, byte strings and dates, are compared by identity, so never are.
 
 `dups` does not change with the map. An object, a copy by `new Map(m)`, and what `encode` writes have
 only the last of each key. To write all pairs, give `dups` to [`map`](./atoms.md).
 
 ## Building other values
 
-`decode` takes what to build from tags and from strings in [chunks](#limits) as its second argument,
+`decode` takes what to build from [tags](#tags) and from strings in [chunks](#limits) as its second argument,
 with [the functions](./reading_atoms.md#parts-of-any-shape) that `with` takes. It makes a reader for
 each call; to decode many documents, make it once, and give it to `decode_with` as the first
 argument. `decode` uses `r_any`:
@@ -151,10 +145,10 @@ argument. `decode` uses `r_any`:
 import { decode, decode_with, r_any } from 'cbor-atoms/decoder.js'
 
 let u8 = Uint8Array.of(0xc7, 1)
-decode(u8, { tag: z => z[2] })   // 1
+decode(u8, { tag: z => z.body })   // 1
 
-const r_untagged = r_any.with({ tag: z => z[2] })
-decode_with(r_untagged, u8)      // 1
+const r_untagged = r_any.with({ tag: z => z.body })
+decode_with(r_untagged, u8)        // 1
 ```
 
 Any [reading atom](./reading_atoms.md) for one item works too:
@@ -289,7 +283,10 @@ for await (let [is_cbor, u8] of iter_atoms(source))
   [Parts of any shape](./reading_atoms.md#parts-of-any-shape).
 - Invalid UTF-8 is replaced with U+FFFD. Each chunk of a text string must be valid on its
   own, so a character split between two is replaced too.
+- Bad content of a tag is not refused: see [Tags](#tags).
 - Duplicate map keys are not refused: see [Duplicate keys](#duplicate-keys).
+- Limit the size of input that you don't trust. The keys of a map can be chosen so that a `Map` is slow
+  to build, bignums most of all in V8, the engine of Node.js and Chrome: 1 MB of them took 22 seconds.
 
 To see what is in a document, also a malformed one, print it with
 [`diag`](./diagnostics.md).

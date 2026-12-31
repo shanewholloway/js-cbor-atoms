@@ -12,8 +12,8 @@ import {
 } from '../../src/tags.js'
 import { prop, any_bigint, be_bytes, date, decoded, js_value, U64_MAX } from './arbitraries.js'
 
-const add = by_tag(lut_basic, lut_date, lut_byte_encodings, lut_typed_array, [[24, rtag_cbor], [37, rtag_uuid], [63, rtag_cbor_seq]]), at_once = z => add(z).tval
-const r_values = r_any_std.with({ tag: at_once })
+const add = by_tag(lut_basic, lut_date, lut_byte_encodings, lut_typed_array, [[24, rtag_cbor], [37, rtag_uuid], [63, rtag_cbor_seq]])
+const r_values = r_any_std.with({ tag: add, tag_error(err) { throw err } })
 /** Both ways to read a tag: by the table, and by hand. */
 function both(atom, rtag) {
   const u8 = flat_bytes(atom), a = cbor_cursor(u8), b = cbor_cursor(u8)
@@ -110,8 +110,10 @@ export const pairs = {
       assert.expect([...v], [...new Map(entries)])
     }
   }),
-  'tag 275: any text keys, with the last of duplicates': prop(fc.array(fc.tuple(fc.string({ unit: 'binary', maxLength: 2 }), text_value)), entries => {
-    for (const v of both(tag_text_map(entries, text), rtag_text_map)) {
+  'tag 275: any text keys, but no duplicates': prop(fc.array(fc.tuple(fc.string({ unit: 'binary', maxLength: 2 }), text_value)), entries => {
+    const atom = tag_text_map(entries, text)
+    if (new Map(entries).size < entries.length) return void assert.throws(() => both(atom, rtag_text_map), TypeError)
+    for (const v of both(atom, rtag_text_map)) {
       assert.equal(Object.getPrototypeOf(v), Object.prototype)
       assert.expect(v, Object.fromEntries(entries))
     }
@@ -124,7 +126,7 @@ export const pairs = {
       const v = new T(raw.slice(0, raw.length - raw.length % T.BYTES_PER_ELEMENT).buffer)
       for (const z of both(tag_typed_array(v), rtag_typed_array)) {
         assert.equal(Object.getPrototypeOf(z), T.prototype)
-        assert.expect(new Uint8Array(z.buffer), new Uint8Array(v.buffer))
+        assert.expect(new Uint8Array(z.buffer, z.byteOffset, z.byteLength), new Uint8Array(v.buffer))
       }
     }),
 }

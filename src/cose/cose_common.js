@@ -1,7 +1,6 @@
-import { U8, _u8, _type_error, I } from '../codec_common.js'
+import { U8, _u8, _type_error, _is_plain, I } from '../codec_common.js'
 import { flat_bytes, tag, h_arr3, h_arr4, v_null, int, text, bytes, map } from '../encoder_core.js'
-import { cbor_cursor, r_peek, r_tag, r_end, decode_with, r_any_std } from '../decoder_core.js'
-import { Tag } from '../tags.js'
+import { cbor_cursor, r_peek, r_tag, r_end, decode_with, r_any_std, Tag } from '../decoder_core.js'
 
 /** @import { CBOR_Atom } from '../encoder_core.js' */
 
@@ -120,16 +119,18 @@ function _unique_map(z) {
 }
 
 /**
- * Whether a map has a key twice, anywhere in what a reader gave: also in keys, and in tags. Each
- * has `dups` then. A loop, as nesting is not limited. A Set, as a reader with tag functions of the
- * caller may give the same object in several places, or inside itself.
+ * Whether a map has a key twice, anywhere in what a reader gave: also in keys, in a `Tag`, and in
+ * the Sets, Maps and plain objects that tags are converted to. Each has `dups` then. A loop, as
+ * nesting is not limited. A Set, as a reader with tag functions of the caller may give the same
+ * object in several places, or inside itself.
  * @type {(z: any) => boolean}
  */
 function has_dups(z) {
   let todo = new Set([z])
   for (let v of todo) { // also visits those that are added
-    if (v instanceof Tag) todo.add(/** @type {any} */ (v).body)
-    else if (v instanceof Map || Array.isArray(v)) {
+    if (v instanceof Tag) v = [v.body]
+    else if (_is_plain(v)) v = Object.values(v) // before `dups`, which may be a key of the data
+    if (v instanceof Map || v instanceof Set || Array.isArray(v)) {
       if (/** @type {any} */ (v).dups) return true
       for (let e of v) if ('object' === typeof e) todo.add(e) // for a map, its pairs, as arrays
     }
@@ -144,13 +145,15 @@ function has_dups(z) {
 const _no_dups = z => has_dups(z) ? _refuse('duplicate label') : z
 
 /**
- * Header map, whose labels must be integers or text, RFC 9052 §1.5
+ * Header map, whose labels must be integers or text, RFC 9052 §1.5. Readers give an integer as a
+ * bigint only beyond 54 bits: a smaller one was a bignum, and is not the same label as the number. A
+ * larger bignum can't be told from an integer after `decode`, so it is accepted as one.
  * @type {(z: any) => COSE_Headers}
  */
 function _headers(z) {
   if (!(z instanceof Map)) _type_error()
   for (let k of z.keys())
-    if ('string' !== typeof k && 'bigint' !== typeof k && !Number.isInteger(k)) _type_error()
+    if ('bigint' === typeof k ? k === BigInt.asIntN(54, k) : 'string' !== typeof k && !Number.isInteger(k)) _type_error()
   return z
 }
 

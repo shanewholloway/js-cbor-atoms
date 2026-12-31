@@ -33,6 +33,10 @@ export const DUPS_INSIDE = [
   twice, map_(1, 1, 1, 2), map(1, 1, from_hex('1801'), 1), map(1, 1, 1, 2, 1, 3), map(3, twice), array(0, twice), array(array(twice, 0)),
   map(twice, 0), map(array(twice), 0), map(0, 0, map(map(twice, 0), 0), 0), // in keys
   tag(6, twice), tag(275, map(utf8_text('a'), 1, utf8_text('a'), 1)), tag(6, tag(258, array(twice))), map(tag(6, twice), 0),
+  tag(259, twice), tag(258, array(0, twice)), tag(275, map(utf8_text('a'), twice)), // and in what `decode` converts these to
+  map(tag(259, twice), 0), map(tag(258, array(twice)), 0), map(tag(275, map(utf8_text('a'), twice)), 0),
+  tag(258, array(tag(275, map(utf8_text('a'), tag(259, map(0, array(tag(258, array(twice))))))))),
+  tag(259, map(tag(258, array(tag(275, map(utf8_text('dups'), twice)))), 0)), tag(275, map(1, twice)), tag(258, twice),
   map(0, twice, 1, 0), array(map(), map(1, 1), tag(6, map(1, array(map(2, twice))))),
 ]
 /**

@@ -36,7 +36,7 @@ export const round_trips = {
   }),
   'detached': prop(alg, u8_of(0, 300), options, async (alg, payload, { kid, aad }) => {
     const { message, ciphertext } = await cose_encrypt0(alg, key, payload, { kid, aad, detached: true })
-    assert.equal(rtag_cose_encrypt0(decode_with(r_any_std, message)[2]).ciphertext, null)
+    assert.equal(rtag_cose_encrypt0(decode_with(r_any_std, message).body).ciphertext, null)
     assert.expect((await cose_decrypt0(alg, key, message, { aad, ciphertext })).verified, payload)
   }),
 }

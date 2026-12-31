@@ -81,35 +81,24 @@ rtag_typed_array(r_bytes(c), n)   // Float32Array [1.5]
 
 ## Data of any shape
 
-`decode` and the `r_any` readers of `cbor-atoms/decoder.js` give every tag as a `Tag`:
-
-| | |
-|---|---|
-| `tag` | the tag number |
-| `tval` | what it stands for, by the decoder of its number; without one, `['tag', n, content]` |
-| `body` | the content, as it was read |
-
-They have the decoders in the table above, but not those of [21, 22, 23, 33 and 34](#base64-and-base16), [24 and 63](#embedded-cbor),
-[37](#uuids), [100 and 1004](#dates-without-a-time), and 55799:
+`decode` and `r_any` of `cbor-atoms/decoder.js` convert the tags in the table above, but not
+[21, 22, 23, 33 and 34](#base64-and-base16), [24 and 63](#embedded-cbor), [37](#uuids),
+[100 and 1004](#dates-without-a-time), and 55799:
 
 ```js
 import { encode } from 'cbor-atoms/encoder.js'
 import { decode } from 'cbor-atoms/decoder.js'
 
-let [date, big] = decode(encode([new Date(0), 2n ** 70n]))
-date.tval   // 1970-01-01T00:00:00.000Z
-big.tval    // 1180591620717411303424n
+decode(encode([new Date(0), 2n ** 70n]))   // [1970-01-01T00:00:00.000Z, 1180591620717411303424n]
 ```
 
-The content is converted when you first read `tval`, and the result is kept. To tell a tag from other
-values, import the class: `v instanceof Tag`. `r_any_std` and `r_any_basic` give no `Tag`, but
-`['tag', n, content]`.
+Any other tag stays a `Tag`, with its number as `tag`, and its content as `body`. So does a tag
+[directly around another](#nested-tags). To tell one from other
+values, import the class: `v instanceof Tag`. `r_any_std` and `r_any_basic` give every tag so.
 
-`encode` of `encoder.js` writes a `Tag` again, by `tag_any`, from its `tag` and `body`, whether or not it has a
-decoder. Its `tval` is not used, so a change to a `Date` there is not written. But what is inside a
-`tval`, such as a `Map` in an object, may be shared with the `body`, and for
-[tag 259](#maps-with-keys-of-any-type) the `tval` is the `body` itself: changes to those are written.
-The `body` is written [without a tag of its own](./encoding.md#the-content-of-a-tag).
+`encode` of `encoder.js` writes a `Tag` again, by `tag_any`, from its `tag` and `body`. To make one, use
+`new Tag(n, body)`. But values that were converted don't tell which tag they had: see
+[Decoded values](./encoding.md#decoded-values).
 
 To choose the tags, make a [reader](./reading_atoms.md#parts-of-any-shape) whose `tag` function is
 from `by_tag`. It takes any number of tables, each an array of pairs of a tag number and a decoder;
@@ -125,36 +114,68 @@ import { by_tag, lut_basic, lut_date, rtag_cbor } from 'cbor-atoms/tags.js'
 const r_mine = r_any_std.with({
   tag: by_tag(lut_basic, lut_date, [[24, rtag_cbor]]),
 })
-r_mine(cbor_cursor(Uint8Array.of(0xd8, 100, 1))).tval   // Temporal.PlainDate 1970-01-02
+r_mine(cbor_cursor(Uint8Array.of(0xd8, 100, 1)))   // Temporal.PlainDate 1970-01-02
 ```
 
-A decoder is called with the content and the tag number. Tags inside the content are not
-converted, but have a `tval` of their own. Use a `BigInt` for tag numbers above 2^53 - 1.
+A decoder is called with the content and the tag number. Tags are converted from the inside out, so
+those in an array or map in the content are already. Use a `BigInt` for tag numbers above 2^53 - 1.
 
-### Converting at once
+### Nested tags
 
-To have the values in place of the tags, read `tval` at once. Tags are then converted
-from the inside out:
+Of tags directly around each other, only the innermost is converted. Those around it stay a `Tag`,
+without an `error`, even if they have a decoder. Where you expect such tags, convert them by hand:
+`v.tag_decode()` calls the decoder that the reader has for the tag, with the `body`.
 
 ```js
-import { decode_with, r_any, as_tag_common } from 'cbor-atoms/decoder.js'
-import { encode } from 'cbor-atoms/encoder.js'
+import { decode, Tag } from 'cbor-atoms/decoder.js'
 
-const r_values = r_any.with({ tag: z => as_tag_common(z).tval })
-
-decode_with(r_values, encode([new Date(0)]))   // [1970-01-01T00:00:00.000Z]
+let v = decode(Uint8Array.of(0xd9, 1, 3, 0xd9, 1, 3, 0xa0))   // Tag {tag: 259, body: Map {}}
+if (v instanceof Tag && 259 === v.tag) v = v.tag_decode()     // Map {}
 ```
 
-But then one tag with bad content throws, and you get nothing of the document.
+It converts only that one tag, each time that you call it, and changes nothing in `v`. When the `body` is
+a `Tag` too, convert that first. For a tag without a decoder, it gives the `Tag` itself. Use the `body` of
+those, as for tag 55799, which only marks its content as CBOR:
+
+```js
+import { encode, flat_bytes, tag_self_describe } from 'cbor-atoms/encoder.js'
+import { decode, Tag } from 'cbor-atoms/decoder.js'
+
+let v = decode(flat_bytes(tag_self_describe(encode.enc({a: 1}))))   // Tag {tag: 55799, body: {a: 1}}
+if (v instanceof Tag && 55799 === v.tag) v = v.body                 // {a: 1}
+```
+
+Don't convert all levels of input that you don't trust in a loop. With `lut_byte_encodings`, tags 21 to
+23 directly inside 33 or 34 can make the data larger at each level, so that some 150 bytes grow to
+many megabytes. Convert only the tags that you expect.
 
 ## Bad content
 
-The decoders, and so `tval`, throw for content they cannot convert:
+The decoders throw for content they cannot convert:
 
 | error | when |
 |---|---|
 | `TypeError` | content of the wrong type, such as text where bytes should be; or not a URL |
 | `RangeError` | the value is not valid; or the decoder is not for that tag number |
+
+`by_tag`, and so `decode`, catches it. The tag then stays a `Tag`, with what was thrown as its `error`, and
+you get the rest of the document. To decide otherwise, give the reader a `tag_error`: it is called with
+the error and the `Tag`, and what it returns, anything but a function, is used in place of the tag. If it
+throws, reading stops:
+
+```js
+import { decode, r_any } from 'cbor-atoms/decoder.js'
+
+const r_strict = r_any.with({ tag_error(err) { throw err } })
+
+decode(u8, { tag_error: (err, tag) => { console.warn(tag.tag, err); return tag } })   // logs
+```
+
+A tag without a decoder is not an error, nor is one directly around another tag.
+
+`v.tag_decode()` throws for bad content again. A copy of a `Tag` by `structuredClone`, or
+`postMessage`, is a plain object with its `tag`, `body` and `error`: it is no `Tag` any more, and
+`encode` writes it as an object.
 
 `rtag_cbor` and `rtag_cbor_seq` also throw `SyntaxError`, as `decode` does. So do
 [`rtag_base64url_text` and `rtag_base64_text`](#base64-and-base16), for text that they cannot read.
@@ -219,8 +240,7 @@ flat_bytes(tag_bignum(5n))         // 05
 flat_bytes(tag_bignum(2n ** 64n))  // c2 49 01 00 00 00 00 00 00 00 00
 ```
 
-So when you read a field that may hold either, don't expect a tag: `v instanceof Tag ? v.tval : v` gives a
-number, or a `BigInt` above 2^53 - 1 and for any tagged value.
+`decode` gives a number, or a `BigInt` above 2^53 - 1 and for any tagged value.
 
 `rtag_bignum` accepts leading zeros and empty bytes, which is 0.
 
@@ -233,7 +253,7 @@ It is not in `lut_basic`, because formats such as COSE need the exact original b
 example to verify a signature over them. Add it where yours does not:
 `by_tag(lut_basic, [[24, rtag_cbor]])`.
 
-Tags inside the embedded item are `['tag', n, content]`. To have a `Tag` there too, decode the bytes with the
+Tags inside the embedded item are a `Tag`, not converted. To convert them too, decode the bytes with the
 same reader:
 
 ```js
@@ -243,11 +263,11 @@ import { decode_with, r_any, by_tag, lut_basic } from 'cbor-atoms/decoder.js'
 const r_mine = r_any.with({
   tag: by_tag(lut_basic, [[24, u8 => decode_with(r_mine, u8)]]),
 })
-let z = decode_with(r_mine, flat_bytes(tag_cbor(encode(new Date(0)))))
-z.tval.tval   // 1970-01-01T00:00:00.000Z
+decode_with(r_mine, flat_bytes(tag_cbor(encode(new Date(0)))))   // 1970-01-01T00:00:00.000Z
 ```
 
-The positions in a `SyntaxError` from `rtag_cbor` are in the embedded bytes, so give
+CBOR that is malformed in there is [bad content](#bad-content) of the tag, so the `Tag` stays, with its
+bytes. The positions in a `SyntaxError` from `rtag_cbor` are in the embedded bytes, so give
 [`cbor_explain`](./reading_atoms.md#errors-and-limits) those, not the whole input.
 
 ### Sequences
@@ -279,7 +299,7 @@ import { decode } from 'cbor-atoms/decoder.js'
 const encode = bind_encoder({ __proto__: by_typenames, obj_types: [...obj_types, [Set, tag_set]] })
 
 let u8 = encode(new Set(['a', 'b']))   // d9 01 02 82 61 61 61 62
-decode(u8).tval                        // Set {'a', 'b'}
+decode(u8)                             // Set {'a', 'b'}
 ```
 
 When you know the shape, give the encoder of the items, as for `array`: `tag_set(v, int)`.
@@ -289,9 +309,8 @@ Items that JavaScript can't tell apart, such as duplicates, which are not valid,
 1.0, are merged silently by `rtag_set`, as duplicate keys are in maps. Objects are compared by
 identity, so arrays, maps, byte strings and tags are never merged, even with the same content.
 
-Readers give some other items as an array too: an unassigned simple value, with `r_any_std` a tag,
-and with `r_any_basic` also a string in chunks. None is valid as the content of tag 258, but
-`rtag_set` cannot tell, and gives a set of the parts.
+Readers give an unassigned simple value as an array too, and `r_any_basic` also a string in chunks.
+Neither is valid as the content of tag 258, but `rtag_set` cannot tell, and gives a set of the parts.
 
 ## Maps with keys of any type
 
@@ -309,16 +328,14 @@ import { decode } from 'cbor-atoms/decoder.js'
 const encode = bind_encoder({ __proto__: by_typenames, obj_types: [...obj_types, [Map, tag_map]] })
 
 let u8 = encode(new Map([['a', 1]]))   // d9 01 03 a1 61 61 01
-decode(u8).tval                        // Map {'a' => 1}
+decode(u8)                             // Map {'a' => 1}
 ```
 
 When you know the shape, give the encoders of the keys and the values, as for `map`:
 `tag_map(v, int, text)`, or `tag_map(v, int)` when one is for both.
 
 `rtag_map` gives the `Map` that the reader built, with its [`dups`](./decoding.md#duplicate-keys) when a
-key is repeated, and throws `TypeError` for anything else. It is not a copy: the `tval` of the `Tag` is
-its `body`, so `encode` writes what you change in it. Only this map: a tag on a map inside it is
-a `Tag` of its own.
+key is repeated, and throws `TypeError` for anything else.
 
 ## Maps with text keys
 
@@ -331,21 +348,19 @@ import { encode } from 'cbor-atoms/encoder.js'
 import { decode } from 'cbor-atoms/decoder.js'
 
 let u8 = encode({a: 1})   // d9 01 13 a1 61 61 01
-decode(u8).tval           // {a: 1}
-decode(u8).body           // Map {'a' => 1}
+decode(u8)                // {a: 1}
 ```
 
-Only the map in the tag is converted: the maps inside it are a `Map`, or a `Tag` when they have the
-tag too. See [Objects as they were](./decoding.md#objects-as-they-were) to convert every level.
+Only the map in the tag is converted: the maps inside it are a `Map`, unless they have the tag too.
 
 When you know the shape, give the encoder of the values: `tag_text_map(v, int)`. It takes what `map`
 takes, and converts keys to text rather than check them. So 1 becomes `'1'`, and is written twice
 if `'1'` is a key too, which is not valid.
 
 `rtag_text_map` takes a `Map`, as every reader gives, and throws `TypeError` for anything else, and
-for a key that is not text, also one in chunks from `r_any_basic`. As for any object, integer-like
-keys move to the front. The last of [duplicate keys](./decoding.md#duplicate-keys) wins; the `body` of
-the `Tag` has them all, as its `dups`.
+for a key that is not text, also one in chunks from `r_any_basic`, or that is
+[repeated](./decoding.md#duplicate-keys). `decode` then leaves the `Tag`, whose `body` is the `Map`, with
+all pairs as its `dups`. As for any object, integer-like keys move to the front.
 
 ## URLs
 
@@ -388,10 +403,10 @@ import { tag_base64url, tag_base64url_text } from 'cbor-atoms/tags.js'
 const r_mine = r_any.with({ tag: by_tag(lut_basic, lut_byte_encodings) })
 
 let u8 = flat_bytes(tag_base64url(Uint8Array.of(1, 2)))   // d5 42 01 02
-decode_with(r_mine, u8).tval                              // 'AQI'
+decode_with(r_mine, u8)                                   // 'AQI'
 
 u8 = flat_bytes(tag_base64url_text('AQI'))                // d8 21 63 41 51 49
-decode_with(r_mine, u8).tval                              // Uint8Array [1, 2]
+decode_with(r_mine, u8)                                   // Uint8Array [1, 2]
 ```
 
 The decoders are not in `lut_basic`, so `decode` leaves these tags as they are: add
@@ -400,8 +415,8 @@ The decoders are not in `lut_basic`, so `decode` leaves these tags as they are: 
 Tags 21, 22 and 23 may be around any item, and are then for all the byte strings in it, except those
 in another of these tags. To write that, use the header of the tag: `[tag(21), array(list, bytes)]`,
 with `tag`, `array` and `bytes` of `encoder_core.js`. But the decoders only take a byte string: they
-don't look inside arrays or maps, so `tval` throws `TypeError` for those. Use the `body` of the `Tag`
-instead.
+don't look inside arrays or maps. Those are left as the `body` of the `Tag`, with a `TypeError` as its
+`error`.
 
 To have `encode` write every `Uint8Array` with one of these tags, add `[Uint8Array, tag_base64url]`
 to your `obj_types`.
@@ -412,20 +427,24 @@ tag for text that is hex.
 
 `rtag_base64url_text` and `rtag_base64_text` read what `Uint8Array.fromBase64` does. That includes some
 text that RFC 8949 calls invalid: with spaces or line breaks, with padding bits that are not 0, base64
-without its padding, and base64url with padding. So different texts may give the same bytes: the
-`body` of the `Tag` has the exact text. They throw `SyntaxError` for the wrong alphabet, a last block of
+without its padding, and base64url with padding. So different texts may give the same bytes. If you
+need the exact text, leave these two decoders out. They throw `SyntaxError` for the wrong alphabet, a last block of
 one character, and padding of the wrong length.
 
 ## Typed arrays
 
 These are the tags of [RFC 8746][]. `tag_typed_array` writes the bytes in the order of the host,
-without copying them. `rtag_typed_array` reads either order, and always copies, so the result
-does not share memory with the input, and it does not matter where in the input the bytes start.
-Tag 68 gives a `Uint8ClampedArray`.
+without copying them. `rtag_typed_array` reads either order. Tag 68 gives a `Uint8ClampedArray`.
+
+The result may share memory with the input, as [byte strings](./decoding.md#tags) do, so do not change
+the input while you use it. Arrays with elements of one byte always do. Those with wider elements are
+copied when they are in the other byte order, or start where JavaScript can't have such an array. That
+depends on what is before them, so it may differ from one document to the next. To be sure of a copy,
+`slice()` it. If you need its `buffer`, use its `byteOffset` and `byteLength` too.
 
 It throws `RangeError` when the length is not a multiple of the element size, and for tags that
 have no JavaScript type: 76, which is reserved, and 83 and 87, for 128-bit floats.
-`lut_typed_array` leaves those three out, so their `tval` is `['tag', n, content]`.
+`lut_typed_array` leaves those three out, so they stay a `Tag`, without an `error`.
 
  [`Temporal`]: https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Temporal
  [Tag 258]: https://github.com/input-output-hk/cbor-sets-spec/blob/master/CBOR_SETS.md

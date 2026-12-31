@@ -7,7 +7,7 @@ import { encode, flat_bytes, map } from '../../src/encoder_core.js'
 import { encode_tagged as encode_tags } from '../../src/encoder.js'
 import decode_map, {
   decode, decode_with, iter_decode, iter_decode_with, cbor_cursor, r_any_basic, r_any, r_any_std,
-  r_head, r_int, r_text, r_array, r_map, r_pairs, r_skip, as_map, as_obj, as_tag_common, Tag,
+  r_head, r_int, r_text, r_array, r_map, r_pairs, r_skip, as_map, as_obj, Tag, bigtag,
 } from '../../src/decoder.js'
 
 // Read every document with the iterator
@@ -16,16 +16,13 @@ const all_map = u8 => [...iter_decode(u8)]
 
 const U8 = (...bytes) => Uint8Array.from(bytes)
 
-/** With tags, also in arrays, converted by their `tval`; so to an array when there is no decoder. */
-const converted = v => v instanceof Tag ? converted(v.tval) : Array.isArray(v) ? v.map(converted) : v
-
 // docs/decoding.md has the same: maps as objects, at every level
 const as_objs = v =>
   v instanceof Map ? Object.fromEntries([...v].map(([k, x]) => [k, as_objs(x)]))
   : Array.isArray(v) ? v.map(as_objs) : v
 
 const cases = table => Object.fromEntries(Object.entries(table).map(
-  ([h, want]) => [h, () => expect(converted(decode_map(from_hex(h))), want)]))
+  ([h, want]) => [h, () => expect(decode_map(from_hex(h)), want)]))
 
 // Malformed however it is read
 const rejects = (...hexes) => Object.fromEntries(hexes.map(h => [h, () => {
@@ -53,8 +50,8 @@ const VALUES = {
   'c074323031332d30332d32315432303a30343a30305a': new Date('2013-03-21T20:04:00Z'),
   'c11a514b67b0': new Date(1363896240000),
   'c1fb41d452d9ec200000': new Date(1363896240500),
-  'd74401020304': ['tag', 23, U8(1, 2, 3, 4)],
-  'd818456449455446': ['tag', 24, U8(0x64, 0x49, 0x45, 0x54, 0x46)],
+  'd74401020304': new Tag(23, U8(1, 2, 3, 4)),
+  'd818456449455446': new Tag(24, U8(0x64, 0x49, 0x45, 0x54, 0x46)),
   'd82076687474703a2f2f7777772e6578616d706c652e636f6d': new URL('http://www.example.com'),
   '40': U8(),
   '4401020304': U8(1, 2, 3, 4),
@@ -73,7 +70,7 @@ export const appendix_a = Object.fromEntries(vectors.map(({ hex, decoded, ...res
     const err = assert.throws(() => decode_map(u8))
     assert.ok(err.constructor === THROWS[hex], `unexpected ${err.name}: ${err.message}`)
   } else if (Object.hasOwn(VALUES, hex)) {
-    expect(converted(decode_map(u8)), VALUES[hex])
+    expect(decode_map(u8), VALUES[hex])
   } else {
     assert.ok(decoded !== undefined, `no expected value for ${hex} ${rest.diagnostic}`)
     expect(as_objs(decode_map(u8)), decoded) // upstream writes maps as objects
@@ -120,10 +117,10 @@ export const strings = {
 }
 
 export const tags_and_specials = cases({
-  'd9d9f700': ['tag', 55799, 0],
-  'da0001000000': ['tag', 65536, 0],
-  'db000000000000000600': ['tag', 6, 0], 'db000000000000000105': new Date(5000),
-  'dbffffffffffffffff00': ['tag', 2n ** 64n - 1n, 0],
+  'd9d9f700': new Tag(55799, 0),
+  'da0001000000': new Tag(65536, 0),
+  'db000000000000000600': new Tag(6, 0), 'db000000000000000105': new Date(5000),
+  'dbffffffffffffffff00': new Tag(2n ** 64n - 1n, 0),
   'e0': ['simple', 0], 'f3': ['simple', 19], 'f820': ['simple', 32],
 })
 
@@ -145,10 +142,10 @@ export const containers = cases({
   'a1f7f7': new Map([[undefined, undefined]]),
   'a1810102': new Map([[[1], 2]]), // any item can be a key
   'bf0180a0f5ff': new Map([[1, []], [new Map(), true]]),
-  'c6f7': ['tag', 6, undefined],
-  '9fc6f7ff': [['tag', 6, undefined]],
-  'c6c78101': ['tag', 6, ['tag', 7, [1]]],
-  '82c60102': [['tag', 6, 1], 2],
+  'c6f7': new Tag(6, undefined),
+  '9fc6f7ff': [new Tag(6, undefined)],
+  'c6c78101': new Tag(6, new Tag(7, [1])),
+  '82c60102': [new Tag(6, 1), 2],
   // wider counts
   '990001f6': [null], '9a00000001f6': [null],
   'b801f5f4': new Map([[true, false]]), 'b90001f5f4': new Map([[true, false]]),
@@ -312,23 +309,48 @@ const BAD_TAGS = {
   'd8206161': TypeError, 'd8411a05f5e100': TypeError, 'd84143010203': RangeError,
 }
 export const tags = {
-  'common tags have a tval from decode, iter_decode and r_any'() {
+  'common tags are converted by decode, iter_decode and r_any'() {
     const v = [new Date(1500), new URL('http://a.example/'), 2n ** 70n, -(2n ** 70n), Float32Array.of(1.5), Uint8Array.of(1)]
     const u8 = encode_tags(v)
-    for (const got of [decode(u8), decode_with(r_any, u8), ...iter_decode(u8)]) expect(got.map(converted), v)
-    expect(decode(encode_tags({ a: { b: new Date(0) } })).tval.a.tval.b.tval, new Date(0))
+    for (const got of [decode(u8), decode_with(r_any, u8), ...iter_decode(u8)]) expect(got, v)
+    expect(decode(encode_tags({ a: { b: new Date(0) } })), { a: { b: new Date(0) } })
   },
   'tag 24, and others that are not common, stay as they are'() {
-    expect(decode(from_hex('82d8184101c601')).map(v => v.tval), [['tag', 24, U8(1)], ['tag', 6, 1]])
+    expect(decode(from_hex('82d8184101c601')), [new Tag(24, U8(1)), new Tag(6, 1)])
   },
-  'bad content of a common tag throws only from tval'() {
+  'a common tag with bad content stays a Tag, with the error'() {
     for (const [h, ErrorType] of Object.entries(BAD_TAGS)) {
       const u8 = from_hex(h)
       for (const v of [decode(u8), ...iter_decode(u8), decode_with(r_any, u8)]) {
-        expect(['tag', v.tag, v.body], decode_with(r_any_std, u8))
-        assert.throws(() => v.tval, ErrorType, h)
+        assert.ok(v instanceof Tag && v.error instanceof ErrorType, h)
+        expect(new Tag(v.tag, v.body), decode_with(r_any_std, u8))
       }
     }
+  },
+  'and the rest of the document is there'() {
+    for (const h of Object.keys(BAD_TAGS)) {
+      const [a, bad, m, d] = decode(from_hex('8401' + h + 'a1' + h + h + 'c100'))
+      assert.ok(1 === a && bad.error && [...m.keys()][0].error && [...m.values()][0].error)
+      expect(d, new Date(0))
+    }
+  },
+  'tag_error is an option of decode and iter_decode'() {
+    for (const [h, ErrorType] of Object.entries(BAD_TAGS)) {
+      const u8 = from_hex(h), boom = { tag_error(err) { throw err } }
+      for (const fn of [() => decode(u8, boom), () => [...iter_decode(u8, boom)], () => decode_with(r_any.with(boom), u8)]) assert.throws(fn, ErrorType, h)
+      expect(decode(u8, { tag_error: (err, z) => [err instanceof ErrorType, z.tag] }), [true, decode_with(r_any_std, u8).tag])
+    }
+  },
+  'no content of a tag makes decode throw'() {
+    const items = ['00', '20', '1bffffffffffffffff', '40', '4101', '48' + '00'.repeat(8), '60', '6161', '7f6161ff', '80', '820102', '81a0', 'a0', 'a10102', 'a1616101',
+      'a201020103', 'a2616101616102', 'bfff', 'c100', 'c0f6', 'd82061' + '61', 'd9010280', 'd90103a0', 'd90113a0', 'd90113a10102', 'c1fb7ff8000000000000', 'c600',
+      'e0', 'f820', 'f4', 'f6', 'f7', 'f97c00', 'f97e00', 'fb7fefffffffffffff']
+    for (const n of [...Array(300).keys(), 1004, 55799, 2n ** 64n - 1n]) for (const item of items) {
+      const u8 = flat_bytes(bigtag(n), from_hex(item))
+      const v = decode(u8)
+      if (v instanceof Tag) assert.equal(v.tag, n)
+    }
+    for (const h of ['c1', 'c1ff', 'd90102ff', 'd90113a161']) assert.throws(() => decode(from_hex(h), { tag_error: () => 0 }), SyntaxError)
   },
 }
 
@@ -338,7 +360,7 @@ export const readers = {
     expect(as_objs(decode(encode(NESTED))), { a: { b: [1, { c: 2 }] } })
   },
   'kw chooses what is built, as with() does, for this call only'() {
-    const u8 = from_hex('a16161c67f61616162ff'), want = new Map([['a', 'ab']]), kw = { tag: z => z[2] }
+    const u8 = from_hex('a16161c67f61616162ff'), want = new Map([['a', 'ab']]), kw = { tag: z => z.body }
     for (const got of [decode(u8, kw), ...iter_decode(u8, kw), decode_with(r_any_std, u8, kw), ...iter_decode_with(r_any_std, u8, kw)])
       expect(got, want)
     for (const none of [undefined, null]) {
@@ -348,12 +370,10 @@ export const readers = {
     assert.equal(decode(u8).get('a').tag, 6)
   },
   'kw keeps the rest of the reader'() {
-    expect(decode(encode_tags(new Map([['a', new Date(0)]])), { text: null }).get('a').tval, new Date(0))
+    expect(decode(encode_tags(new Map([['a', new Date(0)]])), { text: null }).get('a'), new Date(0))
   },
-  'plain objects come back as they were, by tval at once'() {
-    const v = { a: { b: [1, { c: new Date(0) }] }, d: {} }, kw = { tag: z => as_tag_common(z).tval }
-    expect(decode(encode_tags(v), kw), v)
-    expect(decode(encode_tags({ a: new Map([['b', {}]]) }), kw), { a: new Map([['b', {}]]) }) // but a Map stays one
+  'plain objects come back as they were'() {
+    for (const v of [{ a: { b: [1, { c: new Date(0) }] }, d: {} }, { a: new Map([['b', {}]]) }]) expect(decode(encode_tags(v)), v)
   },
   'kw throws TypeError for a reader without with()'() {
     assert.throws(() => decode_with(r_int, U8(1), {}), TypeError)
@@ -378,12 +398,12 @@ export const readers = {
     }
   },
   'a tag can convert its content'() {
-    const fn = one({ tag: z => 1 === z[1] ? new Date(z[2] * 1000) : z })
+    const fn = one({ tag: z => 1 === z.tag ? new Date(z.body * 1000) : z })
     expect(all(fn, from_hex('c100c200')).map(v => v instanceof Date ? v.getTime() : v),
-      [0, ['tag', 2, 0]])
+      [0, new Tag(2, 0)])
   },
   'a break is rejected inside a tag that is unwrapped'() {
-    const fn = one({ tag: z => z[2] })
+    const fn = one({ tag: z => z.body })
     expect(all(fn, from_hex('c1019fc102ffc180c19f03ff')), [1, [2], [], [3]])
     for (const h of ['c1ff', 'c1ff01', '9fc1ffff', '9fc1ff01ff', 'c1c2ff01'])
       assert.throws(() => all(fn, from_hex(h)), SyntaxError, `${h} should throw SyntaxError`)
@@ -450,10 +470,10 @@ export const dups = {
     for (const h of ['a201020103', 'a4010203046161050106', 'a3616101616102616102'])
       assert.equal(assert.hex(flat_bytes(map(decode(from_hex(h)).dups, encode.enc))), h)
   },
-  'with tag 275, are in the body'() {
+  'with tag 275, are bad content, so in the body'() {
     const v = decode(from_hex('d90113a2616101616102'))
+    assert.ok(v instanceof Tag && v.error instanceof TypeError)
     expect(v.body.dups, [['a', 1], ['a', 2]])
-    expect(v.tval, { a: 2 })
   },
 }
 

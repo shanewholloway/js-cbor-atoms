@@ -6,7 +6,7 @@ import examples from '../vectors/cose_examples.json' with {type: 'json'}
 import * as assert from '../assert.js'
 import { from_hex } from '../cbor.js'
 import { encode, flat_bytes } from '../../src/encoder_core.js'
-import { decode_with, r_any_std } from '../../src/decoder_core.js'
+import { decode_with, r_any_std, Tag } from '../../src/decoder_core.js'
 import { tag_cose_mac0, rtag_cose_mac0, cose_mac0, cose_verify_mac0 } from '../../src/cose/tag_17_COSE_Mac0.js'
 import { tag_cose_sign1, rtag_cose_sign1, cose_verify1 } from '../../src/cose/tag_18_COSE_Sign1.js'
 
@@ -151,9 +151,9 @@ export const created_the_same = tests_for(async ({ u8, alg, jwk, payload }) => {
 })(passes.filter(p => { const m = examples[p].input.mac0; return m && !m.unprotected && !m.countersign && !m.countersign0 }))
 
 export const written_back_the_same = tests_for(({ u8, rtag, tag, n }) => {
-  const z = decode_with(r_any_std, u8), untagged = z.length === 4
-  if (!untagged) assert.equal(z[1], n)
-  const again = flat_bytes(tag(rtag(untagged ? z : z[2]), encode.enc))
+  const z = decode_with(r_any_std, u8), untagged = !(z instanceof Tag)
+  if (!untagged) assert.equal(z.tag, n)
+  const again = flat_bytes(tag(rtag(untagged ? z : z.body), encode.enc))
   assert.bytes(untagged ? again.subarray(1) : again, assert.hex(u8))
 })(passes)
 

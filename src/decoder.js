@@ -3,29 +3,34 @@ import { as_tag_common } from './tags.js'
 
 /** @import { CBOR_AnyResults } from './decoder_core.js' */
 
-// Any item or document. Tags are a `Tag`, with a `tval` that converts the common ones: to
-// a Date, URL, BigInt, Set, Map, object or typed array.
+// Any item or document, with the common tags as what they stand for: a Date, URL, BigInt, Set,
+// Map, object or typed array. Any other stays a `Tag`.
 // Over the atoms of decoder_core.js and the decoders of tags.js, which this includes in
-// full. For tags as they are, and a smaller bundle, use `r_any_std` of decoder_core.js.
+// full. For every tag as a `Tag`, and a smaller bundle, use `r_any_std` of decoder_core.js.
 export * from './decoder_core.js'
 export * from './tags.js'
 
 /**
- * Any one item, as `r_any_std`, but each tag as a `Tag`, with a `tval` that converts the
- * common ones: dates, bignums, URIs, sets, maps, maps with text keys and typed arrays; see
- * `by_tag`. What `decode` uses. For other tags:
+ * Any one item, as `r_any_std`, but the common tags converted: dates, bignums, URIs, sets, maps,
+ * maps with text keys and typed arrays; see `by_tag`. One whose content is bad stays a `Tag`, with
+ * an `error`, and so does one directly around another tag, without. What `decode` uses. For other tags:
  *
  *     r_any.with({tag: by_tag(lut_basic, [[24, rtag_cbor]])})
  */
 const r_any = /* @__PURE__ */ r_any_std.with({tag: as_tag_common})
 
 /**
- * Decode `u8` as exactly one document, with maps as Map: `decode_with` with `r_any`. `kw`
- * chooses what to build instead, as `r_any.with(kw)`. It can be a callback, `list.map(decode)`,
- * as an index for `kw` changes nothing.
+ * Decode `u8` as exactly one document, with the values that `r_any` builds: `decode_with` with
+ * that. `kw` chooses what to build instead, as `r_any.with(kw)`. It can be a callback,
+ * `list.map(decode)`, as an index for `kw` changes nothing.
  *
- *     decode(encode(new Date(0))).tval            // 1970-01-01T00:00:00.000Z
- *     decode(u8, {tag: z => as_tag_common(z).tval})  // the Date itself, at every level
+ *     decode(encode(new Date(0)))                   // 1970-01-01T00:00:00.000Z
+ *     decode(u8, {tag: z => z})                     // every tag as a `Tag`, to encode them again
+ *     decode(u8, {tag_error(err) { throw err }})    // refuses bad content of a tag
+ *
+ * "Decoded values" in docs/encoding.md has what `encode` writes for the result.
+ *
+ * Bad content of a tag does not throw, by default: there may be a `Tag` where a Date should be.
  *
  * @type {(u8: Uint8Array, kw?: CBOR_AnyResults | number) => any}
  */
