@@ -3,11 +3,11 @@ import vectors from '../vectors/appendix_a.json' with {type: 'json'}
 import * as assert from '../assert.js'
 import { expect } from '../assert.js'
 import { from_hex } from '../cbor.js'
-import { encode } from '../../src/encoder_core.js'
+import { encode, flat_bytes, map } from '../../src/encoder_core.js'
 import { encode_tagged as encode_tags } from '../../src/encoder.js'
 import decode_map, {
-  decode, decode_with, iter_decode, iter_decode_with, cbor_cursor, r_any_basic, r_any, r_any_obj, r_any_std,
-  r_head, r_int, r_text, r_array, r_map, r_skip, as_map, as_obj, as_tag_common, Tag,
+  decode, decode_with, iter_decode, iter_decode_with, cbor_cursor, r_any_basic, r_any, r_any_std,
+  r_head, r_int, r_text, r_array, r_map, r_pairs, r_skip, as_map, as_obj, as_tag_common, Tag,
 } from '../../src/decoder.js'
 
 // Read every document with the iterator
@@ -18,6 +18,11 @@ const U8 = (...bytes) => Uint8Array.from(bytes)
 
 /** With tags, also in arrays, converted by their `tval`; so to an array when there is no decoder. */
 const converted = v => v instanceof Tag ? converted(v.tval) : Array.isArray(v) ? v.map(converted) : v
+
+// docs/decoding.md has the same: maps as objects, at every level
+const as_objs = v =>
+  v instanceof Map ? Object.fromEntries([...v].map(([k, x]) => [k, as_objs(x)]))
+  : Array.isArray(v) ? v.map(as_objs) : v
 
 const cases = table => Object.fromEntries(Object.entries(table).map(
   ([h, want]) => [h, () => expect(converted(decode_map(from_hex(h))), want)]))
@@ -71,7 +76,7 @@ export const appendix_a = Object.fromEntries(vectors.map(({ hex, decoded, ...res
     expect(converted(decode_map(u8)), VALUES[hex])
   } else {
     assert.ok(decoded !== undefined, `no expected value for ${hex} ${rest.diagnostic}`)
-    expect(decode_with(r_any_obj, u8), decoded) // upstream writes maps as objects
+    expect(as_objs(decode_map(u8)), decoded) // upstream writes maps as objects
   }
 }]))
 
@@ -307,11 +312,11 @@ const BAD_TAGS = {
   'd8206161': TypeError, 'd8411a05f5e100': TypeError, 'd84143010203': RangeError,
 }
 export const tags = {
-  'common tags have a tval from decode, iter_decode, r_any and r_any_obj'() {
+  'common tags have a tval from decode, iter_decode and r_any'() {
     const v = [new Date(1500), new URL('http://a.example/'), 2n ** 70n, -(2n ** 70n), Float32Array.of(1.5), Uint8Array.of(1)]
     const u8 = encode_tags(v)
-    for (const got of [decode(u8), decode_with(r_any, u8), decode_with(r_any_obj, u8), ...iter_decode(u8)]) expect(got.map(converted), v)
-    expect(decode_with(r_any_obj, encode_tags({ a: { b: new Date(0) } })).tval.a.tval.b.tval, new Date(0))
+    for (const got of [decode(u8), decode_with(r_any, u8), ...iter_decode(u8)]) expect(got.map(converted), v)
+    expect(decode(encode_tags({ a: { b: new Date(0) } })).tval.a.tval.b.tval, new Date(0))
   },
   'tag 24, and others that are not common, stay as they are'() {
     expect(decode(from_hex('82d8184101c601')).map(v => v.tval), [['tag', 24, U8(1)], ['tag', 6, 1]])
@@ -319,7 +324,7 @@ export const tags = {
   'bad content of a common tag throws only from tval'() {
     for (const [h, ErrorType] of Object.entries(BAD_TAGS)) {
       const u8 = from_hex(h)
-      for (const v of [decode(u8), ...iter_decode(u8), decode_with(r_any_obj, u8)]) {
+      for (const v of [decode(u8), ...iter_decode(u8), decode_with(r_any, u8)]) {
         expect(['tag', v.tag, v.body], decode_with(r_any_std, u8))
         assert.throws(() => v.tval, ErrorType, h)
       }
@@ -329,25 +334,26 @@ export const tags = {
 
 const NESTED = new Map([['a', new Map([['b', [1, new Map([['c', 2]])]]])]])
 export const readers = {
-  'r_any_obj decodes maps as objects, nested too'() {
-    expect(decode_with(r_any_obj, encode(NESTED)), { a: { b: [1, { c: 2 }] } })
+  'maps as objects at every level, by the recipe'() {
+    expect(as_objs(decode(encode(NESTED))), { a: { b: [1, { c: 2 }] } })
   },
   'kw chooses what is built, as with() does, for this call only'() {
-    const u8 = encode(NESTED), want = { a: { b: [1, { c: 2 }] } }, kw = { map: as_obj }
+    const u8 = from_hex('a16161c67f61616162ff'), want = new Map([['a', 'ab']]), kw = { tag: z => z[2] }
     for (const got of [decode(u8, kw), ...iter_decode(u8, kw), decode_with(r_any_std, u8, kw), ...iter_decode_with(r_any_std, u8, kw)])
       expect(got, want)
     for (const none of [undefined, null]) {
       expect(decode(u8, none), decode(u8))
       assert.ok(r_any.with(none) === r_any)
     }
-    assert.ok(decode(u8) instanceof Map)
+    assert.equal(decode(u8).get('a').tag, 6)
   },
   'kw keeps the rest of the reader'() {
-    expect(decode(encode_tags(new Map([['a', new Date(0)]])), { map: as_obj }).a.tval, new Date(0))
+    expect(decode(encode_tags(new Map([['a', new Date(0)]])), { text: null }).get('a').tval, new Date(0))
   },
   'plain objects come back as they were, by tval at once'() {
-    const v = { a: { b: [1, { c: new Date(0) }] }, d: {} }, kw = { map: as_obj, tag: z => as_tag_common(z).tval }
+    const v = { a: { b: [1, { c: new Date(0) }] }, d: {} }, kw = { tag: z => as_tag_common(z).tval }
     expect(decode(encode_tags(v), kw), v)
+    expect(decode(encode_tags({ a: new Map([['b', {}]]) }), kw), { a: new Map([['b', {}]]) }) // but a Map stays one
   },
   'kw throws TypeError for a reader without with()'() {
     assert.throws(() => decode_with(r_int, U8(1), {}), TypeError)
@@ -358,26 +364,17 @@ export const readers = {
     for (const v of [decode(u8), decode_with(r_any_std, u8), r_map(cbor_cursor(u8), r_text, r_any), as_map([['a', new Map([['b', 1]])]])]) {
       assert.ok(v instanceof Map)
       const o = v.as_obj()
+      expect(as_obj(v), o)
+      expect(as_obj([...v]), o)
       assert.equal(Object.getPrototypeOf(o), Object.prototype)
       expect(o, { a: new Map([['b', 1]]) })
     }
   },
-  'r_any_obj keeps a __proto__ key as plain data'() {
+  'as_obj keeps a __proto__ key as plain data'() {
     for (const k of ['__proto__', ['__proto__']]) {
-      const o = decode_with(r_any_obj, encode(new Map([[k, { admin: true }]])))
+      const o = decode(encode(new Map([[k, { admin: true }]]))).as_obj()
       assert.ok(Object.hasOwn(o, '__proto__') && Object.getPrototypeOf(o) === Object.prototype)
       assert.equal(o.admin, undefined)
-    }
-  },
-  'r_any_basic decodes maps as pairs, with duplicate keys'() {
-    expect(decode_with(r_any_basic, from_hex('a201a1020301f5')), [[1, [[2, 3]]], [1, true]])
-  },
-  'arrays of either length form as a Set'() {
-    const fn = one({ array: z => new Set(z) })
-    for (const [h, want] of [['83010202', [1, 2]], ['9f010202ff', [1, 2]], ['80', []], ['9fff', []]]) {
-      const got = decode_with(fn, from_hex(h))
-      assert.ok(got instanceof Set, `${h} should decode to a Set`)
-      expect([...got], want)
     }
   },
   'a tag can convert its content'() {
@@ -390,6 +387,73 @@ export const readers = {
     expect(all(fn, from_hex('c1019fc102ffc180c19f03ff')), [1, [2], [], [3]])
     for (const h of ['c1ff', 'c1ff01', '9fc1ffff', '9fc1ff01ff', 'c1c2ff01'])
       assert.throws(() => all(fn, from_hex(h)), SyntaxError, `${h} should throw SyntaxError`)
+  },
+}
+
+// Every reader that gives a Map
+const MAP_READERS = { decode, r_any_std: u8 => decode_with(r_any_std, u8), r_any_basic: u8 => decode_with(r_any_basic, u8),
+  r_map: u8 => decode_with(c => r_map(c, r_any_std), u8), as_map: u8 => as_map(decode_with(c => r_pairs(c, r_any_std), u8)) }
+export const dups = {
+  'are not there without duplicate keys'() {
+    for (const h of ['a0', 'a10102', 'a201020304', 'a2016131' + '613102', 'a20001' + '2002', 'a2f401f602', 'a21b002000000000000001' + '1b002000000000000102'])
+      for (const [name, fn] of Object.entries(MAP_READERS)) {
+        const m = fn(from_hex(h))
+        assert.ok(m instanceof Map && !('dups' in m) && undefined === m.dups, `${name} ${h}`)
+      }
+    assert.ok(!('dups' in decode(from_hex('bf0102ff'))))
+    assert.ok(!('dups' in as_map()) && !('dups' in as_map(new Map([[1, 2]]))))
+  },
+  'have all pairs in order, and the map the last of each key'() {
+    for (const [h, pairs] of [
+      ['a201020103', [[1, 2], [1, 3]]], ['a201020102', [[1, 2], [1, 2]]], // also with equal values
+      ['a301020103' + '0104', [[1, 2], [1, 3], [1, 4]]], ['a4010203046161050106', [[1, 2], [3, 4], ['a', 5], [1, 6]]],
+      ['a2f97e0001f97e0002', [[NaN, 1], [NaN, 2]]], ['a20101f93c0002', [[1, 1], [1, 2]]], // 1 and 1.0
+      ['a2f601f602', [[null, 1], [null, 2]]], ['a2616101616102', [['a', 1], ['a', 2]]],
+      ['a2010218' + '0103', [[1, 2], [1, 3]]], // another encoding of 1
+      ['a21b0020000000000000011b002000000000000002', [[2n ** 53n, 1], [2n ** 53n, 2]]],
+    ]) for (const [name, fn] of Object.entries(MAP_READERS)) {
+      const m = fn(from_hex(h))
+      expect(m.dups, pairs)
+      expect(m, new Map(pairs))
+      expect(m.as_obj(), Object.fromEntries(pairs))
+      assert.ok(m.dups.length === pairs.length, name)
+    }
+  },
+  'are not there for keys that are objects, though equal'() {
+    for (const h of ['a2810101810102', 'a2410101410102', 'a2a001a002', 'a2c10001c10002', 'a2e001e002'])
+      for (const [name, fn] of Object.entries(MAP_READERS)) {
+        const m = fn(from_hex(h))
+        assert.ok(2 === m.size && undefined === m.dups, `${name} ${h}`)
+      }
+  },
+  'of indefinite length, and with a key in chunks'() {
+    for (const fn of [decode, MAP_READERS.r_any_std]) {
+      expect(fn(from_hex('bf01020103ff')).dups, [[1, 2], [1, 3]])
+      expect(fn(from_hex('bf6161017f6161ff02ff')).dups, [['a', 1], ['a', 2]])
+    }
+    assert.equal(decode_with(r_any_basic, from_hex('bf7f6161ff017f6161ff02ff')).dups, undefined) // arrays of chunks
+  },
+  'are only for the map that has them'() {
+    const twice = 'a201020103', want = [[1, 2], [1, 3]]
+    const outer = decode(from_hex('a16161' + twice))
+    assert.equal(outer.dups, undefined)
+    expect(outer.get('a').dups, want)
+    expect(decode(from_hex('81' + twice))[0].dups, want)
+    expect(decode(from_hex('c6' + twice)).body.dups, want)
+    expect([...decode(from_hex('a1' + twice + '05')).keys()][0].dups, want)
+    // a map in the first of two values is only there in `dups`
+    const m = decode(from_hex('a201' + twice + '0104'))
+    expect(m.get(1), 4)
+    expect(m.dups[0][1].dups, want)
+  },
+  'can be written again as they were'() {
+    for (const h of ['a201020103', 'a4010203046161050106', 'a3616101616102616102'])
+      assert.equal(assert.hex(flat_bytes(map(decode(from_hex(h)).dups, encode.enc))), h)
+  },
+  'with tag 275, are in the body'() {
+    const v = decode(from_hex('d90113a2616101616102'))
+    expect(v.body.dups, [['a', 1], ['a', 2]])
+    expect(v.tval, { a: 2 })
   },
 }
 

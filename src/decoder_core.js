@@ -70,7 +70,7 @@ const r_peek = c => c.u8[c.i] >> 5
  *
  *     decode_with(r_any_std, u8)                 // any item
  *     decode_with(c => r_array(c, r_int), u8)    // only an array of integers
- *     decode_with(r_any_std, u8, {map: as_obj})  // the same as r_any_std.with({map: as_obj})
+ *     decode_with(r_any_std, u8, {bytes: as_blob})  // the same as r_any_std.with({bytes: as_blob})
  *
  * With `kw`, a reader is made for each call: to use it often, make it once, by `with`.
  *
@@ -287,27 +287,6 @@ function r_array(c, fn) {
 }
 
 /**
- * Map, with `kfn` reading each key, and `vfn` each value. Without `vfn`, `kfn` reads
- * both. `vfn` is also given the key, to choose by. The last of any duplicate keys wins.
- * Its `as_obj()` gives an object, as for `CBORMap`.
- *
- *     r_map(c, r_int)                       // Map {1 => 2}
- *     r_map(c, r_text, r_int)               // Map {'a' => 1}
- *     r_map(c, r_int, (c, k) => 1===k ? r_int(c) : r_skip(c))
- *
- * @template K, V
- * @param {CBOR_Cursor} c
- * @param {CBOR_Reader<K>} kfn must read exactly one item
- * @param {(c: CBOR_Cursor, k: K) => V} [vfn] must read exactly one item; by default `kfn`
- * @returns {CBORMap<K, V>}
- */
-function r_map(c, kfn, vfn=/** @type {any} */ (kfn)) {
-  let z = new CBORMap, n = rh_map(c), k
-  while (n--) z.set(k = kfn(c), vfn(c, k))
-  return z
-}
-
-/**
  * Map, as `r_map`, but as an array of `[key, value]` pairs: keeps duplicate keys, and
  * can be given to `map` to write it back.
  *
@@ -324,6 +303,23 @@ function r_pairs(c, kfn, vfn=/** @type {any} */ (kfn)) {
   while (n--) z.push([k = kfn(c), vfn(c, k)])
   return z
 }
+
+/**
+ * Map, with `kfn` reading each key, and `vfn` each value. Without `vfn`, `kfn` reads
+ * both. `vfn` is also given the key, to choose by. The last of any duplicate keys wins, and
+ * `dups` then has all pairs; see `CBORMap`.
+ *
+ *     r_map(c, r_int)                       // Map {1 => 2}
+ *     r_map(c, r_text, r_int)               // Map {'a' => 1}
+ *     r_map(c, r_int, (c, k) => 1===k ? r_int(c) : r_skip(c))
+ *
+ * @template K, V
+ * @param {CBOR_Cursor} c
+ * @param {CBOR_Reader<K>} kfn must read exactly one item
+ * @param {(c: CBOR_Cursor, k: K) => V} [vfn] must read exactly one item; by default `kfn`
+ * @returns {CBORMap<K, V>}
+ */
+const r_map = (c, kfn, vfn=/** @type {any} */ (kfn)) => new CBORMap(r_pairs(c, kfn, vfn))
 
 
 //////////////////////////////////////////////////////
@@ -356,59 +352,70 @@ const r_raw = c => {
 /**
  * @typedef {{
  *   tag?: (z: ['tag', number | bigint, any]) => any,
- *   array?: (z: any[]) => any,
- *   map?: (z: [any, any][]) => any,
  *   text?: ((z: string[]) => any) | null,
  *   bytes?: ((z: Uint8Array[]) => any) | null,
  *   open?: (z: any[], i1: number, m: number) => void,
  * }} CBOR_AnyResults
- *   What a `CBOR_AnyReader`, `r_next` and `scan` build, each from what was read: a tag with its
- *   content, the items of an array, and the pairs of a map, duplicate keys included. The
- *   result is used whatever it is, null and undefined included, but must not be a function,
- *   which is not checked: it would be taken for an item that is still open. Other items are
- *   always read as the same values; an unassigned simple value as `['simple', n]`.
+ *   What a `CBOR_AnyReader`, `r_next` and `scan` build from a tag with its content, and from the
+ *   chunks of a string. The result is used whatever it is, null and undefined included, but must
+ *   not be a function, which is not checked: it would be taken for an item that is still open.
+ *   Other items are always read as the same values: an array as an array, a map as a `CBORMap`,
+ *   and an unassigned simple value as `['simple', n]`.
  *
  *   `text` and `bytes` are given the chunks of a string of indefinite length. When one is
  *   null or missing, such a string is a SyntaxError. They are not used for strings of
  *   definite length, which are always a string or Uint8Array.
  *
- *   `open` builds nothing: it is called after the header of each of these, which ends at
- *   `i1`, with the array that the content will be added to, and that the function for it is
- *   then given: empty, or `['tag', n]`. `m` is the major type: 2 for bytes, 3 for text, 4
- *   for an array, 5 for a map, 6 for a tag.
+ *   `open` builds nothing: it is called after the header of each of these, and of each array and
+ *   map, which ends at `i1`, with the array that the content will be added to: empty, or
+ *   `['tag', n]`; for a map, that is of `[key, value]` pairs. `m` is the major type: 2 for bytes,
+ *   3 for text, 4 for an array, 5 for a map, 6 for a tag.
  */
 /**
- * @typedef {Required<Pick<CBOR_AnyResults, 'tag' | 'array' | 'map'>> & Pick<CBOR_AnyResults, 'text' | 'bytes' | 'open'>} CBOR_AllResults
- *   The `res` of `r_next`: as `CBOR_AnyResults`, but `tag`, `array` and `map` are
- *   required.
+ * @typedef {Required<Pick<CBOR_AnyResults, 'tag'>> & CBOR_AnyResults} CBOR_AllResults
+ *   The `res` of `r_next`: as `CBOR_AnyResults`, but `tag` is required.
  */
 
 /**
- * Object from the pairs of a map, for `map` of a `res`; see `r_any_obj` in decoder.js. Also
- * takes a Map.
+ * Object from a Map, or from the pairs of one, by `Object.fromEntries`. Keys become property
+ * names, so 1 and '1' collide, and integer-like keys move to the front. Maps inside it stay maps.
  * @type {(z: Iterable<[any, any]>) => {[k: string]: any}}
  */
 const as_obj = z => Object.fromEntries(z)
 
 
 /**
- * The Map that `r_map` and `as_map` give. Not exported, as it is only a Map with `as_obj()`.
+ * The Map that every reader gives for a map: with an `as_obj()`, and `dups` when a key was
+ * repeated. Not exported: `as_map` makes one.
  * @template K, V
  * @extends {Map<K, V>}
  */
 class CBORMap extends Map {
+  /** @param {[K, V][]} [pairs] */
+  constructor(pairs) {
+    super(pairs)
+    if (/** @type {any} */ (pairs)?.length > this.size)
+      /**
+       * All pairs as they were read, in order, only there when a key is repeated: the map has
+       * the last value of each. Not updated when the map is changed. `map` writes them again.
+       *
+       * Keys are repeated when a Map takes them for the same, as 1 and 1.0. Those that are
+       * objects, such as arrays, byte strings and tags, never are.
+       * @type {[K, V][] | undefined}
+       */
+      this.dups = pairs
+  }
+
   /**
-   * An object with the entries of this map, by `Object.fromEntries`, so with the same limits on
-   * keys as `r_any_obj`. Maps inside it stay maps; to have objects for all, decode with
-   * `{map: as_obj}`.
+   * An object with the entries of this map, as the function `as_obj`: maps inside it stay maps.
    * @returns {{[k: string]: V}}
    */
   as_obj() { return as_obj(this) }
 }
 
 /**
- * Map from the pairs of a map, for `map` of a `res`; see `r_any_std`. It has an `as_obj()`; see
- * `CBORMap`.
+ * Map from pairs, as readers give for a map: with an `as_obj()`, and `dups` when a key is
+ * repeated; see `CBORMap`.
  * @type {(z: [any, any][]) => CBORMap<any, any>}
  */
 const as_map = z => new CBORMap(z)
@@ -490,8 +497,8 @@ function r_next(c, res) {
     (null == t ? _more(c, m) : n-- > 0)
       ? f // if more, read next
     : m>5 ? res.tag(z)
-    : m>4 ? res.map(z)
-    : m>3 ? res.array(z)
+    : m>4 ? new CBORMap(z)
+    : m>3 ? z
     : m>2 ? res.text?.(z) // text and bytes were checked at the header
     : res.bytes?.(z)
   return next()
@@ -504,12 +511,12 @@ function r_next(c, res) {
  *   step: (c: CBOR_Cursor) => any,
  * }} CBOR_AnyReader
  *   Reads any one item, with all it contains, building what the `res` it was made with says.
- *   `r_any_std`, `r_any_basic`, `r_any` and `r_any_obj` of decoder.js, or made by `rdr_with`.
+ *   `r_any_std`, `r_any_basic`, `r_any` of decoder.js, or made by `rdr_with`.
  *
  *   `with(kw)` makes another, with the functions of `kw`, and those of this one for the
  *   rest. Make it once, not for each item:
  *
- *       const r_mine = r_any_std.with({map: as_obj})
+ *       const r_mine = r_any_std.with({tag: z => 1 === z[1] ? new Date(z[2] * 1000) : z})
  *       r_map(c, r_text, r_mine)
  *
  *   Without `kw`, or for null, it is this one.
@@ -552,23 +559,21 @@ function rdr_with(res) {
 }
 
 /**
- * Any one item, building nothing more than arrays: maps are their `[key, value]` pairs, so
- * keep duplicate keys, and strings of indefinite length their chunks. Good for `scan`, to see
- * what is there.
+ * Any one item, as `r_any_std`, but strings of indefinite length as an array of their chunks.
+ * Good for `scan`, to see what is there.
  */
-const r_any_basic = /* @__PURE__ */ rdr_with({tag: I, array: I, map: I, text: I, bytes: I})
+const r_any_basic = /* @__PURE__ */ rdr_with({tag: I, text: I, bytes: I})
 
 /**
- * Any one item, with maps as Map, with an `as_obj()`, tags as `['tag', n, value]`, and unassigned simple values
- * as `['simple', n]`. The chunks of a string of indefinite length are joined. The last of any
- * duplicate keys wins; keys that are objects, such as arrays, byte strings and tags, are
- * compared by identity, so are never duplicates.
+ * Any one item, with maps as a `CBORMap`, a Map with an `as_obj()`, tags as `['tag', n, value]`,
+ * and unassigned simple values as `['simple', n]`. The chunks of a string of indefinite length
+ * are joined. The last of any duplicate keys wins, and the `dups` of the map then has all pairs.
  *
  *     r_map(c, r_text, r_any_std)
  *     r_any_std.with({bytes: as_blob})
  *     r_any_std.with({text: null, bytes: null})    // refuses strings of indefinite length
  */
-const r_any_std = /* @__PURE__ */ rdr_with({tag: I, array: I, map: as_map, text: as_text, bytes: as_bytes})
+const r_any_std = /* @__PURE__ */ rdr_with({tag: I, text: as_text, bytes: as_bytes})
 
 
 //////////////////////////////////////////////////////
@@ -581,8 +586,8 @@ const r_any_std = /* @__PURE__ */ rdr_with({tag: I, array: I, map: as_map, text:
  *   value `v` as the reader builds it; and its bytes, from `i0` up to `i1`. For the
  *   start of a tag, array, map or string of indefinite length: its kind with '0' appended,
  *   the bytes of its header, and `z`, the array that its content will be added to, and its
- *   `v` built from: empty, or `['tag', n]`. For a map, that is of `[key, value]` pairs,
- *   whatever `map` builds; for a string, of its chunks, each also an event of its own.
+ *   `v` built from: empty, or `['tag', n]`. For a map, that is of `[key, value]` pairs; for a
+ *   string, of its chunks, each also an event of its own.
  */
 // The kinds of items: by major type, 0..7, then 8 for false, true, null and undefined, and 9
 // for floats; so 7 is only for unassigned simple values

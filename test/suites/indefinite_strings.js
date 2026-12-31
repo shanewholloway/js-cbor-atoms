@@ -5,7 +5,7 @@ import { expect } from '../assert.js'
 import { from_hex } from '../cbor.js'
 import {
   decode, decode_with, iter_decode, cbor_cursor, cbor_explain, scan, r_any_basic,
-  r_any, r_any_obj, r_any_std, as_obj, as_text, as_bytes, as_blob, r_int, r_bytes, r_text, r_ind_bytes, r_ind_text, r_skip, r_raw, r_map, r_array, Tag,
+  r_any, r_any_std, as_text, as_bytes, as_blob, r_int, r_bytes, r_text, r_ind_bytes, r_ind_text, r_skip, r_raw, r_map, r_array, Tag,
 } from '../../src/decoder.js'
 
 const U8 = (...bytes) => Uint8Array.from(bytes)
@@ -42,7 +42,7 @@ const cases = (table, fns) => Object.fromEntries(Object.entries(table).map(
   ([h, want]) => [h, () => { for (const fn of fns) expect(read(fn, h), want) }]))
 
 export const joined = {
-  'by r_any, decode, and as_text and as_bytes': cases(ALL, [r_any, r_decode, r_any_obj, one(JOIN), r_any_std]),
+  'by r_any, decode, and as_text and as_bytes': cases(ALL, [r_any, r_decode, one(JOIN), r_any_std]),
   'by iter_decode'() { expect([...iter_decode(from_hex('5f4101ff7f6161ff05'))], [U8(1), 'a', 5]) },
   'by r_ind_bytes': cases(BYTES, [j_bytes]),
   'by r_ind_text': cases(TEXTS, [j_text]),
@@ -59,7 +59,7 @@ export const joined = {
   },
   'as map keys and values'() {
     expect(read(r_join, 'a27f61616162ff015f4101ff7f6163ff'), new Map([['ab', 1], [U8(1), 'c']]))
-    expect(read(one({ ...JOIN, map: as_obj }), 'bf7f61616162ff017fff02ff'), { ab: 1, '': 2 })
+    expect(read(one(JOIN), 'bf7f61616162ff017fff02ff').as_obj(), { ab: 1, '': 2 })
     // equal to a key that is not in chunks
     expect(read(r_join, 'a27f61616162ff0162616202'), new Map([['ab', 2]]))
     expect(read(c => r_map(c, j_text, j_bytes), 'a27f6161ff5f4101ff61624102'), new Map([['a', U8(1)], ['b', U8(2)]]))
@@ -81,18 +81,15 @@ export const joined = {
 }
 
 const NONE = { text: null, bytes: null }
-const STRICT = [one(NONE), one({ text: undefined, bytes: undefined }), r_any_std.with(NONE), r_any_obj.with(NONE)]
+const STRICT = [one(NONE), one({ text: undefined, bytes: undefined }), r_any_std.with(NONE), r_any.with(NONE)]
 export const built = {
   'by scan and r_any_basic, arrays of the chunks'() {
     const scanned = c => { let e; for (e of scan(r_any_basic, c.u8)) c.i = e.i1; return e.v }
     for (const fn of [scanned, r_any_basic]) {
       expect(read(fn, '5f42010240ff'), [U8(1, 2), U8()])
       expect(read(fn, '7f6161ff'), ['a']) // also a single one
-      expect(read(fn, 'a17fff5fff'), [[[], []]])
+      expect(read(fn, 'a17fff5fff'), new Map([[[], []]]))
     }
-  },
-  'by r_any_obj, joined, also in keys'() {
-    expect(read(r_any_obj, 'a17f61616162ff5f41014102ff'), { ab: U8(1, 2) })
   },
   'without text and bytes they throw, at their header'() {
     for (const [h, at] of [['5f4101ff', 0], ['7f6161ff', 0], ['5fff', 0], ['7fff', 0], ['5f', 0], ['82017f6161ff', 2], ['a17fff01', 1]])
@@ -110,7 +107,7 @@ export const built = {
     assert.throws(() => read(one({ text: null }), '7f6161ff'), SyntaxError)
   },
   'strings of definite length are read as they are, with or without'() {
-    for (const fn of [...STRICT, r_any, r_any_obj, r_any_basic, r_decode]) {
+    for (const fn of [...STRICT, r_any, r_any_basic, r_decode]) {
       expect(read(fn, '824060'), [U8(), ''])
       expect(read(fn, '82580101780161'), [U8(1), 'a']) // with longer headers
     }
@@ -219,9 +216,9 @@ export const steps = {
     read(one({ ...JOIN, open }), '835f4101ff7f6161ff4101')
     assert.equal(got.join(' '), '4:0@1 2:0@2 3:0@6')
   },
-  'array and tag are not given the chunks'() {
+  'tag is not given the chunks'() {
     const no = () => assert.fail('called')
-    expect(read(one({ array: no, map: no, tag: no, ...JOIN }), '5f4101ff'), U8(1))
+    expect(read(one({ tag: no, ...JOIN }), '5f4101ff'), U8(1))
   },
   'step returns a closure that takes the chunks'() {
     const { step } = r_any_basic

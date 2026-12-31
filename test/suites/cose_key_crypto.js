@@ -154,7 +154,7 @@ const PRIVATE_SET = [ // C.7.2
 ]
 const encoded = pairs => map(...pairs.flat().map(v => cat(typeof v === 'number' ? int(v) : bytes(v))))
 const same_key = (got, pairs) => // written in another order, so compared by label
-  assert.expect(decode_with(r_any_basic, got).sort((a, b) => a[0] - b[0]), [...pairs].sort((a, b) => a[0] - b[0]))
+  assert.expect([...decode_with(r_any_basic, got)].sort((a, b) => a[0] - b[0]), [...pairs].sort((a, b) => a[0] - b[0]))
 const ec = jwk => ({ name: 'ECDSA', namedCurve: jwk.crv })
 
 export const keys_of_RFC_9052 = {

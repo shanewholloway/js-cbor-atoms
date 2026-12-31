@@ -81,7 +81,8 @@ export const anything_else = {
     for (const [k, v] of back) assert.expect(v, m.get(k))
   }),
   'a set never drops a secret': prop(fc.array(near, { minLength: 1, maxLength: 4 }), keys => {
-    const has_secret = keys.some(k => k.some(([l, kty]) => l === 1 && k.some(([l]) => private_labels[kty]?.includes(l))))
+    // only a number is a key type: as a property name, '3' and [3] would be taken for 3
+    const has_secret = keys.some(k => k.some(([l, kty]) => l === 1 && typeof kty === 'number' && k.some(([l]) => private_labels[kty]?.includes(l))))
     const err = caught(() => jwks_from_cose_key_set(keys))
     assert.equal(err?.message, has_secret ? 'cose: key holds a secret' : undefined)
   }),

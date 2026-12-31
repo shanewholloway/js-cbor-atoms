@@ -2,9 +2,10 @@
 // content which was not checked is never called anything but `unverified`. No cryptography
 // here; cose_examples.js has the real algorithms.
 import * as assert from '../assert.js'
-import { cat, from_hex, hex_bytes, utf8_text, array, map, tag, bytes_, map_, array_ } from '../cbor.js'
+import { slow } from '../harness.js'
+import { cat, from_hex, hex_bytes, utf8_text, array, map, tag, bytes_, map_, array_, DUPS_INSIDE, deep_around } from '../cbor.js'
 import { encode, flat_bytes, bytes, int } from '../../src/encoder_core.js'
-import { decode_with, r_any, r_any_std, r_any_basic, r_any_obj, by_tag, lut_basic, Tag } from '../../src/decoder.js'
+import { decode_with, r_any, r_any_std, r_any_basic, by_tag, lut_basic, Tag } from '../../src/decoder.js'
 import { tag_cose_mac0, rtag_cose_mac0, cose_mac0, cose_verify_mac0 } from '../../src/cose/tag_17_COSE_Mac0.js'
 import { tag_cose_sign1, rtag_cose_sign1, cose_sign1, cose_verify1 } from '../../src/cose/tag_18_COSE_Sign1.js'
 
@@ -307,6 +308,20 @@ export const refusals = for_each(kind => ({
     for (const dup of [map(4, 1, 4, 2), map(4, 1, from_hex('1804'), 2), map(15, map(1, 1, 1, 2))])
       await refused(kind, message(kind, { unprot: dup }), 'RangeError', 'duplicate label')
   },
+  async 'a duplicate label anywhere inside either header map'() {
+    for (const v of DUPS_INSIDE) {
+      await refused(kind, message(kind, { prot: map(1, int(-1), 15, v) }), 'RangeError', 'duplicate label')
+      await refused(kind, message(kind, { unprot: map(15, v, 16, 0) }), 'RangeError', 'duplicate label')
+    }
+    // also when a later value replaces the one that has it
+    await refused(kind, message(kind, { unprot: map(15, map(1, DUPS_INSIDE[0], 1, 0)) }), 'RangeError', 'duplicate label')
+  },
+  'nesting does not use the call stack': slow(async () => {
+    const good = array(...deep_around(map(1, 1)))
+    assert.expect((await kind.verify(fake(), KEY, message(kind, { prot: map(1, int(-1), 15, good) }))).verified, PAYLOAD)
+    for (const v of deep_around(DUPS_INSIDE[0]))
+      await refused(kind, message(kind, { unprot: map(15, v) }), 'RangeError', 'duplicate label')
+  }),
 }))
 
 
@@ -415,6 +430,17 @@ export const converters = for_each(kind => ({
       assert.bytes(kind.tag_x(kind.rtag(decode_with(r_any_std, u8)[2])), assert.hex(u8))
     }
   },
+  'duplicate labels throw RangeError from every reader, however deep'() {
+    for (const r of [r_any, r_any_std, r_any_basic]) for (const unprot of [map(4, 1, 4, 2), ...DUPS_INSIDE.map(v => map(15, v))]) {
+      const z = decode_with(r, message(kind, { unprot })), err = assert.throws(() => kind.rtag(z instanceof Tag ? z.body : z[2]), RangeError)
+      assert.equal(err.message, 'cose: duplicate label')
+    }
+  },
+  'a value that contains itself is taken as it is'() {
+    const loop = [new Map()], good = decode_with(r_any_std, message(kind))[2]
+    loop[0].set(1, loop)
+    assert.equal(kind.rtag(good.with(1, new Map([[15, loop]]))).unprotected.get(15), loop)
+  },
   'duplicate labels throw RangeError, where the reader kept them'() {
     const u8 = message(kind, { unprot: map(4, 1, 4, 2) })
     assert.throws(() => kind.rtag(decode_with(r_any_basic, u8)[2]), RangeError)
@@ -427,7 +453,7 @@ export const converters = for_each(kind => ({
       ...[null, undefined, 1, {}, [1], [[1]], [[1, 2, 3]], [[1.5, 1]], [[KID, 1]], new Map([[null, 1]])].map(x => [good[0], x, good[2], good[3]]),
       ...[undefined, false, 0, 'a', [PAYLOAD]].map(x => [good[0], good[1], x, good[3]]),
     ]) assert.throws(() => kind.rtag(v), TypeError, `${assert.show(v)} should throw TypeError`)
-    assert.throws(() => kind.rtag(decode_with(r_any_obj, message(kind, { unprot: map(4, 1) }))[2]), TypeError)
+    assert.throws(() => kind.rtag(good.with(1, { 4: 1 })), TypeError)
   },
   'tag_cose_* takes other header values with an encoder, and else throws'() {
     const parts = { protected_bytes: from_hex('a10120'), unprotected: new Map([[33, [KID, KID]]]), unverified: PAYLOAD, [kind.field]: KEY }

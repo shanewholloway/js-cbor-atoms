@@ -2,9 +2,9 @@
 // without asking, and that errors have no key material in them. No cryptography here;
 // cose_key_crypto.js has real keys.
 import * as assert from '../assert.js'
-import { cat, from_hex, hex_bytes, utf8_text, array, map, tag } from '../cbor.js'
+import { cat, from_hex, hex_bytes, utf8_text, array, map, tag, DUPS_INSIDE } from '../cbor.js'
 import { flat_bytes, bytes, int } from '../../src/encoder_core.js'
-import { decode_with, r_any, r_any_std, r_any_basic, r_any_obj } from '../../src/decoder.js'
+import { decode_with, r_any, r_any_std, r_any_basic, as_obj } from '../../src/decoder.js'
 import { jwk_from_cose_key, jwks_from_cose_key_set, cose_key_from_jwk } from '../../src/cose/cose_key.js'
 
 const READERS = { r_any, r_any_std, r_any_basic }
@@ -170,7 +170,26 @@ export const secrets = {
     for (const z of [
       [...pairs, [-4, k]], [[-4, k], ...pairs], [...pairs, [-4, k], [-4, k]],
       [[1, 4], ...pairs], [...pairs, [1, 4]], // symmetric as well, and then -1 is the key
-    ]) refused(() => jwk_from_cose_key(z), 'RangeError', HOLDS)
+    ]) {
+      refused(() => jwk_from_cose_key(z), 'RangeError', HOLDS)
+      const u8 = map(...z.flat().map(value))
+      for (const r of Object.values(READERS)) {
+        refused(() => jwk_from_cose_key(decode_with(r, u8)), 'RangeError', HOLDS)
+        refused(() => jwks_from_cose_key_set([decode_with(r, u8)]), 'RangeError', HOLDS)
+      }
+    }
+  },
+  'also one that was added to a map with duplicate labels, or deleted from it'() {
+    const { cose } = pub('P-256'), k = fill(9, 32)
+    for (const r of Object.values(READERS)) {
+      const added = decode_with(r, map(...[...cose, [2, KID], [2, KID]].flat().map(value))).set(-4, k)
+      const deleted = decode_with(r, map(...[...cose, [-4, k], [-4, k]].flat().map(value)))
+      deleted.delete(-4)
+      for (const z of [added, deleted]) {
+        refused(() => jwk_from_cose_key(z), 'RangeError', HOLDS)
+        refused(() => jwks_from_cose_key_set([z]), 'RangeError', HOLDS)
+      }
+    }
   },
   'a private field of another type is not dropped from a JWK'() {
     for (const k of ['k', 'p', 'oth']) refused(() => cose_key_from_jwk({ ...pub('Ed25519').jwk, [k]: 'AQAB' }), 'RangeError', HOLDS)
@@ -306,12 +325,15 @@ export const maps = {
     for (const [k, v] of [...cose, [2, KID], [99, 1], ['x', 1]]) {
       const u8 = map(...[...cose, [k, v], [k, v]].flat().map(value))
       refused(() => jwk_from_cose_key(decode_with(r_any_basic, u8)), 'RangeError', 'duplicate label')
+      for (const r of Object.values(READERS)) refused(() => jwk_from_cose_key(decode_with(r, u8)), 'RangeError', 'duplicate label')
     }
+    for (const v of DUPS_INSIDE) for (const r of Object.values(READERS))
+      refused(() => jwk_from_cose_key(decode_with(r, map(...[...cose].flat().map(value), value(99), v))), 'RangeError', 'duplicate label')
   },
   'anything but a map with labels'() {
     const { cose } = pub('P-256'), u8 = encoded(cose)
     for (const v of [undefined, null, 0, 'a', u8, {}, [1], [[1]], [[1, 2, 3]], new Set([1]), new Map([[KID, 1]]), new Map([[null, 1]]), but(cose, [1.5, 1]),
-      decode_with(r_any_obj, u8), decode_with(r_any, tag(18, u8))]) refused(() => jwk_from_cose_key(v), 'TypeError')
+      as_obj(cose), decode_with(r_any, tag(18, u8))]) refused(() => jwk_from_cose_key(v), 'TypeError')
     refused(() => jwk_from_cose_key(new Map()), 'RangeError', 'kty is missing')
     refused(() => jwk_from_cose_key([]), 'RangeError', 'kty is missing')
     for (const v of [undefined, null, 0, '{}', true]) refused(() => cose_key_from_jwk(v), 'TypeError')
@@ -421,7 +443,7 @@ export const key_sets = {
     refused(() => jwks_from_cose_key_set([]), 'RangeError', 'empty key set')
     for (const v of [undefined, null, 0, 'a', {}, KID, pub('P-256').cose, new Set()]) refused(() => jwks_from_cose_key_set(v), 'TypeError')
   },
-  'as r_any_obj reads it, where secrets would not be found'() {
-    for (const { cose } of ALL) refused(() => jwks_from_cose_key_set(set_of(r_any_obj, cose)), 'TypeError')
+  'of plain objects, where secrets would not be found'() {
+    for (const { cose } of ALL) refused(() => jwks_from_cose_key_set([as_obj(cose)]), 'TypeError')
   },
 }

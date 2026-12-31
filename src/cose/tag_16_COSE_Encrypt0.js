@@ -68,8 +68,9 @@ const tag_cose_encrypt0 = (z, fn) => cose_atoms(16, z, fn, z.ciphertext)
  * them. Use it to look at a message, for example at the `kid` in `unprotected`, to find the
  * key; then give the message itself to `cose_decrypt0`.
  *
- * For content read by `r_any`, `r_any_std` or `r_any_basic`; not `r_any_obj`, as an object
- * cannot hold integer labels. All but `r_any_basic` have already dropped duplicate labels.
+ * For content read by `r_any`, `r_any_std` or `r_any_basic`. Duplicate labels are refused in
+ * every map in the headers, but for those in a tag that was converted already, and text in chunks
+ * from `r_any_basic`, which gives it as an array.
  * @param {any} v
  * @returns {COSE_Encrypt0_Parts}
  * @throws {TypeError} when `v` is not a COSE_Encrypt0

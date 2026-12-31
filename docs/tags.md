@@ -106,9 +106,7 @@ values, import the class: `v instanceof Tag`. `r_any_std` and `r_any_basic` give
 
 `encode` of `encoder.js` writes a `Tag` again, by `tag_any`, from its `tag` and `body`, whether or not it has a
 decoder. Its `tval` is not used, so a change to a `Date` there is not written. The `body` is written
-[without a tag of its own](./encoding.md#the-content-of-a-tag). A map read as an object has only text
-keys, and, when it is not directly in a tag, gets [tag 275](#maps-with-text-keys). To keep those as
-they were, read maps as a `Map`.
+[without a tag of its own](./encoding.md#the-content-of-a-tag).
 
 To choose the tags, make a [reader](./reading_atoms.md#parts-of-any-shape) whose `tag` function is
 from `by_tag`. It takes any number of tables, each an array of pairs of a tag number and a decoder;
@@ -289,7 +287,7 @@ Items that JavaScript can't tell apart, such as duplicates, which are not valid,
 identity, so arrays, maps, byte strings and tags are never merged, even with the same content.
 
 Readers give some other items as an array too: an unassigned simple value, with `r_any_std` a tag,
-and with `r_any_basic` also a map, and a string in chunks. None is valid as the content of tag 258, but
+and with `r_any_basic` also a string in chunks. None is valid as the content of tag 258, but
 `rtag_set` cannot tell, and gives a set of the parts.
 
 ## Maps with text keys
@@ -314,10 +312,10 @@ When you know the shape, give the encoder of the values: `tag_text_map(v, int)`.
 takes, and converts keys to text rather than check them. So 1 becomes `'1'`, and is written twice
 if `'1'` is a key too, which is not valid.
 
-`rtag_text_map` throws `TypeError` for a key that is not text, also one in chunks from `r_any_basic`.
-With `as_obj` for `map` the content is an object already, so it is given as it is, and keys that
-were not text go unnoticed. As for any object, integer-like keys move to the front, and the last of
-duplicate keys wins.
+`rtag_text_map` takes a `Map`, as every reader gives, and throws `TypeError` for anything else, and
+for a key that is not text, also one in chunks from `r_any_basic`. As for any object, integer-like
+keys move to the front. The last of [duplicate keys](./decoding.md#duplicate-keys) wins; the `body` of
+the `Tag` has them all, as its `dups`.
 
 ## URLs
 

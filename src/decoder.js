@@ -1,4 +1,4 @@
-import { decode_with, iter_decode_with, r_any_std, as_obj } from './decoder_core.js'
+import { decode_with, iter_decode_with, r_any_std } from './decoder_core.js'
 import { as_tag_common } from './tags.js'
 
 /** @import { CBOR_AnyResults } from './decoder_core.js' */
@@ -20,18 +20,12 @@ export * from './tags.js'
 const r_any = /* @__PURE__ */ r_any_std.with({tag: as_tag_common})
 
 /**
- * Any one item, as `r_any`, with maps as objects, by `Object.fromEntries`. Keys become
- * property names, so 1 and '1' collide, and integer-like keys move to the front.
- */
-const r_any_obj = /* @__PURE__ */ r_any_std.with({map: as_obj, tag: as_tag_common})
-
-/**
  * Decode `u8` as exactly one document, with maps as Map: `decode_with` with `r_any`. `kw`
  * chooses what to build instead, as `r_any.with(kw)`. It can be a callback, `list.map(decode)`,
  * as an index for `kw` changes nothing.
  *
  *     decode(encode(new Date(0))).tval            // 1970-01-01T00:00:00.000Z
- *     decode(u8, {map: as_obj})                   // maps as objects, at every level
+ *     decode(u8, {tag: z => as_tag_common(z).tval})  // the Date itself, at every level
  *
  * @type {(u8: Uint8Array, kw?: CBOR_AnyResults | number) => any}
  */
@@ -45,7 +39,7 @@ const decode = (u8,kw) => decode_with(r_any, u8, /** @type {CBOR_AnyResults} */ 
 const iter_decode = (u8,kw) => iter_decode_with(r_any, u8, kw)
 
 export {
-  r_any, r_any_obj,
+  r_any,
   decode, decode as default,
   iter_decode,
 }

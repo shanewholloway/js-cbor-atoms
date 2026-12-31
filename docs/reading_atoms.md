@@ -35,9 +35,8 @@ there, and moves the cursor past it.
 | `rh_map(c, n)` | a map header; returns the count of pairs | `h_map` |
 | `r_tag(c, n)` | a tag header; returns the tag number | `tag` |
 | `r_any(c)` | any one item, as the value `decode` gives | `encode` |
-| `r_any_obj(c)` | the same, with maps as objects | `encode` |
 | `r_any_std(c)` | the same as `r_any`, with tags as `['tag', n, value]` | `encode` |
-| `r_any_basic(c)` | the same, with only arrays: of pairs for maps, and of chunks for strings in chunks | `encode` |
+| `r_any_basic(c)` | the same as `r_any_std`, with strings in chunks as an array of them | `encode` |
 | `r_skip(c)` | nothing: moves past any one item, with all it contains | |
 | `r_raw(c)` | the bytes of any one item, as a view of the input | |
 | `scan(reader, u8, i=0)` | the parts of any one item, as [events](#scanning); takes the input, not a cursor | |
@@ -83,7 +82,8 @@ r_map(cbor_cursor(u8), r_int, (c, key) => 1 === key ? r_text(c) : r_skip(c))
 // Map {1 => 'a', 2 => undefined}
 ```
 
-In a `Map`, the last of any duplicate keys wins. `r_pairs` keeps them all.
+In a `Map`, the last of any duplicate keys wins, and its [`dups`](./decoding.md#duplicate-keys) then
+has all pairs. `r_pairs` always gives all.
 
 ## Strings in chunks
 
@@ -123,33 +123,33 @@ let u8 = Uint8Array.of(0xa1, 0x61, 0x61, 0x82, 1, 0xf5)
 r_map(cbor_cursor(u8), r_text, r_any)    // Map {'a' => [1, true]}
 ```
 
-`r_any_obj` builds objects for maps. To build other values, make a reader of your own from one
-of these, by `with`. Give it functions for the kinds of items that contain others; those you
-leave out are inherited:
+To build other values from tags, and from strings in chunks, make a reader of your own from one
+of these, by `with`. Give it functions for those; what you leave out is inherited:
 
 | | from | builds |
 |---|---|---|
 | `r_any` | `decoder.js` | as `r_any_std`, but tags as a [`Tag`](./tags.md#data-of-any-shape); used by `decode` |
-| `r_any_obj` | `decoder.js` | as `r_any`, with objects for maps |
 | `r_any_std` | `decoder_core.js` | a `Map`, joined [strings in chunks](#strings-in-chunks), and tags as `['tag', n, value]` |
-| `r_any_basic` | `decoder_core.js` | only arrays: also of pairs for maps, and of chunks for strings |
+| `r_any_basic` | `decoder_core.js` | as `r_any_std`, but strings in chunks as an array of them |
 
-For example, maps as objects, and tag 1 as a `Date`:
+For example, tag 1 as a `Date`:
 
 ```js
-import { cbor_cursor, r_any_std, as_obj } from 'cbor-atoms/decoder_core.js'
+import { cbor_cursor, r_any_std } from 'cbor-atoms/decoder_core.js'
 
 const r_mine = r_any_std.with({
-  map: as_obj,
   tag: z => 1 === z[1] ? new Date(z[2] * 1000) : z,
 })
 r_mine(cbor_cursor(Uint8Array.of(0xa1, 0x61, 0x61, 0xc1, 0)))
-// {a: 1970-01-01T00:00:00.000Z}
+// Map {'a' => 1970-01-01T00:00:00.000Z}
 ```
 
+All of them give an array for an array, and a `Map` for a map: that can't be replaced. For objects, see
+[Maps as objects](./decoding.md#maps-as-objects).
+
 It is a reader like any other: `r_map(c, r_text, r_mine)`, or `decode_with(r_mine, u8)`. Make it
-once, not for each item. For a single call, `decode_with(r_any_std, u8, { map: as_obj })` does the
-same. `with` leaves the reader it is called on unchanged. To start from nothing,
+once, not for each item. For a single call, `decode_with(r_any_std, u8, { bytes: as_blob })` is
+as `r_any_std.with({ bytes: as_blob })`. `with` leaves the reader it is called on unchanged. To start from nothing,
 `rdr_with(res)` takes all the functions.
 
 For `tag`, [`by_tag`](./tags.md#data-of-any-shape) makes a function that gives a `Tag`, from
@@ -157,8 +157,6 @@ decoders of common tags: `{ tag: by_tag([[1, rtag_dt_epoch]]) }`.
 
 | | is given | `r_any_std` | `r_any_basic` |
 |---|---|---|---|
-| `array` | an array of the items | the array | the array |
-| `map` | an array of `[key, value]` pairs, duplicates included | `as_map` | the pairs |
 | `tag` | `['tag', n, value]` | the same | the same |
 | `text` | an array of the chunks of a text string of indefinite length | `as_text` | the chunks |
 | `bytes` | the same, of a byte string | `as_bytes` | the chunks |
@@ -171,8 +169,6 @@ These are ready to use:
 
 | | for | builds |
 |---|---|---|
-| `as_map` | `map` | a `Map`, with an `as_obj()` |
-| `as_obj` | `map` | an object |
 | `as_text` | `text` | a string |
 | `as_bytes` | `bytes` | a new `Uint8Array` |
 | `as_blob` | `bytes` | a `Blob` |
@@ -192,8 +188,8 @@ and `bytes: as_bytes`.
 These may return anything but a function. Other items are always read as the values that
 `decode` gives, such as `['simple', n]` for an unassigned simple value.
 
-`open` is for watching, not building. `z` is the array that the function for it
-will be given: still empty, or `['tag', n]`. `i1` is where the header ends, and `m` the major type:
+`open` is for watching, not building. `z` is the array that the content will be added to: still
+empty, or `['tag', n]`; for a map, that is of `[key, value]` pairs. `i1` is where the header ends, and `m` the major type:
 2 for bytes and 3 for text, in chunks, 4 for an array, 5 for a map, 6 for a tag.
 
 Nesting is not limited, and cannot overflow the call stack while reading. Code that
@@ -226,14 +222,16 @@ for (let e of scan(r_any_basic, Uint8Array.of(0x82, 1, 0x61, 0x61)))
 `literal` is false, true, null and undefined, and `simple` an unassigned simple value.
 
 The first argument is the reader that builds the values, such as `r_any_basic`, `r_any_std` or
-one of [your own](#parts-of-any-shape). It is required. `v` is what its functions
-return, while `z` is what they are given: for a map, always an array of pairs. Its `open` is not
+one of [your own](#parts-of-any-shape). It is required. `v` is what it
+gives, while `z` is what that is built from: for a map, an array of pairs. Its `open` is not
 called: `scan` uses its own, for the events of items that start.
 
 The chunks of a string have events of their own, between its start and its value, which is
 what the `text` or `bytes` of the reader builds from them:
 
 ```js
+import { scan, r_any_std } from 'cbor-atoms/decoder_core.js'
+
 for (let e of scan(r_any_std, Uint8Array.of(0x7f, 0x61, 0x61, 0x61, 0x62, 0xff)))
   console.log(e)
 // {maj: 'text0', i0: 0, i1: 1, z: []}
@@ -266,7 +264,7 @@ fn(step(c))         // [5]
 ```
 
 `r_next(c, res)` is the same without a reader: `res` is an object with the functions above, of
-which `array`, `map` and `tag` are required.
+which `tag` is required.
 
 ## Views of the input
 

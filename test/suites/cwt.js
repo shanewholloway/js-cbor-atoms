@@ -1,7 +1,8 @@
 // CWT claims: every rule for what is refused, how each refusal can be told apart, and the exact
 // boundaries of the times. No cryptography here; cwt_examples.js has whole tokens.
 import * as assert from '../assert.js'
-import { cat, from_hex, hex_bytes, utf8_text, array, map, tag, map_, text_ } from '../cbor.js'
+import { slow } from '../harness.js'
+import { cat, from_hex, hex_bytes, utf8_text, array, map, tag, map_, text_, DUPS_INSIDE, deep_around } from '../cbor.js'
 import { encode } from '../../src/encoder.js'
 import { flat_bytes, int, f16, f64, bytes } from '../../src/encoder_core.js'
 import { decode } from '../../src/decoder.js'
@@ -143,7 +144,16 @@ export const claims = {
   'duplicate claims, also in another encoding, and inside a claim'() {
     for (const kv of [[...EXP, ...EXP], [...EXP, from_hex('1804'), i(NOW + 9)], [...EXP, t('a'), 1, t('a'), 1], [...EXP, 8, map(1, 1, 1, 2)]])
       refused(() => read(kv), 'RangeError', 'duplicate label')
+    for (const v of DUPS_INSIDE) {
+      refused(() => read([...EXP, 8, v]), 'RangeError', 'duplicate label')
+      refused(() => read([...EXP, 8, v, 9, 0]), 'RangeError', 'duplicate label')
+      refused(() => cwt_claims(v, { now: NOW, exp: null }), 'RangeError', 'duplicate label')
+    }
   },
+  'nesting does not use the call stack': slow(() => {
+    assert.equal(read([...EXP, 8, array(...deep_around(map(1, 1)))]).others.size, 1)
+    for (const v of deep_around(DUPS_INSIDE[0])) refused(() => read([...EXP, 8, v]), 'RangeError', 'duplicate label')
+  }),
   'labels of another type'() {
     for (const k of [cat(f64(1.5)), hex_bytes('01'), 0xf6, array(4), tag(1, 4)]) refused(() => read([...EXP, k, 1]), 'TypeError')
   },

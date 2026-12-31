@@ -4,7 +4,7 @@ import * as fc from 'fast-check'
 import * as assert from '../assert.js'
 import { expect, hex } from '../assert.js'
 import {
-  decode_with, iter_decode_with, cbor_cursor, r_any_basic, r_any_std, as_map,
+  decode_with, iter_decode_with, cbor_cursor, r_any_basic, r_any_std,
   as_text, as_bytes, r_skip,
   r_ind_bytes, r_ind_text, scan,
 } from '../../src/decoder.js'
@@ -12,7 +12,7 @@ import { prop, wire, chunked_bytes, chunked_text, malformed as malformed_cbor, w
 
 const U8 = bytes => Uint8Array.from(bytes)
 // as decode, iter_decode and r_any, but strings of indefinite length are arrays of chunks
-const r_any = r_any_basic.with({ map: as_map }), decode = u8 => decode_with(r_any, u8)
+const r_any = r_any_basic, decode = u8 => decode_with(r_any, u8)
 const iter_decode = u8 => iter_decode_with(r_any, u8), all = u8 => [...iter_decode(u8)]
 const decode_joined = u8 => decode_with(r_any_std, u8)
 const r_strict = r_any_std.with({ text: null, bytes: null })

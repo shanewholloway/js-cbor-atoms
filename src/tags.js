@@ -1,4 +1,4 @@
-import { U8, _type_error, _is_plain } from './codec_common.js'
+import { U8, _type_error } from './codec_common.js'
 import { mval, mbig, int, float, bytes, text, array, tag_text_map, untagged } from './encoder_core.js'
 import { decode_with, iter_decode_with, r_any_std, as_obj } from './decoder_core.js'
 
@@ -366,24 +366,17 @@ const rtag_set = v => Array.isArray(v) ? new Set(v) : _type_error()
 // The encoder, `tag_text_map`, is in encoder_core.js, for its `encode`
 
 /**
- * Object from the content of tag 275, a map: a Map, or the pairs of `r_any_basic`. As
- * `as_obj`, so integer-like keys move to the front. Only this map: those inside are left as
- * they are.
- *
- * A plain object, as readers with `as_obj` for `map` give, is returned as it is, not a copy.
- * Its keys were converted already, so any that were not text go unnoticed. An array of
- * arrays may be taken for pairs, though it is not valid.
- * @param {Iterable<[string, any]> | {[k: string]: any}} v
+ * Object from the content of tag 275, a Map, as readers give. As `as_obj`, so integer-like keys
+ * move to the front, and the last of any duplicate keys wins. Only this map: those inside are
+ * left as they are.
+ * @param {ReadonlyMap<string, any>} v
  * @returns {{[k: string]: any}}
- * @throws {TypeError} when a key is not a string, and for any other content
+ * @throws {TypeError} when a key is not a string, and when `v` is not a Map
  */
 function rtag_text_map(v) {
-  if (v instanceof Map || Array.isArray(v)) {
-    for (let z of v)
-      if (2 !== z.length || 'string' !== typeof z[0]) _type_error()
-    return as_obj(v) // throws TypeError itself for a string of 2, as in ['ab']
-  }
-  return _is_plain(v) ? v : _type_error()
+  if (!(v instanceof Map)) _type_error()
+  v.forEach((_, k) => _need_text(k))
+  return as_obj(v)
 }
 
 

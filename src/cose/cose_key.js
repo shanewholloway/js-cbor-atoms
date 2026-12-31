@@ -71,11 +71,12 @@ const _guard = (has_secret, {secret}={}) => has_secret && true !== secret && _re
 
 /**
  * Whether a COSE_Key has any private or symmetric field, whatever else is wrong with it. So this
- * looks at the pairs as they are, of every `kty` when there are duplicates.
+ * looks at the pairs as they are, of every `kty` when there are duplicates; and at the map too, as
+ * the caller may have changed it since.
  * @type {(z: any) => boolean}
  */
 function _has_secret(z) {
-  let pairs = z instanceof Map || Array.isArray(z) ? [...z] : []
+  let pairs = z instanceof Map || Array.isArray(z) ? [...z, .../** @type {any} */ (z).dups ?? []] : []
   return pairs.some(a => 1 === a?.[0] && _TYPES.some(([kty, , first, n_public, fields]) =>
     kty === a[1] && fields.some((_, i) => i >= n_public && pairs.some(b => first - i === b?.[0]))))
 }
@@ -126,8 +127,8 @@ function _key_ops(ops, fn) {
 
 /**
  * JWK from a COSE_Key that was already read, for `importKey('jwk', jwk, ...)`. For a map as
- * `decode`, `r_any_std` and `r_any_basic` give; not `r_any_obj`, as an object cannot hold
- * integer labels. All but `r_any_basic` have already dropped duplicate labels.
+ * `decode`, `r_any_std` and `r_any_basic` give, or its pairs; not an object, which cannot hold
+ * integer labels.
  *
  * Labels that are not known are ignored.
  * @param {any} z
@@ -137,7 +138,8 @@ function _key_ops(ops, fn) {
  * @throws {RangeError} for a key that holds a secret, without `secret`; and for one that is not
  *   valid or not supported: an unknown type or curve, a field that is missing or of the wrong
  *   length, a compressed point, RSA with more than two primes, `key_ops` that do not convert, a
- *   Base IV, and duplicate labels
+ *   Base IV, and duplicate labels, also in a map inside, but for text in chunks
+ *   from `r_any_basic`
  */
 function jwk_from_cose_key(z, options) {
   _guard(_has_secret(z), options)
@@ -165,7 +167,7 @@ function jwk_from_cose_key(z, options) {
  * @param {any} z
  * @param {COSE_KeyOptions} [options]
  * @returns {COSE_KeyResult[]}
- * @throws {TypeError} when `z` is not an array, or has objects as `r_any_obj` gives
+ * @throws {TypeError} when `z` is not an array, or has plain objects
  * @throws {RangeError} when a key holds a secret, without `secret`; and for an empty set
  */
 function jwks_from_cose_key_set(z, options) {

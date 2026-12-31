@@ -26,3 +26,22 @@ export const bytes_ = indef(0x40)
 export const text_ = indef(0x60)
 export const array_ = indef(0x80)
 export const map_ = indef(0xa0)
+
+const twice = map(1, 1, 1, 2)
+/** Items with a duplicate key somewhere inside, for what must refuse one however deep it is. */
+export const DUPS_INSIDE = [
+  twice, map_(1, 1, 1, 2), map(1, 1, from_hex('1801'), 1), map(1, 1, 1, 2, 1, 3), map(3, twice), array(0, twice), array(array(twice, 0)),
+  map(twice, 0), map(array(twice), 0), map(0, 0, map(map(twice, 0), 0), 0), // in keys
+  tag(6, twice), tag(275, map(utf8_text('a'), 1, utf8_text('a'), 1)), tag(6, tag(258, array(twice))), map(tag(6, twice), 0),
+  map(0, twice, 1, 0), array(map(), map(1, 1), tag(6, map(1, array(map(2, twice))))),
+]
+/**
+ * `item` inside 5e4 arrays, tags, values of maps and keys of maps, each on its own: too deep for
+ * recursion, which gets to some 5000 levels in Node and Deno, and 20000 in Bun.
+ */
+export const deep_around = item => [[[0x81]], [[0xc6]], [[0xa1, 0]], [[0xa1], [0]]].map(([head, tail = []]) => {
+  const n = 5e4, u8 = new Uint8Array(n * (head.length + tail.length) + item.length)
+  for (let i = 0; i < n; i++) u8.set(head, i * head.length)
+  u8.set(item, n * head.length)
+  return u8.fill(0, n * head.length + item.length)
+})

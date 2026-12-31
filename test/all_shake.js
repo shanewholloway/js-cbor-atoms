@@ -77,9 +77,9 @@ const DECODER = {
   cbor_cursor: 135, r_end: 80, r_peek: 50,
   r_head: 280, rh_arr: 400, rh_map: 405, r_tag: 405,
   r_int: 400, r_bytes: 510, r_text: 570, r_ind_bytes: 745, r_ind_text: 805, r_bool: 275, r_float: 435,
-  r_array: 470, r_map: 495, r_pairs: 495, r_skip: 460, r_raw: 520,
-  r_next: 1540, rdr_with: 1650, r_any_basic: 1800, r_any_std: 2160, decode_with: 260, iter_decode_with: 215,
-  as_map: 125, as_obj: 65, as_text: 60, as_blob: 60, as_bytes: 425,
+  r_array: 470, r_map: 590, r_pairs: 495, r_skip: 460, r_raw: 520,
+  r_next: 1540, rdr_with: 1780, r_any_basic: 1800, r_any_std: 2160, decode_with: 260, iter_decode_with: 215,
+  as_map: 185, as_obj: 65, as_text: 60, as_blob: 60, as_bytes: 425,
   scan: 580, cbor_explain: 550,
 }
 const TAG_ENCODER = {
@@ -90,10 +90,10 @@ const TAG_ENCODER = {
 }
 const TAGS = {
   ...TAG_ENCODER,
-  Tag: 35, by_tag: 210, as_tag_common: 1880, rtag_dt_str: 390, rtag_dt_epoch: 255, rtag_bignum: 230, rtag_cbor: 2395,
-  rtag_uri: 120, rtag_typed_array: 675, rtag_date_str: 205, rtag_date_epoch: 225, rtag_cbor_seq: 2395, rtag_set: 100, rtag_text_map: 330, rtag_uuid: 240,
+  Tag: 35, by_tag: 210, as_tag_common: 1770, rtag_dt_str: 390, rtag_dt_epoch: 255, rtag_bignum: 230, rtag_cbor: 2395,
+  rtag_uri: 120, rtag_typed_array: 675, rtag_date_str: 205, rtag_date_epoch: 225, rtag_cbor_seq: 2395, rtag_set: 100, rtag_text_map: 215, rtag_uuid: 240,
   rtag_base64url: 180, rtag_base64: 135, rtag_base16: 150, rtag_base64url_text: 120, rtag_base64_text: 70,
-  lut_basic: 1000, lut_date: 375, lut_byte_encodings: 355, lut_typed_array: 900, rtag_self_describe: 40,
+  lut_basic: 890, lut_date: 375, lut_byte_encodings: 355, lut_typed_array: 900, rtag_self_describe: 40,
 }
 const BUDGETS = {
   encoder_core: ENCODER,
@@ -106,15 +106,15 @@ const BUDGETS = {
   decoder_core: DECODER,
   decoder_streams: { iter_atoms: 1035, iter_docs: 1115 },
   decoder: { ...DECODER, 
-    decode_with: 260, iter_decode_with: 215, r_any: 3800, r_any_obj: 3850, decode: 3960, iter_decode: 3960, default: 3960,
+    decode_with: 260, iter_decode_with: 215, r_any: 3710, decode: 3950, iter_decode: 3910, default: 3950,
     ...TAGS },
   tags: TAGS,
-  tag_16_COSE_Encrypt0: { tag_cose_encrypt0: 1375, rtag_cose_encrypt0: 750, cose_encrypt0: 2700, cose_decrypt0: 4600 },
-  tag_17_COSE_Mac0: { tag_cose_mac0: 1280, rtag_cose_mac0: 730, cose_mac0: 2290, cose_verify_mac0: 4160 },
-  tag_18_COSE_Sign1: { tag_cose_sign1: 1280, rtag_cose_sign1: 730, cose_sign1: 2290, cose_verify1: 4160 },
-  tag_61_CWT: { cwt_payload: 2640, cwt_claims: 3620, tag_cwt: 50, untag_cwt: 735 },
-  cose_key: { jwk_from_cose_key: 2640, jwks_from_cose_key_set: 2860, cose_key_from_jwk: 3550 },
-  decode_diag: { iter_diag: 6300, diag: 6365, diag_ansi: 6520, diag_console: 6745, diag_log: 7165, diag_tags: 1580 },
+  tag_16_COSE_Encrypt0: { tag_cose_encrypt0: 1375, rtag_cose_encrypt0: 1000, cose_encrypt0: 2700, cose_decrypt0: 4700 },
+  tag_17_COSE_Mac0: { tag_cose_mac0: 1280, rtag_cose_mac0: 1010, cose_mac0: 2290, cose_verify_mac0: 4400 },
+  tag_18_COSE_Sign1: { tag_cose_sign1: 1280, rtag_cose_sign1: 1010, cose_sign1: 2290, cose_verify1: 4400 },
+  tag_61_CWT: { cwt_payload: 2640, cwt_claims: 3750, tag_cwt: 50, untag_cwt: 735 },
+  cose_key: { jwk_from_cose_key: 2800, jwks_from_cose_key_set: 3000, cose_key_from_jwk: 3550 },
+  decode_diag: { iter_diag: 6600, diag: 6660, diag_ansi: 6820, diag_console: 7040, diag_log: 7450, diag_tags: 1580 },
 }
 const CONSTANT_BUDGET = 35 // p1, v_true, h_brk...
 
@@ -300,9 +300,9 @@ export const comparisons = {
     const size = await size_of('encoder_core', 'int', 'text', 'bytes', 'map', 'flat_bytes')
     under(size, await size_of('encoder_core', 'encode') / 2, 'int, text, bytes, map and flat_bytes')
   },
-  async 'reading a known shape is under 950 B'() {
+  async 'reading a known shape is under 1060 B'() {
     const size = await size_of('decoder_core', 'cbor_cursor', 'r_tag', 'rh_arr', 'r_map', 'r_int', 'r_bytes', 'r_skip', 'r_end')
-    under(size, 950, 'reading atoms for a COSE message')
+    under(size, 1060, 'reading atoms for a COSE message')
   },
   async 'shared atoms cost the same from either encoder'() {
     for (const name of Object.keys(encoder_core))
@@ -353,8 +353,8 @@ export const still_works = {
   },
   // `this` of a plain call is then the global object, which has an `open` in browsers
   async 'readers in a classic script do not call window.open'() {
-    const code = await bundle(`import { cbor_cursor, r_any, r_any_obj, r_any_basic } from './src/decoder.js'
-      globalThis.x = [r_any, r_any_obj, r_any_basic].map(fn => u8 => fn(cbor_cursor(u8)))`)
+    const code = await bundle(`import { cbor_cursor, r_any, r_any_basic } from './src/decoder.js'
+      globalThis.x = [r_any, r_any_basic].map(fn => u8 => fn(cbor_cursor(u8)))`)
     const own = Object.getOwnPropertyDescriptor(globalThis, 'open')
     Object.defineProperty(globalThis, 'open', { value: () => assert.fail('called'), configurable: true, writable: true })
     try { for (const fn of run(code)) assert.expect(fn(Uint8Array.of(0x81, 0x81, 1)), [[1]]) }
@@ -413,7 +413,7 @@ export const still_works = {
     const u8 = encoder_core.encode(VALUE)
     const [decode_map] = run(await bundle_of('decoder', 'default'))
     assert.expect(decode_map(u8), decoder.default(u8))
-    const [decode_with, r_any_obj] = run(await bundle_of('decoder', 'decode_with', 'r_any_obj'))
-    assert.expect(decode_with(r_any_obj, u8), decoder.decode_with(decoder.r_any_obj, u8))
+    const [decode_with, r_any] = run(await bundle_of('decoder', 'decode_with', 'r_any'))
+    assert.expect(decode_with(r_any, u8), decoder.default(u8))
   },
 }

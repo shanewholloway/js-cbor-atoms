@@ -157,8 +157,9 @@ let { verified } = await cose_verify1(Ed25519, key, u8)
 It gives `{ protected_bytes, unprotected, unverified, signature }`, or `mac` in place of `signature` for a
 COSE_Mac0. `protected_bytes` are the headers, still encoded, as they were signed; `unverified` is
 null when the content is detached. It works with what `r_any`, `r_any_std` and `r_any_basic` read,
-but not `r_any_obj`, as objects can't have integer keys. Only `r_any_basic` keeps duplicate labels,
-for which it then throws.
+and throws `RangeError` for a duplicate label, also inside a header. It can't notice those in a tag
+there that was [converted at once](./tags.md#converting-at-once), nor text keys in
+[chunks](./reading_atoms.md#strings-in-chunks) from `r_any_basic`, which are arrays.
 
 `tag_cose_sign1` is the reverse: it writes such parts as atoms, with `protected_bytes` as they are. It
 supports header values that are bytes, text or integers; for others, pass an encoder such as
@@ -526,9 +527,9 @@ let jwk = await subtle.exportKey('jwk', publicKey)
 let cose_key = flat_bytes(cose_key_from_jwk(jwk, { kid, alg: Ed25519.id }))
 ```
 
-`jwk_from_cose_key` takes what `decode`, `r_any_std` and `r_any_basic` read, but not `r_any_obj`, as
-objects can't have integer keys. Only `r_any_basic` keeps duplicate labels, for which it then
-throws.
+`jwk_from_cose_key` takes what `decode`, `r_any_std` and `r_any_basic` read, but not an object, which
+can't have integer keys. It throws `RangeError` for a duplicate label, also in a map inside,
+with the same exceptions as [above](#looking-before-verifying).
 
 ### Secret keys
 

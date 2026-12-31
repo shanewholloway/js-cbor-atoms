@@ -97,7 +97,7 @@
 </main>
 
 <script type="module">
-import { scan, cbor_explain, cbor_cursor, r_head, r_any_basic, as_text, as_bytes } from 'cbor-atoms/decoder_core.js'
+import { scan, cbor_explain, cbor_cursor, r_head, r_any_std } from 'cbor-atoms/decoder_core.js'
 import { encode } from 'cbor-atoms/encoder.js'
 
 const $ = id => document.getElementById(id)
@@ -110,15 +110,12 @@ const el = (tag, props, ...children) => {
 //////////////////////////////////////////////////////
 // Scanning
 
-// strings in chunks: the end of each shows them joined
-const r_scan = r_any_basic.with({ text: as_text, bytes: as_bytes })
-
 // The events of each item in `u8`, and last, any error. `scan` reads a single item, so
 // start another where it ended: together they are a CBOR sequence (RFC 8742).
 function * scan_all(u8) {
   for (let i = 0; i < u8.length;) {
     try {
-      for (let e of scan(r_scan, u8, i)) {
+      for (let e of scan(r_any_std, u8, i)) { // the end of a string in chunks shows them joined
         yield e
         i = e.i1
       }

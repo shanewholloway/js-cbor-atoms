@@ -1,6 +1,7 @@
 import { U8, _u8, _type_error, I } from '../codec_common.js'
 import { flat_bytes, tag, h_arr3, h_arr4, v_null, int, text, bytes, map } from '../encoder_core.js'
-import { cbor_cursor, r_peek, r_tag, r_end, decode_with, rdr_with, as_text, as_bytes } from '../decoder_core.js'
+import { cbor_cursor, r_peek, r_tag, r_end, decode_with, r_any_std } from '../decoder_core.js'
+import { Tag } from '../tags.js'
 
 /** @import { CBOR_Atom } from '../encoder_core.js' */
 
@@ -119,6 +120,30 @@ function _unique_map(z) {
 }
 
 /**
+ * Whether a map has a key twice, anywhere in what a reader gave: also in keys, and in tags. Each
+ * has `dups` then. A loop, as nesting is not limited. A Set, as a reader with tag functions of the
+ * caller may give the same object in several places, or inside itself.
+ * @type {(z: any) => boolean}
+ */
+function has_dups(z) {
+  let todo = new Set([z])
+  for (let v of todo) { // also visits those that are added
+    if (v instanceof Tag) todo.add(/** @type {any} */ (v).body)
+    else if (v instanceof Map || Array.isArray(v)) {
+      if (/** @type {any} */ (v).dups) return true
+      for (let e of v) if ('object' === typeof e) todo.add(e) // for a map, its pairs, as arrays
+    }
+  }
+  return false
+}
+
+/**
+ * `z`, as a reader gave it, unless a map in it has a duplicate label, however deep.
+ * @type {(z: any) => any}
+ */
+const _no_dups = z => has_dups(z) ? _refuse('duplicate label') : z
+
+/**
  * Header map, whose labels must be integers or text, RFC 9052 §1.5
  * @type {(z: any) => COSE_Headers}
  */
@@ -139,12 +164,13 @@ function _check_both(prot, unprot) {
 }
 
 /**
- * Map by label, from a map that was already read by any reader: also the pairs that
- * `r_any_basic` gives, which must not have duplicates.
+ * Map by label, from a map that was already read by any reader, or its pairs, as `r_pairs` gives.
+ * Neither it nor any map inside may have duplicates. Text keys in chunks are arrays from
+ * `r_any_basic`, so repeats of those are not noticed.
  * @type {(z: any) => COSE_Headers}
  */
-const cose_map = z => _headers(
-  Array.isArray(z) && z.every(kv => Array.isArray(kv) && 2 === kv.length) ? _unique_map(z) : z)
+const cose_map = z => _headers(_no_dups(
+  Array.isArray(z) && z.every(kv => Array.isArray(kv) && 2 === kv.length) ? _unique_map(z) : z))
 
 /** @type {(v: any) => CBOR_Atom} */
 const _label = v => 'string' === typeof v ? text(v) : Number.isSafeInteger(v) ? int(v) : _type_error()
@@ -243,9 +269,6 @@ async function cose_create(n, context, alg, key, payload, {aad=new U8(0), detach
   return flat_bytes(cose_message(n, prot, map(unprot, I), detached ? null : content, sig))
 }
 
-// Any one item, as `r_any_std`, but refusing duplicate keys in every map, however deep
-const _r_unique = /* @__PURE__ */ rdr_with({tag: I, array: I, map: _unique_map, text: as_text, bytes: as_bytes})
-
 /**
  * The parts of an encoded message, tagged or not, with the refusals of every kind. Nothing is
  * authenticated yet.
@@ -261,12 +284,12 @@ const _r_unique = /* @__PURE__ */ rdr_with({tag: I, array: I, map: _unique_map, 
 function cose_open(n, size, id, u8, name, detached) {
   let c = cbor_cursor(_u8(u8))
   if (6 === r_peek(c)) r_tag(c, n) // else untagged
-  let [prot, unprot, content, sig] = _parts(_r_unique(c), size)
+  let [prot, unprot, content, sig] = _parts(_no_dups(r_any_std(c)), size)
   r_end(c)
 
   // A copy, as header values are views of it. Its bytes are never encoded again
   prot = new U8(prot)
-  let headers = _headers(prot.length ? decode_with(_r_unique, prot) : new Map)
+  let headers = _headers(prot.length ? _no_dups(decode_with(r_any_std, prot)) : new Map)
   _check_both(headers, unprot)
 
   // The caller chooses the algorithm; the message only gets to agree
@@ -327,7 +350,7 @@ async function cose_iv(iv, byte_length) {
 }
 
 export {
-  _refuse, _label, HDR_IV, HDR_PARTIAL_IV,
+  _refuse, _label, has_dups, HDR_IV, HDR_PARTIAL_IV,
   cose_map, cose_value, cose_parts, cose_message, cose_atoms, cose_headers, cose_not_authentic,
   cose_create, cose_open, cose_check, cose_as_iv, cose_iv,
 }

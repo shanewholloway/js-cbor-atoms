@@ -5,10 +5,11 @@ import {
   flat_bytes, U8, h_arr2, h_map1, int, bytes, text, bool, tag, array, map, f16, f32, f64,
   mval, v_null, h_ind_array, h_brk, encode,
 } from '../../src/encoder_core.js'
+import { encode_tagged } from '../../src/encoder.js'
 import {
   cbor_cursor, r_end, r_peek, r_head, rh_arr, rh_map, r_tag, r_int, r_bytes, r_text, r_bool, r_float,
   r_array, r_map, r_pairs, r_skip, r_raw,
-  r_next, rdr_with, r_any_basic, r_any_std, as_obj, scan, cbor_explain,
+  r_next, rdr_with, r_any_basic, r_any_std, scan, cbor_explain,
 } from '../../src/decoder_core.js'
 
 // Read one item, which must be all of the input
@@ -124,20 +125,15 @@ export const r_any_ = {
     }
   },
   'with replaces what is built, at every level'() {
-    const fn = one({
-      tag: ([, n, v]) => `tag ${n} ${v}`,
-      array: z => new Set(z), map: Object.fromEntries,
-    })
-    const z = read(fn, encode(new Map([['a', [new Map([['b', [1, 1]]])]]])))
-    const [inner] = z.a
-    assert.ok(z.a instanceof Set && inner.b instanceof Set)
-    assert.equal(inner.b.size, 1)
-    assert.equal(read(fn, tag(7), 0xe0), 'tag 7 simple,0')
+    const fn = one({ tag: ([, n, v]) => `tag ${n} ${v}` })
+    const z = read(fn, encode_tagged(new Map([['a', [new Map([['b', [new Date(0)]]])]]])))
+    assert.equal(z.get('a')[0].get('b')[0], 'tag 0 1970-01-01T00:00:00.000Z')
+    assert.equal(read(fn, tag(7), tag(8), 0xe0), 'tag 7 tag 8 simple,0')
   },
   'null and undefined results are used'() {
     for (const v of [null, undefined]) {
-      const f = () => v, fn = one({ tag: f, array: f, map: f })
-      for (const atom of [[tag(7), 1], array([1], int), array([], int), map([[1, 2]], int)])
+      const f = () => v, fn = one({ tag: f, text: f, bytes: f })
+      for (const atom of [[tag(7), 1], [0x5f, 0xff], [0x7f, 0x61, 0x61, 0xff]])
         assert.equal(read(fn, atom), v)
       assert.equal(read(one({ tag: f }), h_arr2, tag(7), 1, 2).join(), ',2')
     }
@@ -150,32 +146,32 @@ export const r_any_ = {
         assert.equal(JSON.stringify(read(fn, b)), JSON.stringify(['simple', n]))
   },
   'results not replaced are the defaults'() {
-    const [a, n, v] = read(one({ map: Object.fromEntries }), tag(7), h_map1, text('a'), 0xe0)
+    const [a, n, v] = read(one({ text: z => z.length }), tag(7), h_map1, text('a'), 0xe0)
     assert.equal(a + n, 'tag7')
-    assert.equal(v.a.join(), 'simple,0')
+    assert.equal(v.get('a').join(), 'simple,0')
     for (const fn of [one(), one({}), r_basic])
-      assert.equal(JSON.stringify(read(fn, h_map1, 1, 2)), '[[1,2]]')
+      assert.equal(JSON.stringify(read(fn, 0x7f, text('a'), 0xff)), '["a"]')
   },
-  'map results get pairs in order, with duplicate keys'() {
-    const pairs = [[2, 1], [1, 1], [2, 3]]
-    assert.equal(read(one({ map: z => z }), map(pairs, int)).join(';'), '2,1;1,1;2,3')
+  'maps and arrays are always a Map and an array'() {
+    const other = { array: () => assert.fail('called'), map: () => assert.fail('called') }
+    for (const fn of [r_std, r_basic, one(other), rdr_with({ tag: z => z, ...other })])
+      assert.expect(read(fn, h_arr2, 1, h_map1, 1, 2), [1, new Map([[1, 2]])])
   },
   'open is given each array as it starts, where its header ends, and the major type'() {
     const got = [], zs = []
     const open = (z, i1, m) => { zs.push(z); got.push(`${m}:${z}@${i1}`) }
     const v = read(one({ open }), h_arr2, tag(24), 5, h_map1, 1, 2)
     assert.equal(got.join(' '), '4:@1 6:tag,24@3 5:@5')
-    assert.ok(zs[0] === v && zs[1] === v[0] && zs[2] === v[1])
+    assert.ok(zs[0] === v && zs[1] === v[0])
+    assert.expect(zs[2], [...v[1]]) // the pairs of the map
   },
   'with keeps what it is not given, and changes nothing it is made from'() {
-    const a = r_any_std.with({ array: z => z.length }), b = a.with({ map: Object.fromEntries })
-    const u8 = flat_bytes(h_map1, text('a'), 0x82, 1, 2)
-    assert.equal(read(b, u8).a, 2)
-    assert.equal(read(a, u8).get('a'), 2)
-    assert.equal(read(r_std, u8).get('a').join(), '1,2')
-    assert.ok(read(r_any_std, h_map1, 1, 2) instanceof Map)
-    const I = z => z
-    assert.equal(read(rdr_with({ tag: I, array: z => z.length, map: I }), 0x82, 1, 2), 2)
+    const a = r_any_std.with({ tag: z => z[2] }), b = a.with({ text: z => z.length })
+    const u8 = flat_bytes(tag(7), 0x7f, text('a'), text('b'), 0xff)
+    assert.equal(read(b, u8), 2)
+    assert.equal(read(a, u8), 'ab')
+    assert.equal(read(r_std, u8).join(), 'tag,7,ab')
+    assert.equal(read(rdr_with({ tag: z => z[1] }), tag(7), 1), 7)
   },
   'open is never taken from the global object'() {
     const own = Object.getOwnPropertyDescriptor(globalThis, 'open')
@@ -184,13 +180,15 @@ export const r_any_ = {
     finally { own ? Object.defineProperty(globalThis, 'open', own) : delete globalThis.open }
   },
   'step and r_next read one step, building what res says'() {
-    const res = { tag: z => z, map: z => z, array: z => new Set(z) }
+    const res = { tag: z => new Set(z) }
     for (const [step, want] of [[r_any_basic.step, Array], [rdr_with(res).step, Set], [c => r_next(c, res), Set]]) {
-      const c = cbor_cursor(U8.of(0x81, 5, 0x80)), fn = step(c)
+      const c = cbor_cursor(U8.of(0xc7, 5, 0x81, 5, 0x80, 0xa0)), fn = step(c)
       assert.equal(c.i, 1)
       const v = fn(step(c))
-      assert.ok(v instanceof want && 5 === [...v][0])
-      assert.ok(step(c) instanceof want) // empty: complete at once
+      assert.ok(v instanceof want && 5 === [...v][2])
+      assert.expect(step(c)(step(c)), [5])
+      assert.expect(step(c), []) // empty: complete at once
+      assert.expect(step(c), new Map())
       r_end(c)
     }
   },
@@ -209,18 +207,18 @@ export const r_any_ = {
 }
 
 // Events as text: kind, bytes from-to, and value
-const events = (u8, i) => [...scan(r_any_basic, u8, i)].map(e => `${e.maj} ${e.i0}-${e.i1} ${JSON.stringify(e.v ?? null)}`).join('; ')
+const events = (u8, i) => [...scan(r_any_basic, u8, i)].map(e => `${e.maj} ${e.i0}-${e.i1} ${JSON.stringify(e.v ?? null, (k, v) => v instanceof Map ? { map: [...v] } : v)}`).join('; ')
 
 export const scan_ = {
   'yields containers as they start, and items as they complete': () =>
     assert.equal(events(flat_bytes(NESTED)), [
       'array0 0-1 null', 'map0 1-2 null', 'text 2-4 "a"', 'array0 4-5 null', 'uint 5-6 1', 'uint 6-7 2',
-      'array 4-7 [1,2]', 'map 1-7 [["a",[1,2]]]', 'tag0 7-8 null', 'float 8-17 1.1',
-      'tag 7-17 ["tag",1,1.1]', 'array 0-17 [[["a",[1,2]]],["tag",1,1.1]]'].join('; ')),
+      'array 4-7 [1,2]', 'map 1-7 {"map":[["a",[1,2]]]}', 'tag0 7-8 null', 'float 8-17 1.1',
+      'tag 7-17 ["tag",1,1.1]', 'array 0-17 [{"map":[["a",[1,2]]]},["tag",1,1.1]]'].join('; ')),
   'empty containers start and complete'() {
     for (const [b, want] of [
-      [[0x80], 'array0 0-1 null; array 0-1 []'], [[0xa0], 'map0 0-1 null; map 0-1 []'],
-      [[0x9f, 0xff], 'array0 0-1 null; array 0-2 []'], [[0xbf, 0xff], 'map0 0-1 null; map 0-2 []'],
+      [[0x80], 'array0 0-1 null; array 0-1 []'], [[0xa0], 'map0 0-1 null; map 0-1 {"map":[]}'],
+      [[0x9f, 0xff], 'array0 0-1 null; array 0-2 []'], [[0xbf, 0xff], 'map0 0-1 null; map 0-2 {"map":[]}'],
     ]) assert.equal(events(U8.from(b)), want)
   },
   'the start of a container has the array that becomes its value'() {
@@ -236,12 +234,13 @@ export const scan_ = {
   },
   'the reader chooses what is built, from the same z, but not open'() {
     let opened = 0
-    const r_scan = one({ map: z => new Map(z), array: z => z.length, open: () => opened++ })
-    const es = [...scan(r_scan, flat_bytes(h_map1, 1, h_arr2, 5, 6))]
-    assert.equal(es.map(e => e.maj).join(), 'map0,uint,array0,uint,uint,array,map')
+    const r_scan = one({ tag: z => z[2], text: z => z.length, open: () => opened++ })
+    const es = [...scan(r_scan, flat_bytes(h_map1, 1, tag(7), 0x7f, text('a'), text('b'), 0xff))]
+    assert.equal(es.map(e => e.maj).join(), 'map0,uint,tag0,text0,text,text,text,tag,map')
+    assert.equal(es.at(-3).v, 2)
     assert.equal(es.at(-2).v, 2)
     assert.equal(es.at(-1).v.get(1), 2)
-    assert.equal(JSON.stringify(es[0].z), '[[1,2]]')
+    assert.equal(JSON.stringify([es[0].z, es[2].z, es[3].z]), '[[[1,2]],["tag",7,2],["a","b"]]')
     assert.equal(opened, 0)
   },
   'z has only complete pairs while a map is read'() {
@@ -249,10 +248,16 @@ export const scan_ = {
     for (const e of it) seen.push(`${e.maj} ${JSON.stringify(z)}`)
     assert.equal(seen.join('; '), 'uint []; uint []; uint [[1,2]]; uint [[1,2]]; map [[1,2],[3,4]]')
   },
+  'z has all pairs of a map with duplicate keys, as its dups'() {
+    const es = [...scan(r_any_basic, U8.of(0xa2, 1, 2, 1, 3))]
+    assert.expect(es[0].z, [[1, 2], [1, 3]])
+    assert.expect(es.at(-1).v, new Map([[1, 3]]))
+    assert.expect(es.at(-1).v.dups, es[0].z)
+  },
   'with a reader made from others'() {
-    const r_mine = r_any_std.with({ map: Object.fromEntries }).with({ array: z => z.length })
-    const { v } = [...scan(r_mine, U8.of(0xa1, 0x7f, 0x61, 0x61, 0x61, 0x62, 0xff, 0x82, 1, 2))].at(-1)
-    assert.equal(JSON.stringify(v), '{"ab":2}')
+    const r_mine = r_any_std.with({ tag: z => z[2] }).with({ bytes: z => z.length })
+    const { v } = [...scan(r_mine, U8.of(0xa1, 0x7f, 0x61, 0x61, 0x61, 0x62, 0xff, 0xc7, 0x5f, 0x41, 1, 0xff))].at(-1)
+    assert.expect(v, new Map([['ab', 1]]))
   },
   'the reader is required'() {
     for (const r_scan of [undefined, null, {}]) assert.throws(() => scan(r_scan, U8.of(1)).next(), TypeError)
@@ -360,9 +365,11 @@ export const errors = {
   },
   'errors from the functions of res are thrown as they are'() {
     for (const mine of [new Error('mine'), new SyntaxError('mine'), 'mine', null]) {
-      const f = () => { throw mine }, fn = one({ tag: f, array: f, map: f })
-      for (const atom of [0x80, 0xa0, [tag(7), 1], [h_arr2, 1, 2]])
-        assert.ok(thrown(() => fn(cbor_cursor(flat_bytes(atom)))) === mine)
+      const f = () => { throw mine }
+      for (const [res, ...atoms] of [
+        [{ open: f }, 0x80, 0xa0, [tag(7), 1], [h_arr2, 1, 2], [0x5f, 0xff]],
+        [{ tag: f, text: f, bytes: f }, [tag(7), 1], [h_arr2, tag(7), 1, 2], [0x5f, 0xff], [0x7f, 0xff]],
+      ]) for (const atom of atoms) assert.ok(thrown(() => one(res)(cbor_cursor(flat_bytes(atom)))) === mine)
       assert.equal(mine?.i0, undefined)
     }
   },

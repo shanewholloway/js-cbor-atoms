@@ -254,6 +254,13 @@ export const embedded = {
     for (const h of ['', 'ff', '8201', '01ff', '5f4101'])
       assert.equal(diag1(EMBED(h)), `/tag/ 24 (h'${h}')`)
   },
+  'duplicate keys are all there, also in embedded CBOR'() {
+    for (const h of ['a201020103', 'bf01020103ff']) {
+      const want = h.startsWith('a') ? '{1: 2, 1: 3}' : '{_ 1: 2, 1: 3}'
+      assert.equal(diag1(from_hex(h)), want)
+      assert.ok(diag1(EMBED(h)).includes(want))
+    }
+  },
   'only directly in tag 24'() {
     assert.equal(diag1(hex_bytes('01')), "h'01'")
     assert.equal(diag1(tag(23, hex_bytes('01'))), "/tag/ 23 (h'01')")
@@ -282,6 +289,21 @@ export const hostile = {
     assert.equal(JSON.parse(s), UNSAFE)
   },
   'other text is as it is'() { assert.equal(diag1(encode('ü水𐅑 "\\/')), '"ü水𐅑 \\"\\\\/"') },
+  'items are not collected while scanning'() {
+    // seen from `push`, as nothing else shows it: numbers, and pairs of them, are only added to containers
+    const u8s = ['8401020304', '9f8101020304ff', 'a3010203040506', '84a101020304a0', '83c6010203'].flatMap(h => [from_hex(h), EMBED(h)])
+    const { push } = Array.prototype, is_number = v => 'number' === typeof v
+    let max = 0, seen = 0
+    Array.prototype.push = function (...args) {
+      const n = push.apply(this, args), [v] = args
+      if (is_number(v) || Array.isArray(v) && 2 === v.length && v.every(is_number)) { seen++; max = Math.max(max, n) }
+      return n
+    }
+    try { for (const u8 of u8s) diag(u8) }
+    finally { Array.prototype.push = push }
+    assert.ok(seen > 40, `${seen} seen`)
+    assert.equal(max, 1)
+  },
   'deep nesting: no stack overflow, and output in proportion': slow(() => {
     const N = 50000, fill = b => new Uint8Array(N).fill(b)
     for (const u8 of [fill(0x81), fill(0xc1), fill(0x9f), Uint8Array.from([...fill(0x9f), ...fill(0xff)])])

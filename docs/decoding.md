@@ -19,7 +19,7 @@ decode(Uint8Array.of(0x82, 1, 2))              // [1, 2]
 | byte string | `Uint8Array`, a view of the input unless joined from [chunks](#limits) |
 | text string | string |
 | array | array |
-| map | `Map`, with an [`as_obj()`](#maps-as-objects) |
+| map | `Map`, with an [`as_obj()`](#maps-as-objects), and [`dups`](#duplicate-keys) when a key is repeated |
 | tag | [`Tag`](./tags.md#data-of-any-shape), with a `tag` number, its `body`, and what it stands for as `tval` |
 | false, true, null, undefined | the same |
 | unassigned simple value | `['simple', n]` |
@@ -63,48 +63,36 @@ without keeping the whole input in memory. If you need its `buffer`, use its
 
 ## Maps as objects
 
-Maps without a tag decode to `Map`. `decode` takes what to build as its second argument. With
-`as_obj` for `map`, maps are objects, at every level:
+A map without a tag always decodes to a `Map`, at every level. Its `as_obj()` gives an object. That
+converts only this map, and leaves the maps inside it:
 
 ```js
-import { decode, as_obj } from 'cbor-atoms/decoder.js'
+import { decode } from 'cbor-atoms/decoder.js'
 
 let u8 = Uint8Array.of(0xa1, 0x61, 0x61, 0xa1, 0x61, 0x62, 1)
-decode(u8, { map: as_obj })   // {a: {b: 1}}
-decode(u8).as_obj()           // {a: Map {'b' => 1}}
+decode(u8)            // Map {'a' => Map {'b' => 1}}
+decode(u8).as_obj()   // {a: Map {'b' => 1}}
 ```
-
-The `as_obj()` of a decoded map converts only that one, and leaves the maps inside it.
 
 With objects, the keys `1` and `'1'` collide, and integer-like keys move to the
 front.
 
-The second argument may have [any of the functions](./reading_atoms.md#parts-of-any-shape) that
-`with` takes. It makes a reader for each call; to decode many documents, make it once, and give
-it to `decode_with` as the first argument. `r_any_obj` is one for objects, and `decode` uses
-`r_any`. For arrays of `[key, value]` pairs, which keep duplicate
-keys, use `r_any_basic`; it also gives tags as `['tag', n, value]`, and leaves
-strings in [chunks](#limits) as arrays of them.
+To convert every level of a document without tags, walk it yourself:
 
 ```js
-import { decode_with, r_any_obj } from 'cbor-atoms/decoder.js'
+const as_objs = v =>
+  v instanceof Map ? Object.fromEntries([...v].map(([k, x]) => [k, as_objs(x)]))
+  : Array.isArray(v) ? v.map(as_objs) : v
 
-decode_with(r_any_obj, Uint8Array.of(0xa1, 0x61, 0x61, 1))  // {a: 1}
+as_objs(decode(u8))   // {a: {b: 1}}
 ```
 
-To build other values, make [your own reader](./reading_atoms.md#parts-of-any-shape)
-from `r_any_std`. Any [reading atom](./reading_atoms.md) for one item works too:
-
-```js
-import { decode_with, r_array, r_int } from 'cbor-atoms/decoder.js'
-
-decode_with(c => r_array(c, r_int), Uint8Array.of(0x82, 1, 2))  // [1, 2]; else throws
-```
+This recurses, so very deep nesting, in input that you don't trust, can overflow the call stack.
 
 ### Objects as they were
 
 `encode` writes a plain object in [tag 275](./tags.md#maps-with-text-keys), so it comes back as a
-`Tag`, at every level, also with `as_obj`. Its `tval` is an object:
+`Tag`, at every level. Its `tval` is an object:
 
 ```js
 import { encode } from 'cbor-atoms/encoder.js'
@@ -118,15 +106,62 @@ To have all values in place of the tags, [convert at once](./tags.md#converting-
 
 ```js
 import { encode } from 'cbor-atoms/encoder.js'
-import { decode, as_obj, as_tag_common } from 'cbor-atoms/decoder.js'
+import { decode, as_tag_common } from 'cbor-atoms/decoder.js'
 
-const as_values = { map: as_obj, tag: z => as_tag_common(z).tval }
+const as_values = { tag: z => as_tag_common(z).tval }
 
 decode(encode({a: {b: new Date(0)}}), as_values)   // {a: {b: 1970-01-01T00:00:00.000Z}}
 ```
 
-Leave out `map` to have a `Map` for maps without the tag, but objects for those with it. As with any
-tag converted at once, bad content throws, and you get nothing of the document.
+Maps without the tag are still a `Map`. As with any tag converted at once, bad content throws, and
+you get nothing of the document.
+
+## Duplicate keys
+
+A map with the same key twice is not valid, but is not refused. The last value wins, and the `Map`
+then has all pairs as they were read, as `dups`:
+
+```js
+import { decode } from 'cbor-atoms/decoder.js'
+
+let m = decode(Uint8Array.of(0xa2, 1, 2, 1, 3))   // Map {1 => 3}
+m.dups                                            // [[1, 2], [1, 3]]
+decode(Uint8Array.of(0xa1, 1, 2)).dups            // undefined
+```
+
+Without duplicates, there is no `dups`. To refuse them, check each map that matters to you: `dups` is
+only about the map that has it, not those inside. The [COSE](./cose.md) modules check every level.
+
+Keys are the same when a `Map` takes them for the same: also `1` and the float `1.0`, which CBOR
+tells apart. Keys that are arrays, maps, byte strings or tags are compared by identity, so never are.
+
+`dups` does not change with the map. An object, a copy by `new Map(m)`, and what `encode` writes have
+only the last of each key. To write all pairs, give `dups` to [`map`](./atoms.md).
+
+## Building other values
+
+`decode` takes what to build from tags and from strings in [chunks](#limits) as its second argument,
+with [the functions](./reading_atoms.md#parts-of-any-shape) that `with` takes. It makes a reader for
+each call; to decode many documents, make it once, and give it to `decode_with` as the first
+argument. `decode` uses `r_any`:
+
+```js
+import { decode, decode_with, r_any } from 'cbor-atoms/decoder.js'
+
+let u8 = Uint8Array.of(0xc7, 1)
+decode(u8, { tag: z => z[2] })   // 1
+
+const r_untagged = r_any.with({ tag: z => z[2] })
+decode_with(r_untagged, u8)      // 1
+```
+
+Any [reading atom](./reading_atoms.md) for one item works too:
+
+```js
+import { decode_with, r_array, r_int } from 'cbor-atoms/decoder.js'
+
+decode_with(c => r_array(c, r_int), Uint8Array.of(0x82, 1, 2))  // [1, 2]; else throws
+```
 
 ## Several documents
 
@@ -252,7 +287,7 @@ for await (let [is_cbor, u8] of iter_atoms(source))
   [Parts of any shape](./reading_atoms.md#parts-of-any-shape).
 - Invalid UTF-8 is replaced with U+FFFD. Each chunk of a text string must be valid on its
   own, so a character split between two is replaced too.
-- Duplicate map keys are not reported; the last one wins, except with `r_any_basic`.
+- Duplicate map keys are not refused: see [Duplicate keys](#duplicate-keys).
 
 To see what is in a document, also a malformed one, print it with
 [`diag`](./diagnostics.md).

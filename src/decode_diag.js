@@ -1,5 +1,5 @@
 import { _u8 } from './codec_common.js'
-import { cbor_cursor, r_head, rdr_with, scan, cbor_explain } from './decoder_core.js'
+import { cbor_cursor, r_head, r_any_basic, scan, cbor_explain } from './decoder_core.js'
 
 /** @import { CBOR_Error } from './decoder_core.js' */
 
@@ -120,9 +120,23 @@ function * _layout(doc, width) {
 /** @type {{[maj: string]: number}} */
 const _kinds = {uint: 0, nint: 1, bytes: 2, text: 3, array: 4, map: 5, tag: 6, simple: 7, literal: 8, float: 9}
 const LITERAL = 8, FLOAT = 9
-const _nothing = () => 0
-// build nothing for containers, to not keep the whole item in memory
-const _r_scan = /* @__PURE__ */ rdr_with({array: _nothing, map: _nothing, tag: _nothing, text: _nothing, bytes: _nothing})
+
+/**
+ * As `scan`, but empties each container as it goes, to not keep the whole item in memory: its
+ * value has at most the last of what is inside.
+ * @param {Uint8Array} u8
+ * @param {number} i where the item starts
+ */
+function * _scan(u8, i) {
+  let /** @type {{i0: number, z?: any[]}[]} */ open = []
+  for (let e of scan(r_any_basic, u8, i)) {
+    let top = open.at(-1)
+    if (top?.z) top.z.length = 0 // has what completed before `e`
+    if (e.z) open.push(e)
+    else if (top?.i0 === e.i0) open.pop() // `e` is its end
+    yield e
+  }
+}
 
 /**
  * Whether `u8` is one or more complete items.
@@ -132,7 +146,7 @@ function _is_cbor(u8) {
   let i = 0
   try {
     while (i < u8.length)
-      for (let e of scan(_r_scan, u8, i)) i = e.i1
+      for (let e of _scan(u8, i)) i = e.i1
   } catch (err) {
     if (undefined === /** @type {any} */ (err).i0) throw err
     return false
@@ -185,8 +199,8 @@ function _item(u8, i, opts) {
 
   // Embedded CBOR is scanned on its own, in place of the byte string; `outer` has what to
   // return to after it
-  let /** @type {[u8: Uint8Array, i: number, it: ReturnType<typeof scan>, enc: string][]} */ outer = []
-  let it = scan(_r_scan, u8, i)
+  let /** @type {[u8: Uint8Array, i: number, it: ReturnType<typeof _scan>, enc: string][]} */ outer = []
+  let it = _scan(u8, i)
   for (;;) {
     let r
     try { r = it.next() }
@@ -198,7 +212,7 @@ function _item(u8, i, opts) {
 
     if (r.done) {
       if (!outer.length) return [doc, i]
-      if (i < u8.length) it = scan(_r_scan, u8, i) // the next item in the same bytes
+      if (i < u8.length) it = _scan(u8, i) // the next item in the same bytes
       else {
         let enc
         close('embed', '>>')
@@ -258,7 +272,7 @@ function _item(u8, i, opts) {
         stack.push({m: 2, n: 0, pad: ' '})
         outer.push([u8, i, it, enc])
         u8 = v; i = 0
-        it = scan(_r_scan, u8, i)
+        it = _scan(u8, i)
         continue
       }
 

@@ -1,7 +1,7 @@
 import { _u8, _type_error, I } from '../codec_common.js'
 import { flat_bytes, array, map, text, bytes, number } from '../encoder_core.js'
-import { cbor_cursor, r_tag, decode_with, rdr_with, as_text, as_bytes } from '../decoder_core.js'
-import { _label, cose_value } from './cose_common.js'
+import { cbor_cursor, r_tag, decode_with, r_any_std } from '../decoder_core.js'
+import { _label, cose_value, has_dups } from './cose_common.js'
 
 /** @import { CBOR_Atom } from '../encoder_core.js' */
 /** @import { COSE_Bytes } from './cose_common.js' */
@@ -112,9 +112,6 @@ function cwt_payload(claims, fn=cose_value) {
   return flat_bytes(map(z, _label, I))
 }
 
-// Any one item, as `r_any_std`, but refusing duplicate keys in every map, however deep
-const _r_unique = /* @__PURE__ */ rdr_with({tag: I, array: I, map: _unique, text: as_text, bytes: as_bytes})
-
 /**
  * Reads the claims of a token, and checks them: that it is not expired, is valid already, and is
  * from `iss` and for `aud`.
@@ -134,8 +131,8 @@ const _r_unique = /* @__PURE__ */ rdr_with({tag: I, array: I, map: _unique, text
  * @throws {SyntaxError} for malformed CBOR
  * @throws {TypeError} for anything but a map of claims, and a claim or option of the wrong type;
  *   so also for a time with a tag, and an `iss` or `aud` option that is there but undefined
- * @throws {RangeError} for duplicate labels, bytes after the map, a time or option that is not
- *   finite, and a negative `leeway`
+ * @throws {RangeError} for duplicate labels, also inside a claim, bytes after the map, a time or
+ *   option that is not finite, and a negative `leeway`
  */
 function cwt_claims(verified, options={}) {
   let {iss, aud, exp, now=Date.now()/1000, leeway=0} = options
@@ -146,7 +143,8 @@ function cwt_claims(verified, options={}) {
   _seconds('now', now)
   if (_seconds('leeway', leeway) < 0) _refuse('leeway is negative')
 
-  let m = decode_with(_r_unique, _u8(verified))
+  let m = decode_with(r_any_std, _u8(verified))
+  if (has_dups(m)) _refuse('duplicate label')
   if (!(m instanceof Map)) _type_error()
   let /** @type {any} */ z = {}, others = new Map
   for (let [k, v] of m) {

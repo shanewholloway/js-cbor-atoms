@@ -4,7 +4,7 @@ import * as assert from '../assert.js'
 import { slow } from '../harness.js'
 import { expect, hex } from '../assert.js'
 import { from_hex } from '../cbor.js'
-import { cbor_cursor, iter_decode_with, decode, r_any, r_any_std, r_any_basic, as_obj, rtag_cbor, cbor_explain } from '../../src/decoder.js'
+import { cbor_cursor, iter_decode_with, decode, r_any, r_any_std, r_any_basic, rtag_cbor, cbor_explain } from '../../src/decoder.js'
 import { iter_docs } from '../../src/decoder_streams.js'
 
 const U8 = (...b) => Uint8Array.from(b)
@@ -119,9 +119,8 @@ const EVERY_KIND = 'bf61619f01c102ff6162a0ff80c340f05f41014102ff7f6161ff5fff7fff
 const is_same_for = r_fn => as_whole(EVERY_KIND, r_fn)
 export const readers = {
   'r_any_basic': is_same_for(r_any_basic),
-  'maps as objects': is_same_for(r_any_std.with({ map: as_obj })),
   'functions that give null, undefined and false': is_same_for(
-    r_any_std.with({ array: () => undefined, map: () => null, tag: () => false, text: () => 0, bytes: () => '' })),
+    r_any_std.with({ tag: () => false, text: () => null, bytes: () => undefined })),
   'without text and bytes, strings in chunks are refused': is_same_for(r_any_std.with({ text: null, bytes: null })),
   async 'r_any, with a Tag'() {
     const { got: [v] } = await outcome(iter_docs(r_any, by_byte(from_hex('c100'))))
@@ -140,7 +139,7 @@ export const readers = {
   async 'what their functions throw is passed on unchanged, also errors of CBOR'() {
     const cbor_error = h => Object.freeze(assert.throws(() => decode(from_hex(h)), SyntaxError))
     for (const mine of [new Error('mine'), cbor_error('1903'), cbor_error('5a00ffffff'), cbor_error('81ff'), new RangeError(), null, undefined])
-      for (const [k, h] of [['array', '80'], ['array', '9fff'], ['array', '8101'], ['array', '9f01ff'], ['map', 'a10102'], ['map', 'bfff'],
+      for (const [k, h] of [['open', '80'], ['open', '9fff'], ['open', '8101'], ['open', '9f01ff'], ['open', 'a10102'], ['open', 'bfff'],
         ['tag', 'c101'], ['tag', '9fc1420102ff'], ['bytes', '5f4101ff'], ['text', 'a17f6161ff01']])
         for (const chunks of splits(from_hex('01' + h + '02'))) {
           const it = iter_docs(r_any_std.with({ [k]: () => { throw mine } }), chunks)
@@ -253,7 +252,7 @@ export const sources = {
   },
   async 'an error is not replaced by one of stopping the source'() {
     const mine = new Error('mine'), other = new Error('other')
-    const r_mine = r_any_std.with({ array: () => { throw mine } })
+    const r_mine = r_any_std.with({ open: () => { throw mine } })
     for (const [h, is] of [['80', err => err === mine], ['ff', err => err instanceof SyntaxError]]) {
       const source = { [Symbol.asyncIterator]: () => ({
         next: async () => ({ value: from_hex(h), done: false }), return: async () => { throw other } }) }

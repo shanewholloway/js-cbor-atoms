@@ -2,9 +2,9 @@
 // IV, and that content is only given once it was decrypted. cose_encrypt0_examples.js has the
 // real algorithms.
 import * as assert from '../assert.js'
-import { cat, from_hex, hex_bytes, utf8_text, array, map, tag, bytes_, map_, array_ } from '../cbor.js'
+import { cat, from_hex, hex_bytes, utf8_text, array, map, tag, bytes_, map_, array_, DUPS_INSIDE } from '../cbor.js'
 import { encode, flat_bytes, bytes, int } from '../../src/encoder_core.js'
-import { decode_with, r_any, r_any_std, r_any_basic, r_any_obj, by_tag, lut_basic, Tag } from '../../src/decoder.js'
+import { decode_with, r_any, r_any_std, r_any_basic, by_tag, lut_basic, Tag } from '../../src/decoder.js'
 import { tag_cose_encrypt0, rtag_cose_encrypt0, cose_encrypt0, cose_decrypt0 } from '../../src/cose/tag_16_COSE_Encrypt0.js'
 
 const u8_of = (...v) => Uint8Array.from(v)
@@ -378,6 +378,10 @@ export const refusals = {
     await refused(message({ unprot: map(...IV_HEADER, ...IV_HEADER) }), ...why)
     await refused(message({ unprot: map(5, hex_bytes('00'), from_hex('1805'), IV_HEADER[1]) }), ...why)
     await refused(message({ unprot: map(...IV_HEADER, 15, map(1, 1, 1, 2)) }), ...why)
+    for (const v of DUPS_INSIDE) {
+      await refused(message({ unprot: map(...IV_HEADER, 15, v) }), ...why)
+      await refused(message({ prot: map(1, 1, 15, v) }), ...why)
+    }
   },
 }
 
@@ -507,6 +511,8 @@ export const converters = {
   'duplicate labels throw RangeError, where the reader kept them'() {
     const u8 = message({ unprot: map(4, 1, 4, 2) })
     assert.throws(() => rtag_cose_encrypt0(decode_with(r_any_basic, u8)[2]), RangeError)
+    assert.throws(() => rtag_cose_encrypt0(decode_with(r_any, u8).body), RangeError)
+    for (const v of DUPS_INSIDE) assert.throws(() => rtag_cose_encrypt0(decode_with(r_any, message({ unprot: map(15, v) })).body), RangeError)
     assert.throws(() => tag_cose_encrypt0({ protected_bytes: u8_of(), unprotected: [[4, 1], [4, 2]], ciphertext: null }), RangeError)
   },
   'anything else throws TypeError'() {
@@ -516,7 +522,7 @@ export const converters = {
       ...[null, undefined, 1, {}, [1], [[1]], [[1.5, 1]], new Map([[null, 1]])].map(x => [good[0], x, good[2]]),
       ...[undefined, false, 0, 'a', [PAYLOAD]].map(x => [good[0], good[1], x]),
     ]) assert.throws(() => rtag_cose_encrypt0(v), TypeError, `${assert.show(v)} should throw TypeError`)
-    assert.throws(() => rtag_cose_encrypt0(decode_with(r_any_obj, message())[2]), TypeError)
+    assert.throws(() => rtag_cose_encrypt0(good.with(1, { 5: IV })), TypeError)
   },
   'other header values need an encoder, and parts of the wrong type throw'() {
     const parts = { protected_bytes: ALG, unprotected: new Map([[33, [KID]]]), ciphertext: PAYLOAD }
