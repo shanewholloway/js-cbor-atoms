@@ -403,6 +403,13 @@ export const maps = {
       assert.equal(JSON.stringify(Object.entries(o)), JSON.stringify([[k, 1], ['a', 2]]))
     }
   },
+  'nor when it is last of many, and it is a repeated key only when it is there twice'() {
+    const pairs = [['b', 1], ['a', 2], ['toString', 3]], twice = [...pairs, ['toString', 4]]
+    const o = as_obj_or_map(pairs), m = as_obj_or_map(twice)
+    assert.equal(JSON.stringify(o), '{"b":1,"a":2,"toString":3}')
+    assert.equal(map_kind(m), 'CBORMap')
+    assert.equal(m.dups, twice)
+  },
   'what Object.prototype has changes nothing: names that are read-only there, or have a setter'() {
     const calls = [], own = {}, set = (k, d) => { own[k] = Object.getOwnPropertyDescriptor(Object.prototype, k); Object.defineProperty(Object.prototype, k, { configurable: true, ...d }) }
     const docs = ['toString', 'constructor', 'valueOf', 'hasOwnProperty', 'x_setter', 'x_enumerable'].map(k => [k, encode(new Map([[k, 1]])), encode(new Map([[k, 1], ['a', 2]]))])

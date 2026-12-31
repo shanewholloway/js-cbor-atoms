@@ -394,6 +394,15 @@ export const still_works = {
     assert.equal(exitCode, 0, `${stderr}`)
     assert.ok(+`${stdout}` > 5)
   },
+  // the same, as by `node --disable-proto=delete`: then '__proto__' is not in every object
+  'decode, when Object.prototype has no __proto__'() {
+    const code = `delete Object.prototype.__proto__
+      const { decode } = await import(${JSON.stringify(new URL('../src/index.js', import.meta.url).href)})
+      console.log(decode(Uint8Array.fromHex('a1695f5f70726f746f5f5fa0')) instanceof Map)`
+    const { exitCode, stdout, stderr } = Bun.spawnSync([process.execPath, '-e', code])
+    assert.equal(exitCode, 0, `${stderr}`)
+    assert.equal(`${stdout}`.trim(), 'true')
+  },
   async 'by_tag with both tables, through r_any_std'() {
     const [read] = run(await bundle(`
       import { cbor_cursor, r_any_std } from './src/decoder_core.js'
