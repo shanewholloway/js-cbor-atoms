@@ -65,13 +65,13 @@ export const unused_imports = Object.fromEntries(
 
 const ENCODER = {
   U8: 40, AB: 40, DV: 40, bool: 60, neg_zero: 75, inf: 75, pos_inf: 80, neg_inf: 75, nan: 75,
-  f16: 130, f32: 135, f64: 135, float: 280,
-  mval: 285, tag: 415, int: 320, h_arr: 325, h_map: 325, simple: 370,
-  array: 365, array_list: 420, map: 480, map_list: 550, untagged: 1150, text: 425, bytes: 500, as_bytes: 425, flat_bytes: 460,
+  f16: 160, f32: 185, f64: 210, float: 330,
+  mval: 350, tag: 505, int: 385, h_arr: 415, h_map: 415, simple: 435,
+  array: 470, array_list: 515, map: 545, map_list: 550, untagged: 1150, text: 495, bytes: 555, as_bytes: 425, flat_bytes: 460,
   ind_bytes: 750, ind_text: 670,
-  mbig: 390, bigint: 430, number: 660,
+  mbig: 460, bigint: 500, number: 660,
   Tag: 285, Simple: 65, tag_any: 1320,
-  obj: 900, obj_types: 1800, by_typenames: 2720,
+  obj: 1010, obj_types: 1800, by_typenames: 2720,
   bind_encoder: 840, encode: 3300, default: 3300,
 }
 const DECODER = {
@@ -85,10 +85,10 @@ const DECODER = {
 }
 // the common tags are exported by encoder.js and decoder.js too
 const TAG_ENCODER = {
-  tag_self_describe: 55, tag_uri: 455, tag_cbor: 510, tag_dt_str: 540,
-  tag_date_str: 660, tag_date_epoch: 485, tag_cbor_seq: 510, tag_set: 430, tag_map: 515, tag_text_map: 650, tag_uuid: 710,
-  tag_base64url: 535, tag_base64: 535, tag_base16: 535, tag_base64url_text: 455, tag_base64_text: 455,
-  tag_dt_epoch: 715, tag_typed_array: 735, tag_bignum: 625,
+  tag_self_describe: 55, tag_uri: 525, tag_cbor: 585, tag_dt_str: 610,
+  tag_date_str: 730, tag_date_epoch: 555, tag_cbor_seq: 585, tag_set: 505, tag_map: 580, tag_text_map: 720, tag_uuid: 710,
+  tag_base64url: 535, tag_base64: 535, tag_base16: 535, tag_base64url_text: 520, tag_base64_text: 520,
+  tag_dt_epoch: 715, tag_typed_array: 735, tag_bignum: 695,
 }
 const TAG_DECODER = {
   Tag: 285, by_tag: 210, as_tag_common: 1640, rtag_dt_str: 360, rtag_dt_epoch: 255, rtag_bignum: 230, rtag_cbor: 2710,
@@ -115,9 +115,9 @@ const BUDGETS = {
     decode_with: 260, iter_decode_with: 215, r_any: 4020, decode: 4260, iter_decode: 4220, default: 4260,
     ...COMMON_DECODER },
   tags: TAGS,
-  tag_16_COSE_Encrypt0: { tag_cose_encrypt0: 1400, rtag_cose_encrypt0: 1370, cose_encrypt0: 2700, cose_decrypt0: 5080 },
-  tag_17_COSE_Mac0: { tag_cose_mac0: 1400, rtag_cose_mac0: 1375, cose_mac0: 2290, cose_verify_mac0: 4780 },
-  tag_18_COSE_Sign1: { tag_cose_sign1: 1400, rtag_cose_sign1: 1380, cose_sign1: 2290, cose_verify1: 4785 },
+  tag_16_COSE_Encrypt0: { tag_cose_encrypt0: 1550, rtag_cose_encrypt0: 1370, cose_encrypt0: 2700, cose_decrypt0: 5080 },
+  tag_17_COSE_Mac0: { tag_cose_mac0: 1560, rtag_cose_mac0: 1375, cose_mac0: 2290, cose_verify_mac0: 4780 },
+  tag_18_COSE_Sign1: { tag_cose_sign1: 1565, rtag_cose_sign1: 1380, cose_sign1: 2290, cose_verify1: 4785 },
   tag_61_CWT: { cwt_payload: 2640, cwt_claims: 4100, tag_cwt: 50, untag_cwt: 735 },
   cose_key: { jwk_from_cose_key: 3130, jwks_from_cose_key_set: 3330, cose_key_from_jwk: 3550 },
   decode_diag: { iter_diag: 6800, diag: 6860, diag_ansi: 7010, diag_console: 7230, diag_log: 7650, diag_tags: 1580 },

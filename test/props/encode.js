@@ -56,7 +56,7 @@ export const integers = {
 
 export const floats = {
   'float: f32 exactly when lossless, else f64': prop(fc.oneof(fc.double(), fc.float()), n => {
-    const u8 = cbor.float(n), is_f32 = Object.is(Math.fround(n), n)
+    const u8 = flat_bytes(cbor.float(n)), is_f32 = Object.is(Math.fround(n), n)
     assert.equal(u8[0], is_f32 ? 0xfa : 0xfb)
     assert.equal(u8.length, is_f32 ? 5 : 9)
     assert.equal(is_f32 ? view(u8).getFloat32(1) : view(u8).getFloat64(1), n)

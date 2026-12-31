@@ -8,8 +8,8 @@ you import end up in your bundle. To encode arbitrary values instead, see
 
 An atom is encoded CBOR, not yet joined together: a single byte as a number, a
 `Uint8Array`, or a nested array of atoms. Because atoms nest, composing them is
-just putting them in arrays, in order. `flat_bytes` then writes them into one new
-`Uint8Array`:
+just putting them in arrays, in order. Numbers of more than one byte, such as floats, are
+plain arrays of bytes. `flat_bytes` then writes atoms into one new `Uint8Array`:
 
 ```js
 import { flat_bytes, int, text, v_true } from 'cbor-atoms/encoder_core.js'

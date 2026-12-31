@@ -136,8 +136,8 @@ export const constants_match_int = Object.fromEntries(
       return [`${name} === int(${v})`, () => assert.equal(int(v), b)]
     }))
 
-// Small arguments return plain bytes rather than allocating Uint8Arrays:
-// inline (0..23) is a single byte; 1- and 2-byte arguments are byte lists.
+// Arguments return plain bytes rather than allocating Uint8Arrays:
+// inline (0..23) is a single byte; others are byte lists.
 const has_u8 = atom => atom instanceof Uint8Array || (Array.isArray(atom) && atom.some(has_u8))
 export const mval_shape = {
   'inline arguments (0..23) return a single byte'() {
@@ -150,12 +150,43 @@ export const mval_shape = {
   'int() inline values return a single byte'() {
     for (const v of [0, 23, -1, -24]) assert.equal(typeof int(v), 'number', `int(${v})`)
   },
-  '1- and 2-byte arguments allocate no Uint8Array'() {
-    for (const m of MAJORS) for (const v of [24, 255, 256, 65535])
+  'larger arguments allocate no Uint8Array'() {
+    for (const m of MAJORS) for (const v of [24, 255, 256, 65535, 65536, 2 ** 32])
       assert.ok(!has_u8(mval(m, v)), `mval(0x${h2(m)}, ${v}) contains a Uint8Array`)
   },
   'bigint() small values share the same shape': () =>
     assert.equal(bigint(23n), 0x17),
+}
+
+// Numbers are made in 8 bytes that all calls share, and copied out as a plain array
+export const number_arrays = {
+  'integers, floats and constants are plain arrays of bytes, new for each call'() {
+    const { inf, pos_inf, neg_inf, nan } = encode
+    for (const fn of [neg_zero, inf, pos_inf, neg_inf, nan, () => f16(1.1), () => f32(1.1), () => f64(1.1), () => float(1.1),
+      ...[24, 256, 65536, 2 ** 32].flatMap(v => [() => int(v), () => mval(0x40, v), () => bigint(BigInt(v))])]) {
+      const a = fn(), b = fn(), want = `${b}`
+      assert.ok(Array.isArray(a) && a.every(Number.isInteger), `${fn} is not an array of bytes`)
+      a.fill(0)
+      assert.equal(`${b}`, want)
+      assert.equal(`${fn()}`, want)
+    }
+  },
+  'a later number leaves the earlier ones as they were'() {
+    const atoms = [int(2 ** 40 + 1), f64(1.1), int(65536), f32(1.5), f16(1.5), int(-(2 ** 32) - 1), f64(-4.1)]
+    assert.bytes(atoms, '1b0000010000000001' + 'fb3ff199999999999a' + '1a00010000' + 'fa3fc00000' + 'f93e00'
+      + '3b0000000100000000' + 'fbc010666666666666')
+  },
+  'a valueOf that makes numbers itself changes nothing'() {
+    const with_v = v => ({ valueOf() { f64(-1.1); int(2 ** 53 - 1); return v } })
+    for (const [fn, v] of [[f16, 1.5], [f32, 1.5], [f64, 1.1], [int, 65536], [int, 2 ** 40]])
+      assert.equal(`${fn(with_v(v))}`, `${fn(v)}`)
+    assert.equal(`${mval(with_v(0x40), 65536)}`, `${mval(0x40, 65536)}`)
+    assert.equal(`${mval(with_v(0x40), 2 ** 40)}`, `${mval(0x40, 2 ** 40)}`)
+  },
+  'NaN, Infinity and fractions above 32 bits throw RangeError, a BigInt as a float TypeError'() {
+    for (const v of [NaN, Infinity, 2 ** 32 + 0.5]) assert.throws(() => mval(0, v), RangeError)
+    for (const fn of [f16, f32, f64, float]) assert.throws(() => fn(1n), TypeError)
+  },
 }
 
 // simple(): 0..23 inline, 32..255 in two bytes; everything else is rejected.

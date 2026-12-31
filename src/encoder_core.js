@@ -1,4 +1,4 @@
-import { U8, AB, _u8, _is_plain, flat_bytes, Tag, Simple } from './codec_common.js'
+import { U8, AB, DV, _u8, _is_plain, flat_bytes, Tag, Simple } from './codec_common.js'
 export { U8, AB, DV, flat_bytes, as_bytes, Tag, Simple } from './codec_common.js'
 
 
@@ -47,30 +47,30 @@ export const
 //////////////////////////////////////////////////////
 // Integers, tags, and length-prefixed structures
 
+// Numbers are written into these 8 bytes, which all calls share, and copied out at once. Apart, as
+// bundlers keep a view made from the `buffer` of another, even when it is not used
+const _ab8 = /* @__PURE__ */ new AB(8)
+const _dv8 = /* @__PURE__ */ new DV(_ab8), _b8 = /* @__PURE__ */ new U8(_ab8)
+
+// The first 4 or 8 of them, after the header `h`. The `set*` call is an argument, `_`, so that a
+// `valueOf` of the caller runs before it writes, and nothing between that and the copy.
+/** @type {(h: CBOR_Byte, _: void) => CBOR_Byte[]} */
+const _num4 = (h, _) => [h, _b8[0], _b8[1], _b8[2], _b8[3]]
+/** @type {(h: CBOR_Byte, _: void) => CBOR_Byte[]} */
+const _num8 = (h, _) => [h, _b8[0], _b8[1], _b8[2], _b8[3], _b8[4], _b8[5], _b8[6], _b8[7]]
+
 /**
  * Major type header with argument `v`, using the shortest width.
  * @param {number} m major type, pre-shifted (0x00, 0x20, ... 0xe0)
  * @param {number} v argument, 0 .. 2**64-1 (safe integers are exact)
  * @returns {CBOR_Atom}
  */
-function mval(m,v) {
-  if (v <= 0xffff) {
-    return (v < 24) ? m|v // 0-byte width (inline)
-      : (v <= 0xff) ? [m|24, v] // 1-byte width 
-      : [m|25, v>>8, v&0xff]; // 2-byte width 
-  }
-
-  let is_u32 = v <= 0xffffffff // fits within 4-bytes?
-    , z=new U8(is_u32 ? 5 : 9) // 
-    , dv=new DataView(z.buffer);
-
-  if (is_u32) {
-    z[0]=m|26; dv.setUint32(1,v);
-  } else {
-    z[0]=m|27; dv.setBigUint64(1,BigInt(v));
-  }
-  return z;
-}
+const mval = (m,v) =>
+  (v < 24) ? m|v // 0-byte width (inline)
+  : (v <= 0xff) ? [m|24, v] // 1-byte width
+  : (v <= 0xffff) ? [m|25, v>>8, v&0xff] // 2-byte width
+  : (v <= 0xffffffff) ? _num4(m|26, _dv8.setUint32(0, v)) // 4-byte width
+  : _num8(m|27, _dv8.setBigUint64(0, BigInt(v))) // 8-byte width
 
 
 /**
@@ -370,38 +370,30 @@ function mbig(m, v) {
 //////////////////////////////////////////////////////
 // Floating point numbers
 
-// The following constants are valid multi-point CBOR values
+// The following constants are valid multi-point CBOR values. Functions, for a new array each time
 export const 
-  /** @type {(v?: unknown) => Uint8Array} */
-  neg_zero = v=>U8.of(0xfa,0x80,0,0,0),
-  /** @type {(v?: unknown) => Uint8Array} */
-  inf = v=>U8.of(0xfa,0x7f,0x80,0,0),
+  /** @type {(v?: unknown) => CBOR_Byte[]} */
+  neg_zero = v=>[0xfa,0x80,0,0,0],
+  /** @type {(v?: unknown) => CBOR_Byte[]} */
+  inf = v=>[0xfa,0x7f,0x80,0,0],
   pos_inf = inf,
-  /** @type {(v?: unknown) => Uint8Array} */
-  neg_inf = v=>U8.of(0xfa,0xff,0x80,0,0),
-  /** @type {(v?: unknown) => Uint8Array} */
-  nan = v=>U8.of(0xfa,0x7f,0xc0,0,0);
+  /** @type {(v?: unknown) => CBOR_Byte[]} */
+  neg_inf = v=>[0xfa,0xff,0x80,0,0],
+  /** @type {(v?: unknown) => CBOR_Byte[]} */
+  nan = v=>[0xfa,0x7f,0xc0,0,0];
 
 /**
  * Double-precision float (0xfb + 8 bytes).
- * @param {number} v
- * @returns {Uint8Array}
+ * @type {(v: number) => CBOR_Byte[]}
  */
-function f64(v) {
-  let z=new U8(9); z[0]=0xfb;
-  new DataView(z.buffer).setFloat64(1, v);
-  return z;
-}
+const f64 = v => _num8(0xfb, _dv8.setFloat64(0, v))
+
 /**
  * Single-precision float (0xfa + 4 bytes); rounds to nearest.
- * @param {number} v
- * @returns {Uint8Array}
+ * @type {(v: number) => CBOR_Byte[]}
  */
-function f32(v) {
-  let z=U8.of(0xfa,0,0,0,0);
-  new DataView(z.buffer).setFloat32(1, v);
-  return z;
-}
+const f32 = v => _num4(0xfa, _dv8.setFloat32(0, v))
+
 /**
  * Half-precision float (0xf9 + 2 bytes); rounds to nearest.
  * Requires `DataView.prototype.setFloat16` (ES2025).
@@ -410,20 +402,15 @@ function f32(v) {
  * other atom in this library. It is emitted only when the caller asks for it
  * by calling `f16()` directly. This is a deliberate design decision, not a
  * missing optimization; do not "fix" `float()` to try f16 first.
- * @param {number} v
- * @returns {Uint8Array}
+ * @type {(v: number) => CBOR_Byte[]}
  */
-function f16(v) {
-  let z=U8.of(0xf9,0,0);
-  new DataView(z.buffer).setFloat16(1, v);
-  return z;
-}
+const f16 = v => (_dv8.setFloat16(0, v), [0xf9, _b8[0], _b8[1]])
+
 /**
  * Float as f32 when exactly representable, otherwise f64.
  * By design this never selects f16, even when f16 would be exact and shorter;
  * f16 is explicit-only (see `f16`).
- * @param {number} v
- * @returns {Uint8Array}
+ * @type {(v: number) => CBOR_Byte[]}
  */
 const float = v =>
   (v === v && v !== Math.fround(v))
