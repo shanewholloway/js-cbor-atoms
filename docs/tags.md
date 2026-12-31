@@ -94,7 +94,7 @@ decode(encode([new Date(0), 2n ** 70n]))   // [1970-01-01T00:00:00.000Z, 1180591
 
 Any other tag stays a `Tag`, with its number as `tag`, and its content as `body`. So does a tag
 [directly around another](#nested-tags). To tell one from other
-values, import the class: `v instanceof Tag`. `r_any_std` and `r_any_basic` give every tag so.
+values, import the class: `v instanceof Tag`. `r_any_std` gives every tag so.
 
 `encode` of `encoder.js` writes a `Tag` again, by `tag_any`, from its `tag` and `body`. To make one, use
 `new Tag(n, body)`. But values that were converted don't tell which tag they had: see
@@ -180,9 +180,8 @@ A tag without a decoder is not an error, nor is one directly around another tag.
 `rtag_cbor` and `rtag_cbor_seq` also throw `SyntaxError`, as `decode` does. So do
 [`rtag_base64url_text` and `rtag_base64_text`](#base64-and-base16), for text that they cannot read.
 
-The chunks that `r_any_basic` gives for a [string in chunks](./reading_atoms.md#strings-in-chunks)
-are an array, and so the wrong type, except for [tag 258](#sets), which takes any array. Make your
-reader from `r_any_std`, which joins them.
+A reader that [keeps chunks](./reading_atoms.md#strings-in-chunks) gives an array for such a string,
+and so the wrong type, except for [tag 258](#sets), which takes any array.
 
 ## Dates
 
@@ -309,8 +308,9 @@ Items that JavaScript can't tell apart, such as duplicates, which are not valid,
 1.0, are merged silently by `rtag_set`, as duplicate keys are in maps. Objects are compared by
 identity, so arrays, maps, byte strings and tags are never merged, even with the same content.
 
-Readers give an unassigned simple value as an array too, and `r_any_basic` also a string in chunks.
-Neither is valid as the content of tag 258, but `rtag_set` cannot tell, and gives a set of the parts.
+Readers give an unassigned simple value as an array too, and one that
+[keeps chunks](./reading_atoms.md#strings-in-chunks) also a string in chunks. Neither is valid as the
+content of tag 258, but `rtag_set` cannot tell, and gives a set of the parts.
 
 ## Maps with keys of any type
 
@@ -358,9 +358,9 @@ takes, and converts keys to text rather than check them. So 1 becomes `'1'`, and
 if `'1'` is a key too, which is not valid.
 
 `rtag_text_map` takes a `Map`, as every reader gives, and throws `TypeError` for anything else, and
-for a key that is not text, also one in chunks from `r_any_basic`, or that is
-[repeated](./decoding.md#duplicate-keys). `decode` then leaves the `Tag`, whose `body` is the `Map`, with
-all pairs as its `dups`. As for any object, integer-like keys move to the front.
+for a key that is not text, or that is [repeated](./decoding.md#duplicate-keys). `decode` then leaves
+the `Tag`, whose `body` is the `Map`, with all pairs as its `dups`. As for any object, integer-like keys
+move to the front.
 
 ## URLs
 

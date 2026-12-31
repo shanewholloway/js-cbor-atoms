@@ -6,7 +6,7 @@ import * as assert from '../assert.js'
 import { skip } from '../harness.js'
 import { cat, from_hex, hex_bytes, array, map } from '../cbor.js'
 import { flat_bytes, bytes, int } from '../../src/encoder_core.js'
-import { cbor_cursor, decode_with, r_any, r_any_std, r_any_basic } from '../../src/decoder.js'
+import { cbor_cursor, decode_with, r_any, r_any_std } from '../../src/decoder.js'
 import { cose_sign1, cose_verify1 } from '../../src/cose/tag_18_COSE_Sign1.js'
 import { cose_mac0, cose_verify_mac0 } from '../../src/cose/tag_17_COSE_Mac0.js'
 import { jwk_from_cose_key, jwks_from_cose_key_set, cose_key_from_jwk } from '../../src/cose/cose_key.js'
@@ -73,7 +73,7 @@ async function convert(key, id) {
   const u8 = write(is_secret ? SECRET : {})
 
   let res
-  for (const r of [r_any, r_any_std, r_any_basic]) {
+  for (const r of [r_any, r_any_std]) {
     const z = decode_with(r, u8)
     if (is_secret) assert.equal(assert.throws(() => jwk_from_cose_key(z)).message, 'cose: key holds a secret')
     res = jwk_from_cose_key(z, is_secret ? SECRET : {})
@@ -154,7 +154,7 @@ const PRIVATE_SET = [ // C.7.2
 ]
 const encoded = pairs => map(...pairs.flat().map(v => cat(typeof v === 'number' ? int(v) : bytes(v))))
 const same_key = (got, pairs) => // written in another order, so compared by label
-  assert.expect([...decode_with(r_any_basic, got)].sort((a, b) => a[0] - b[0]), [...pairs].sort((a, b) => a[0] - b[0]))
+  assert.expect([...decode_with(r_any_std, got)].sort((a, b) => a[0] - b[0]), [...pairs].sort((a, b) => a[0] - b[0]))
 const ec = jwk => ({ name: 'ECDSA', namedCurve: jwk.crv })
 
 export const keys_of_RFC_9052 = {
@@ -171,7 +171,7 @@ export const keys_of_RFC_9052 = {
   async 'private keys'() {
     const u8 = array(...PRIVATE_SET.map(encoded))
     assert.equal(u8.length, 816)
-    for (const r of [r_any, r_any_std, r_any_basic]) assert.throws(() => jwks_from_cose_key_set(decode_with(r, u8)), RangeError)
+    for (const r of [r_any, r_any_std]) assert.throws(() => jwks_from_cose_key_set(decode_with(r, u8)), RangeError)
     const keys = jwks_from_cose_key_set(decode_with(r_any, u8), SECRET)
     assert.equal(keys.length, 7)
     for (const [i, { jwk, kid }] of keys.entries()) {

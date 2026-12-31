@@ -159,12 +159,11 @@ It gives `{ protected_bytes, unprotected, unverified, signature }`, or `mac` in 
 COSE_Mac0. `protected_bytes` are the headers, still encoded, as they were signed; `unverified` is
 null when the content is detached.
 
-`rtag_cose_sign1` works with what `r_any`, `r_any_std` and `r_any_basic` read. It throws `RangeError` for a
-duplicate label, also inside a header, and in what a tag there was converted to. It can't notice those
-that a decoder of your own dropped, nor text keys in [chunks](./reading_atoms.md#strings-in-chunks) from
-`r_any_basic`, which are arrays. With `by_tag`, what it throws is the `error` of a
-[`Tag`](./tags.md#bad-content). For a message in another tag, such as 61, the parts are the `body` of the
-`Tag` of that one.
+`rtag_cose_sign1` works with what `r_any` and `r_any_std` read. It throws `RangeError` for a duplicate label,
+also inside a header, and in what a tag there was converted to. It can't notice those that a decoder of
+your own dropped, nor text keys from a reader that [keeps chunks](./reading_atoms.md#strings-in-chunks).
+With `by_tag`, what it throws is the `error` of a [`Tag`](./tags.md#bad-content). For a message in
+another tag, such as 61, the parts are the `body` of the `Tag` of that one.
 
 As `r_any` and `decode` convert tags, a byte string that was in tag 64, or a map in tag 259, is accepted
 here, and by `jwk_from_cose_key`; so is a label that was a bignum, tag 2 or 3, of 2^53 or more, or below
@@ -538,9 +537,9 @@ let jwk = await subtle.exportKey('jwk', publicKey)
 let cose_key = flat_bytes(cose_key_from_jwk(jwk, { kid, alg: Ed25519.id }))
 ```
 
-`jwk_from_cose_key` takes what `decode`, `r_any_std` and `r_any_basic` read, but not an object, which
-can't have integer keys, as `decode` gives for a map in tag 275. It throws `RangeError` for a duplicate
-label, also in a map inside, with the same exceptions as [above](#looking-before-verifying).
+`jwk_from_cose_key` takes what `decode` and `r_any_std` read, but not an object, which can't have
+integer keys, as `decode` gives for a map in tag 275. It throws `RangeError` for a duplicate label, also in a
+map inside, with the same exceptions as [above](#looking-before-verifying).
 
 ### Secret keys
 

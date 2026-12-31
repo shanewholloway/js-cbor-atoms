@@ -4,10 +4,10 @@
 import * as assert from '../assert.js'
 import { cat, from_hex, hex_bytes, utf8_text, array, map, tag, DUPS_INSIDE } from '../cbor.js'
 import { flat_bytes, bytes, int } from '../../src/encoder_core.js'
-import { decode_with, r_any, r_any_std, r_any_basic, as_obj } from '../../src/decoder.js'
+import { decode_with, r_any, r_any_std, as_obj } from '../../src/decoder.js'
 import { jwk_from_cose_key, jwks_from_cose_key_set, cose_key_from_jwk } from '../../src/cose/cose_key.js'
 
-const READERS = { r_any, r_any_std, r_any_basic }
+const READERS = { r_any, r_any_std }
 
 /** `size` bytes that start at `n`, so that each field has others, none starting with zero. */
 const fill = (n, size) => Uint8Array.from({ length: size }, (_, i) => (n + i * 7) % 255 + 1)
@@ -346,7 +346,6 @@ export const maps = {
     const { cose } = pub('P-256')
     for (const [k, v] of [...cose, [2, KID], [99, 1], ['x', 1]]) {
       const u8 = map(...[...cose, [k, v], [k, v]].flat().map(value))
-      refused(() => jwk_from_cose_key(decode_with(r_any_basic, u8)), 'RangeError', 'duplicate label')
       for (const r of Object.values(READERS)) refused(() => jwk_from_cose_key(decode_with(r, u8)), 'RangeError', 'duplicate label')
     }
     for (const v of DUPS_INSIDE) for (const r of Object.values(READERS))
@@ -375,7 +374,7 @@ export const restrictions = {
       const ops = [...OPS.map((op, i) => [i + 1, op]).slice(name === 'Symmetric' ? 2 : 0), ...(name === 'Symmetric' ? MAC_OPS : [])]
       for (const some of [...ops.map(op => [op]), ops, ops.toReversed(), []]) {
         const nums = some.map(op => op[0]), names = some.map(op => op[1])
-        const res = jwk_from_cose_key(decode_with(r_any_basic, encoded(but(cose, [4, nums]))), SECRET).jwk
+        const res = jwk_from_cose_key(decode_with(r_any_std, encoded(but(cose, [4, nums]))), SECRET).jwk
         assert.expect(res.key_ops, names)
         assert.expect(omit(res, 'key_ops'), jwk)
         const back = decode_with(r_any, flat_bytes(cose_key_from_jwk({ ...jwk, key_ops: names }, SECRET)))
@@ -447,7 +446,7 @@ export const key_sets = {
       assert.expect(jwks_from_cose_key_set(set_of(r, ...bad)), [])
     }
     const dup = map(...[...cose, [2, KID], [2, KID]].flat().map(value))
-    assert.expect(jwks_from_cose_key_set(set_of(r_any_basic, dup, cose)).map(k => k.jwk), [jwk])
+    assert.expect(jwks_from_cose_key_set(set_of(r_any_std, dup, cose)).map(k => k.jwk), [jwk])
   },
   'with a secret in any key throws, without secret: true'() {
     for (const { cose } of PRIVATE) for (const r of Object.values(READERS)) for (const options of NOT_TRUE)

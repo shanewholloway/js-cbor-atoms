@@ -127,8 +127,7 @@ function _key_ops(ops, fn) {
 
 /**
  * JWK from a COSE_Key that was already read, for `importKey('jwk', jwk, ...)`. For a map as
- * `decode`, `r_any_std` and `r_any_basic` give, or its pairs; not an object, which cannot hold
- * integer labels.
+ * `decode` and `r_any_std` give, or its pairs; not an object, which cannot hold integer labels.
  *
  * Labels that are not known are ignored. `decode` converts tags, so the key may have been in tag
  * 259, and its byte strings in tag 64.
@@ -139,8 +138,8 @@ function _key_ops(ops, fn) {
  * @throws {RangeError} for a key that holds a secret, without `secret`; and for one that is not
  *   valid or not supported: an unknown type or curve, a field that is missing or of the wrong
  *   length, a compressed point, RSA with more than two primes, `key_ops` that do not convert, a
- *   Base IV, and duplicate labels, also in a map inside, but for text in chunks
- *   from `r_any_basic`
+ *   Base IV, and duplicate labels, also in a map inside, but for text that a reader
+ *   keeps in chunks
  */
 function jwk_from_cose_key(z, options) {
   _guard(_has_secret(z), options)

@@ -454,8 +454,8 @@ const as_blob = z => new Blob(/** @type {any} */ (z))
 
 /**
  * A tag that was not converted, as every reader makes for one: its number, `tag`, and its content,
- * `body`. `v instanceof Tag` tells it from other values. `r_any_std` and `r_any_basic` give all tags
- * so; `r_any` and `decode` only those without a decoder, those directly around another tag, and those
+ * `body`. `v instanceof Tag` tells it from other values. `r_any_std` gives all tags so;
+ * `r_any` and `decode` only those without a decoder, those directly around another tag, and those
  * whose content is bad, which then have an `error`. `tag_decode()` converts one by hand.
  *
  * `encode` of encoder.js writes one again, by `tag_any`, from its `tag` and `body`.
@@ -592,7 +592,7 @@ function r_next(c, res) {
  *   step: (c: CBOR_Cursor) => any,
  * }} CBOR_AnyReader
  *   Reads any one item, with all it contains, building what the `res` it was made with says.
- *   `r_any_std`, `r_any_basic`, `r_any` of decoder.js, or made by `rdr_with`.
+ *   `r_any_std`, `r_any` of decoder.js, or made by `rdr_with`.
  *
  *   `with(kw)` makes another, with the functions of `kw`, and those of this one for the
  *   rest. Make it once, not for each item:
@@ -640,12 +640,6 @@ function rdr_with(res) {
 }
 
 /**
- * Any one item, as `r_any_std`, but strings of indefinite length as an array of their chunks.
- * Good for `scan`, to see what is there.
- */
-const r_any_basic = /* @__PURE__ */ rdr_with({tag: I, text: I, bytes: I})
-
-/**
  * Any one item, with maps as a `CBORMap`, a Map with an `as_obj()`, tags as a `Tag`, not converted,
  * and unassigned simple values as `['simple', n]`. The chunks of a string of indefinite length
  * are joined. The last of any duplicate keys wins, and the `dups` of the map then has all pairs.
@@ -653,6 +647,7 @@ const r_any_basic = /* @__PURE__ */ rdr_with({tag: I, text: I, bytes: I})
  *     r_map(c, r_text, r_any_std)
  *     r_any_std.with({bytes: as_blob})
  *     r_any_std.with({text: null, bytes: null})    // refuses strings of indefinite length
+ *     r_any_std.with({text: z => z, bytes: z => z})    // keeps their chunks, as an array
  */
 const r_any_std = /* @__PURE__ */ rdr_with({tag: I, text: as_text, bytes: as_bytes})
 
@@ -681,7 +676,7 @@ const _by_major = ['uint','nint','bytes','text','array','map','tag','simple','li
  * those inside it. Lazy: errors are thrown, as by `r_any_std`, only after the events before
  * them. Ignores what follows the item; the last event has its end, as `i1`.
  *
- *     for (let e of scan(r_any_basic, flat_bytes(h_arr2, int(1), text('a')))) ...
+ *     for (let e of scan(r_any_std, flat_bytes(h_arr2, int(1), text('a')))) ...
  *     // {maj: 'array0', i0: 0, i1: 1, z: [], n: 2}
  *     // {maj: 'uint', i0: 1, i1: 2, v: 1}
  *     // {maj: 'text', i0: 2, i1: 4, v: 'a'}
@@ -781,7 +776,7 @@ export {
   CBORMap, Tag,
 
   as_map, as_obj, as_text, as_bytes, as_blob,
-  rdr_with, r_any_basic, r_any_std,
+  rdr_with, r_any_std,
 
   scan,
   cbor_explain,

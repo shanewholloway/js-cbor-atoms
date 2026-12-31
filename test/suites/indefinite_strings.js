@@ -4,7 +4,7 @@ import { slow } from '../harness.js'
 import { expect } from '../assert.js'
 import { from_hex } from '../cbor.js'
 import {
-  decode, decode_with, iter_decode, cbor_cursor, cbor_explain, scan, r_any_basic,
+  decode, decode_with, iter_decode, cbor_cursor, cbor_explain, scan,
   r_any, r_any_std, as_text, as_bytes, as_blob, r_int, r_bytes, r_text, r_ind_bytes, r_ind_text, r_skip, r_raw, r_map, r_array, Tag,
 } from '../../src/decoder.js'
 
@@ -33,8 +33,9 @@ const TEXTS = {
   '7f63efbbbf63efbbbfff': '\ufeff\ufeff', // kept, wherever a chunk starts
 }
 const ALL = { ...BYTES, ...TEXTS }
-// a reader that builds `res`, and else as r_any_basic
-const one = res => r_any_basic.with(res)
+const r_chunks = r_any_std.with({text: z => z, bytes: z => z})
+// a reader that builds `res`, and else as r_chunks
+const one = res => r_chunks.with(res)
 const JOIN = { text: as_text, bytes: as_bytes }
 const r_join = r_any, r_decode = c => decode(c.u8.subarray(c.i, c.i = c.u8.length))
 const KINDS = [[j_bytes, BYTES], [j_text, TEXTS]]
@@ -82,9 +83,9 @@ export const joined = {
 const NONE = { text: null, bytes: null }
 const STRICT = [one(NONE), one({ text: undefined, bytes: undefined }), r_any_std.with(NONE), r_any.with(NONE)]
 export const built = {
-  'by scan and r_any_basic, arrays of the chunks'() {
-    const scanned = c => { let e; for (e of scan(r_any_basic, c.u8)) c.i = e.i1; return e.v }
-    for (const fn of [scanned, r_any_basic]) {
+  'by scan and r_chunks, arrays of the chunks'() {
+    const scanned = c => { let e; for (e of scan(r_chunks, c.u8)) c.i = e.i1; return e.v }
+    for (const fn of [scanned, r_chunks]) {
       expect(read(fn, '5f42010240ff'), [U8(1, 2), U8()])
       expect(read(fn, '7f6161ff'), ['a']) // also a single one
       expect(read(fn, 'a17fff5fff'), new Map([[[], []]]))
@@ -106,7 +107,7 @@ export const built = {
     assert.throws(() => read(one({ text: null }), '7f6161ff'), SyntaxError)
   },
   'strings of definite length are read as they are, with or without'() {
-    for (const fn of [...STRICT, r_any, r_any_basic, r_decode]) {
+    for (const fn of [...STRICT, r_any, r_chunks, r_decode]) {
       expect(read(fn, '824060'), [U8(), ''])
       expect(read(fn, '82580101780161'), [U8(1), 'a']) // with longer headers
     }
@@ -187,7 +188,7 @@ export const definite = {
   },
 }
 
-const events = (h, r_scan = r_any_basic) => [...scan(r_scan, from_hex(h))].map(e => `${e.maj} ${e.i0}-${e.i1} ${'v' in e ? assert.show(e.v) : 'z'}`).join('; ')
+const events = (h, r_scan = r_chunks) => [...scan(r_scan, from_hex(h))].map(e => `${e.maj} ${e.i0}-${e.i1} ${'v' in e ? assert.show(e.v) : 'z'}`).join('; ')
 
 export const steps = {
   'scan has the start, each chunk, and the value'() {
@@ -220,7 +221,7 @@ export const steps = {
     expect(read(one({ tag: no, ...JOIN }), '5f4101ff'), U8(1))
   },
   'step returns a closure that takes the chunks'() {
-    const { step } = r_any_basic
+    const { step } = r_chunks
     const c = cbor_cursor(from_hex('5f41014102ff')), fn = step(c)
     assert.equal(typeof fn, 'function')
     assert.equal(fn(step(c)), fn)

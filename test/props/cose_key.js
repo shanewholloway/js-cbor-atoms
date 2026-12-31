@@ -3,7 +3,7 @@
 import * as fc from 'fast-check'
 import * as assert from '../assert.js'
 import { flat_bytes } from '../../src/encoder_core.js'
-import { decode_with, r_any, r_any_std, r_any_basic } from '../../src/decoder.js'
+import { decode_with, r_any, r_any_std } from '../../src/decoder.js'
 import { jwk_from_cose_key, jwks_from_cose_key_set, cose_key_from_jwk } from '../../src/cose/cose_key.js'
 import { prop } from './arbitraries.js'
 
@@ -32,7 +32,7 @@ const any_key = fc.oneof(on_curve, rsa, oct).map(k => ({
 const kid = fc.option(u8_of(0, 40), { nil: undefined })
 const alg = fc.option(fc.oneof(fc.maxSafeInteger(), fc.string({ unit: 'grapheme' })), { nil: undefined })
 const ops = fc.option(fc.uniqueArray(fc.constantFrom('encrypt', 'decrypt', 'wrapKey', 'unwrapKey', 'deriveKey', 'deriveBits', 'sign', 'verify')), { nil: undefined })
-const reader = fc.constantFrom(r_any, r_any_std, r_any_basic)
+const reader = fc.constantFrom(r_any, r_any_std)
 
 const caught = fn => { try { fn() } catch (err) { return err } }
 

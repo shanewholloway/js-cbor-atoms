@@ -168,8 +168,8 @@ function _check_both(prot, unprot) {
 
 /**
  * Map by label, from a map that was already read by any reader, or its pairs, as `r_pairs` gives.
- * Neither it nor any map inside may have duplicates. Text keys in chunks are arrays from
- * `r_any_basic`, so repeats of those are not noticed.
+ * Neither it nor any map inside may have duplicates. Not noticed for text keys that a reader keeps
+ * in chunks, as an array.
  * @type {(z: any) => COSE_Headers}
  */
 const cose_map = z => _headers(_no_dups(

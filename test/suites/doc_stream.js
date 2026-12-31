@@ -5,7 +5,7 @@ import { slow } from '../harness.js'
 import { expect, hex } from '../assert.js'
 import { cat, from_hex } from '../cbor.js'
 import { flat_bytes, tag_typed_array } from '../../src/encoder.js'
-import { cbor_cursor, iter_decode_with, decode, r_any, r_any_std, r_any_basic, rtag_cbor, cbor_explain, Tag } from '../../src/decoder.js'
+import { cbor_cursor, iter_decode_with, decode, r_any, r_any_std, rtag_cbor, cbor_explain, Tag } from '../../src/decoder.js'
 import { iter_docs } from '../../src/decoder_streams.js'
 
 const U8 = (...b) => Uint8Array.from(b)
@@ -119,7 +119,7 @@ export const malformed_or_truncated = {
 const EVERY_KIND = 'bf61619f01c102ff6162a0ff80c340f05f41014102ff7f6161ff5fff7fff8101a10102f6f7'
 const is_same_for = r_fn => as_whole(EVERY_KIND, r_fn)
 export const readers = {
-  'r_any_basic': is_same_for(r_any_basic),
+  'strings in chunks as arrays of them': is_same_for(r_any_std.with({text: z => z, bytes: z => z})),
   'functions that give null, undefined and false': is_same_for(
     r_any_std.with({ tag: () => false, text: () => null, bytes: () => undefined })),
   'without text and bytes, strings in chunks are refused': is_same_for(r_any_std.with({ text: null, bytes: null })),

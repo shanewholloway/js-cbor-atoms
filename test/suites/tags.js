@@ -9,7 +9,7 @@ import * as decoder from '../../src/decoder.js'
 import { encode as core_encode, tag_text_map as core_text_map } from '../../src/encoder_core.js'
 import { encode, flat_bytes, int, text, bytes, map as map_atom, array as array_atom, tag as tag_atom, bind_encoder, by_typenames, obj_types } from '../../src/encoder.js'
 import {
-  cbor_cursor, decode, r_any, r_tag, r_text, r_bytes, r_end, scan, iter_decode, iter_decode_with, decode_with, r_any_std, r_any_basic, as_obj,
+  cbor_cursor, decode, r_any, r_tag, r_text, r_bytes, r_end, scan, iter_decode, iter_decode_with, decode_with, r_any_std, as_obj,
 } from '../../src/decoder.js'
 import {
   bigtag, Tag, tag_any, by_tag, as_tag_common,
@@ -323,7 +323,7 @@ export const any_map = {
     for (const entries of [[], [[1942, 'v1'], ['k2', 'v2'], [[1, 2, 3], 'v3']], [['k1', 'v1'], ['k2', 'v2']], [[1, 'a'], ['1', 'b'], [null, []]]]) {
       const atom = tag_map(new Map(entries), encode.enc)
       is_map(read(atom), entries)
-      for (const r_fn of [r_std, r_any_basic]) is_map(read_known(atom, r_fn, rtag_map), entries)
+      is_map(read_known(atom, r_std, rtag_map), entries)
     }
   },
   'the encoders are given only the key or the value'() {
@@ -371,7 +371,7 @@ export const text_map = {
     for (const entries of [[], [['a', 1], ['', null]], [['b', [1]], ['a', 'x']], [['__proto__', 1], ['constructor', 2]]]) {
       const atom = tag_text_map(new Map(entries), encode.enc)
       is_object(read(atom), entries)
-      for (const r_fn of [r_std, r_any_basic]) is_object(read_known(atom, r_fn, rtag_text_map), entries)
+      is_object(read_known(atom, r_std, rtag_text_map), entries)
     }
   },
   'is the same function in encoder_core.js, encoder.js and tags.js'() {
@@ -391,7 +391,7 @@ export const text_map = {
   },
   'a key that is repeated throws TypeError'() {
     for (const h of ['a3616201613102616203', 'a2616101616101'])
-      for (const r_fn of [r_any, r_std, r_any_basic]) assert.throws(() => rtag_text_map(decode_with(r_fn, from_hex(h))), TypeError)
+      for (const r_fn of [r_any, r_std]) assert.throws(() => rtag_text_map(decode_with(r_fn, from_hex(h))), TypeError)
     is_object(rtag_text_map(decode(from_hex('a16161a2616101616102'))), [['a', new Map([['a', 2]])]]) // only this map
   },
   'only this map is converted'() {
@@ -753,9 +753,9 @@ export const table = {
     assert.throws(() => last(strict), TypeError)
     assert.ok(last()[0].error instanceof TypeError)
   },
-  'r_any_std and r_any_basic convert none, and decode does'() {
+  'r_any_std converts none, and decode does'() {
     const u8 = tag(1, 5)
-    for (const r of [r_any_std, r_any_basic]) assert.expect(r(cbor_cursor(u8)), new Tag(1, 5))
+    assert.expect(r_any_std(cbor_cursor(u8)), new Tag(1, 5))
     assert.expect(decode(u8), new Date(5000))
     assert.expect(decode(u8, { tag: z => z }), new Tag(1, 5))
   },
@@ -1047,14 +1047,15 @@ export const common = {
     ])
       assert.throws(() => read(tag(n, item)), ErrorType, `tag ${n} around ${assert.show(item)} should throw ${ErrorType.name}`)
   },
-  'strings in chunks: joined by r_any_std, but arrays with r_any_basic, so of the wrong type for bytes'() {
+  'strings in chunks: joined by r_any_std, but arrays from a reader that keeps them, so of the wrong type for bytes'() {
+    const r_chunks = r_any_std.with({text: z => z, bytes: z => z})
     const items = [
       tag(0, text_(utf8_text('1970-01-01T'), utf8_text('00:00:00Z'))), tag(2, bytes_(hex_bytes('01'), hex_bytes('00'))),
       tag(32, text_(utf8_text('http://a.example/'))), tag(64, bytes_(hex_bytes('01'))),
     ]
     assert.expect(items.map(u8 => String(read(u8))), [String(new Date(0)), '256', 'http://a.example/', '1'])
-    assert.throws(() => r_any_basic.with({ ...strict, tag: as_tag_common })(cbor_cursor(items[0])), RangeError)
+    assert.throws(() => r_chunks.with({ ...strict, tag: as_tag_common })(cbor_cursor(items[0])), RangeError)
     for (const u8 of [items[1], items[3], tag(24, bytes_(hex_bytes('01')))])
-      assert.throws(() => r_any_basic.with({ ...strict, tag: by_tag(lut_basic, lut_typed_array, [[24, rtag_cbor]]) })(cbor_cursor(u8)), TypeError)
+      assert.throws(() => r_chunks.with({ ...strict, tag: by_tag(lut_basic, lut_typed_array, [[24, rtag_cbor]]) })(cbor_cursor(u8)), TypeError)
   },
 }

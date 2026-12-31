@@ -1,5 +1,5 @@
-import { _u8 } from './codec_common.js'
-import { cbor_cursor, r_head, r_any_basic, scan, cbor_explain } from './decoder_core.js'
+import { _u8, I } from './codec_common.js'
+import { cbor_cursor, r_head, rdr_with, scan, cbor_explain } from './decoder_core.js'
 
 /** @import { CBOR_Error } from './decoder_core.js' */
 
@@ -121,6 +121,9 @@ function * _layout(doc, width) {
 const _kinds = {uint: 0, nint: 1, bytes: 2, text: 3, array: 4, map: 5, tag: 6, simple: 7, literal: 8, float: 9}
 const LITERAL = 8, FLOAT = 9
 
+// Keeps the chunks of a string, as joining them would copy one that is only shown
+const _r_chunks = /* @__PURE__ */ rdr_with({tag: I, text: I, bytes: I})
+
 /**
  * As `scan`, but empties each container as it goes, to not keep the whole item in memory: its
  * value has at most the last of what is inside.
@@ -129,7 +132,7 @@ const LITERAL = 8, FLOAT = 9
  */
 function * _scan(u8, i) {
   let /** @type {{i0: number, z?: any[]}[]} */ open = []
-  for (let e of scan(r_any_basic, u8, i)) {
+  for (let e of scan(_r_chunks, u8, i)) {
     let top = open.at(-1)
     if (top?.z) top.z.length = 0 // has what completed before `e`
     if (e.z) open.push(e)

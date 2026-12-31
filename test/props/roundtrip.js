@@ -3,12 +3,12 @@
 import * as fc from 'fast-check'
 import { expect, equal, hex } from '../assert.js'
 import { encode, bind_encoder, by_typenames, obj_types, tag, map, array, bytes, tag_map, tag_text_map, text as cbor_text, tag_self_describe, tag_cbor, flat_bytes, ind_bytes, ind_text } from '../../src/encoder.js'
-import { decode as decode_tags, decode_with, r_any_std, r_any_basic, r_ind_bytes, r_ind_text, Tag } from '../../src/decoder.js'
+import { decode as decode_tags, decode_with, r_any_std, r_ind_bytes, r_ind_text, Tag } from '../../src/decoder.js'
 import { prop, header, decoded, js_value, wire, text } from './arbitraries.js'
 
 // with tags as they are
 const decode = u8 => decode_with(r_any_std, u8)
-const r_chunks = r_any_basic // strings of indefinite length as arrays of chunks
+const r_chunks = r_any_std.with({text: z => z, bytes: z => z}) // strings of indefinite length as arrays of chunks
 
 /** Lists of what `encode` writes with a tag, and byte strings. */
 const tagged = fc.array(fc.oneof(

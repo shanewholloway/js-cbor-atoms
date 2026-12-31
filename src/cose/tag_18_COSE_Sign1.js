@@ -32,10 +32,10 @@ const tag_cose_sign1 = (z, fn) => cose_atoms(18, z, fn, z.unverified, z.signatur
  * them. Use it to look at a message, for example at the `kid` in `unprotected`, to find the
  * key; then give the message itself to `cose_verify1`.
  *
- * For content read by `r_any`, `r_any_std` or `r_any_basic`. Duplicate labels are refused in
- * every map in the headers, also in a tag, unless a decoder of your own dropped them; but not for
- * text in chunks from `r_any_basic`, which gives it as an array. `r_any` converts tags, so a part may
- * have been in tag 64, for bytes, or 259, for the map.
+ * For content read by `r_any` or `r_any_std`. Duplicate labels are refused in every map in the
+ * headers, also in a tag, unless a decoder of your own dropped them, or your reader keeps text in
+ * chunks as an array. `r_any` converts tags, so a part may have been in tag 64, for bytes, or 259,
+ * for the map.
  * @param {any} v
  * @returns {COSE_Sign1_Unverified}
  * @throws {TypeError} when `v` is not a COSE_Sign1

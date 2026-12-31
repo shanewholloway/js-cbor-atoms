@@ -6,7 +6,7 @@ import { from_hex } from '../cbor.js'
 import { encode, flat_bytes, map } from '../../src/encoder_core.js'
 import { encode_tagged as encode_tags } from '../../src/encoder.js'
 import decode_map, {
-  decode, decode_with, iter_decode, iter_decode_with, cbor_cursor, r_any_basic, r_any, r_any_std,
+  decode, decode_with, iter_decode, iter_decode_with, cbor_cursor, r_any, r_any_std,
   r_head, r_int, r_text, r_array, r_map, r_pairs, r_skip, as_map, as_obj, Tag, bigtag,
 } from '../../src/decoder.js'
 
@@ -300,8 +300,8 @@ export const underflow = {
 //////////////////////////////////////////////////////
 // Choosing what is built
 
-// a reader that builds `res`, and else as r_any_basic
-const one = res => r_any_basic.with(res)
+// a reader that builds `res`, and else as r_any_std
+const one = res => r_any_std.with(res)
 
 const BAD_TAGS = {
   'c06662616e616e61': RangeError, 'c001': RangeError, // 'banana', and an integer, as a date
@@ -411,7 +411,7 @@ export const readers = {
 }
 
 // Every reader that gives a Map
-const MAP_READERS = { decode, r_any_std: u8 => decode_with(r_any_std, u8), r_any_basic: u8 => decode_with(r_any_basic, u8),
+const MAP_READERS = { decode, r_any_std: u8 => decode_with(r_any_std, u8),
   r_map: u8 => decode_with(c => r_map(c, r_any_std), u8), as_map: u8 => as_map(decode_with(c => r_pairs(c, r_any_std), u8)) }
 export const dups = {
   'are not there without duplicate keys'() {
@@ -451,7 +451,8 @@ export const dups = {
       expect(fn(from_hex('bf01020103ff')).dups, [[1, 2], [1, 3]])
       expect(fn(from_hex('bf6161017f6161ff02ff')).dups, [['a', 1], ['a', 2]])
     }
-    assert.equal(decode_with(r_any_basic, from_hex('bf7f6161ff017f6161ff02ff')).dups, undefined) // arrays of chunks
+    const r_chunks = r_any_std.with({text: z => z, bytes: z => z})
+    assert.equal(decode_with(r_chunks, from_hex('bf7f6161ff017f6161ff02ff')).dups, undefined)
   },
   'are only for the map that has them'() {
     const twice = 'a201020103', want = [[1, 2], [1, 3]]

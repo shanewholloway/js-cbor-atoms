@@ -36,7 +36,6 @@ there, and moves the cursor past it.
 | `r_tag(c, n)` | a tag header; returns the tag number | `tag` |
 | `r_any(c)` | any one item, as the value `decode` gives | `encode` |
 | `r_any_std(c)` | the same as `r_any`, with every tag as a [`Tag`](./tags.md#data-of-any-shape), not converted | `encode` |
-| `r_any_basic(c)` | the same as `r_any_std`, with strings in chunks as an array of them | `encode` |
 | `r_skip(c)` | nothing: moves past any one item, with all it contains | |
 | `r_raw(c)` | the bytes of any one item, as a view of the input | |
 | `scan(reader, u8, i=0)` | the parts of any one item, as [events](#scanning); takes the input, not a cursor | |
@@ -111,6 +110,18 @@ In `r_array` and `r_map`, wrap them in a reader that does:
 Chunks of bytes are [views of the input](#views-of-the-input). Each chunk of text is
 decoded on its own, so a character split between two becomes U+FFFD, as invalid UTF-8 does.
 
+For [parts of any shape](#parts-of-any-shape), `r_any_std` and `r_any` join the chunks. To keep them, as
+an array for each such string, make a reader that does:
+
+```js
+import { decode_with, r_any_std } from 'cbor-atoms/decoder_core.js'
+
+const r_chunks = r_any_std.with({text: z => z, bytes: z => z})
+decode_with(r_chunks, Uint8Array.of(0x7f, 0x61, 0x61, 0x61, 0x62, 0xff))    // ['a', 'b']
+```
+
+Those can't be told from an array of strings; [`scan`](#scanning) can.
+
 ## Parts of any shape
 
 When only part of the data has a known shape, read the rest with `r_any`. It gives the
@@ -130,7 +141,6 @@ of these, by `with`. Give it functions for those; what you leave out is inherite
 |---|---|---|
 | `r_any` | `decoder.js` | as `r_any_std`, but [common tags](./tags.md#data-of-any-shape) converted; used by `decode` |
 | `r_any_std` | `decoder_core.js` | a `Map`, joined [strings in chunks](#strings-in-chunks), and tags as a `Tag` |
-| `r_any_basic` | `decoder_core.js` | as `r_any_std`, but strings in chunks as an array of them |
 
 For example, tag 1 as a `Date`:
 
@@ -157,13 +167,13 @@ For `tag`, [`by_tag`](./tags.md#data-of-any-shape) makes a function from decoder
 [directly around another](./tags.md#nested-tags), and those with [bad content](./tags.md#bad-content), as
 they are.
 
-| | is given | `r_any_std` | `r_any_basic` |
-|---|---|---|---|
-| `tag` | `(z, tag_error, nested)`: a `Tag`, with `tag` and `body`; the next function; and whether its content is directly a tag | the `Tag` | the same |
-| `tag_error` | what a decoder threw, and the `Tag`, by `by_tag`; `tag` functions of your own must call it themselves | | |
-| `text` | an array of the chunks of a text string of indefinite length | `as_text` | the chunks |
-| `bytes` | the same, of a byte string | `as_bytes` | the chunks |
-| `open` | `(z, i1, m, arg)`, at the start of each array, map, tag or string in chunks; its result is not used | | |
+| | is given | `r_any_std` |
+|---|---|---|
+| `tag` | `(z, tag_error, nested)`: a `Tag`, with `tag` and `body`; the next function; and whether its content is directly a tag | the `Tag` |
+| `tag_error` | what a decoder threw, and the `Tag`, by `by_tag`; `tag` functions of your own must call it themselves | |
+| `text` | an array of the chunks of a text string of indefinite length | `as_text` |
+| `bytes` | the same, of a byte string | `as_bytes` |
+| `open` | `(z, i1, m, arg)`, at the start of each array, map, tag or string in chunks; its result is not used | |
 
 When `text` or `bytes` is null, such a string throws `SyntaxError`. They are not called for
 strings of definite length, which are always a string or a `Uint8Array`.
@@ -206,9 +216,9 @@ with input you don't trust.
 string of indefinite length starts, and when any item is complete.
 
 ```js
-import { scan, r_any_basic } from 'cbor-atoms/decoder_core.js'
+import { scan, r_any_std } from 'cbor-atoms/decoder_core.js'
 
-for (let e of scan(r_any_basic, Uint8Array.of(0x82, 1, 0x61, 0x61)))
+for (let e of scan(r_any_std, Uint8Array.of(0x82, 1, 0x61, 0x61)))
   console.log(e)
 // {maj: 'array0', i0: 0, i1: 1, z: [], n: 2}
 // {maj: 'uint', i0: 1, i1: 2, v: 1}
@@ -226,8 +236,8 @@ for (let e of scan(r_any_basic, Uint8Array.of(0x82, 1, 0x61, 0x61)))
 
 `literal` is false, true, null and undefined, and `simple` an unassigned simple value.
 
-The first argument is the reader that builds the values, such as `r_any_basic`, `r_any_std` or
-one of [your own](#parts-of-any-shape). It is required. `v` is what it
+The first argument is the reader that builds the values, such as `r_any_std` or one of
+[your own](#parts-of-any-shape). It is required. `v` is what it
 gives, while `z` is what that is built from: for a map, an array of pairs. Its `open` is not
 called: `scan` uses its own, for the events of items that start.
 

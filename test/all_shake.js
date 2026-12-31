@@ -78,7 +78,7 @@ const DECODER = {
   r_head: 280, rh_arr: 400, rh_map: 405, r_tag: 405,
   r_int: 400, r_bytes: 510, r_text: 570, r_ind_bytes: 745, r_ind_text: 805, r_bool: 275, r_float: 435,
   r_array: 470, r_map: 590, r_pairs: 495, r_skip: 460, r_raw: 520,
-  r_next: 1840, rdr_with: 2040, r_any_basic: 2085, r_any_std: 2430, decode_with: 260, iter_decode_with: 215,
+  r_next: 1840, rdr_with: 2040, r_any_std: 2430, decode_with: 260, iter_decode_with: 215,
   CBORMap: 170, Tag: 285, as_map: 185, as_obj: 65, as_text: 60, as_blob: 60, as_bytes: 425,
   scan: 580, cbor_explain: 550,
 }
@@ -354,8 +354,8 @@ export const still_works = {
   },
   // `this` of a plain call is then the global object, which has an `open` in browsers
   async 'readers in a classic script do not call window.open'() {
-    const code = await bundle(`import { cbor_cursor, r_any, r_any_basic } from './src/decoder.js'
-      globalThis.x = [r_any, r_any_basic].map(fn => u8 => fn(cbor_cursor(u8)))`)
+    const code = await bundle(`import { cbor_cursor, r_any, r_any_std } from './src/decoder.js'
+      globalThis.x = [r_any, r_any_std].map(fn => u8 => fn(cbor_cursor(u8)))`)
     const own = Object.getOwnPropertyDescriptor(globalThis, 'open')
     Object.defineProperty(globalThis, 'open', { value: () => assert.fail('called'), configurable: true, writable: true })
     try { for (const fn of run(code)) assert.expect(fn(Uint8Array.of(0x81, 0x81, 1)), [[1]]) }
