@@ -153,7 +153,7 @@ async function * iter_docs(r_any, source) {
       if (c.u8.length + u8.length > buf.length) { // keep `rest`, with room for as much again
         buf = new U8(2*rest.length + u8.length)
         buf.set(rest)
-        base += c.i; c.i = 0
+        base += c.i; c.i_tag = /** @type {number} */ (c.i_tag) - c.i; c.i = 0
       }
       let end = c.i + rest.length
       buf.set(u8, end)

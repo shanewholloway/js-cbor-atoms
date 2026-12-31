@@ -125,7 +125,7 @@ ${graph(shown, columns)}${list(notes)}${details('Numbers', table(['', ...head('e
 }
 
 function size_section(sizes, code) {
-  let doc = `<h2>Size</h2><p>Of the code of <code>encode</code> and <code>decode</code> together, bundled by Bun for browsers, in bytes, with its stand-ins for <code>Buffer</code> and streams where a library needs them. Of atoms-by-hand, those for <code>records</code>; atoms-keys-unchecked has only that <code>decode</code>; atoms-untagged has only <code>encode</code>.</p>\n`
+  let doc = `<h2>Size</h2><p>Of the code of <code>encode</code> and <code>decode</code> together, bundled by Bun for browsers, in bytes, with its stand-ins for <code>Buffer</code> and streams where a library needs them. Of atoms-by-hand, those for <code>records</code>; atoms-keys-unchecked has only that <code>decode</code>.</p>\n`
   if (sizes.error) return doc + `<p><b>failed</b>: ${esc(first_error(sizes.error))}</p>\n`
   let names = Object.keys(sizes)
   let kinds = KINDS.filter(kind => names.every(name => sizes[name].error || sizes[name][kind])) // older results have no zstd

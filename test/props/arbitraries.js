@@ -97,9 +97,15 @@ export function decoded(v, to_map = entries => new Map(entries)) {
   if (v instanceof Date) return new Tag(0, v.toISOString())
   if (Array.isArray(v)) return Array.from(v, again)
   if (v instanceof Set) return new Tag(258, Array.from(v, again))
-  if (v instanceof Tag) return new Tag(wire_int(BigInt(v.tag)), again(v.body)) // its body is no plain object
-  const z = to_map((v instanceof Map ? [...v] : Object.entries(v)).map(e => e.map(again)))
-  return v instanceof Map ? z : new Tag(275, z) // only text keys
+  if (v instanceof Tag) return new Tag(wire_int(BigInt(v.tag)), again(v.body))
+  return to_map((v instanceof Map ? [...v] : Object.entries(v)).map(e => e.map(again)))
+}
+
+/** What `decode` gives for a map, but for one that is the content of a tag; for `to_map` of `decoded`. */
+export function object_or_map(entries) {
+  const keys = entries.map(([k]) => k)
+  return new Set(keys).size === keys.length && keys.every(k => 'string' === typeof k && '__proto__' !== k)
+    ? Object.fromEntries(entries) : new Map(entries)
 }
 
 

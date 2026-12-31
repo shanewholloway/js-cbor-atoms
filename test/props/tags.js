@@ -107,7 +107,7 @@ export const pairs = {
   }),
   'tag 275: any text keys, but no duplicates': prop(fc.array(fc.tuple(fc.string({ unit: 'binary', maxLength: 2 }), text_value)), entries => {
     const item = w(tag_text_map, entries, w_text)
-    if (new Map(entries).size < entries.length) return void assert.throws(() => both(item, rtag_text_map), TypeError)
+    if (new Map(entries).size < entries.length || entries.some(([k]) => '__proto__' === k)) return void assert.throws(() => both(item, rtag_text_map), TypeError)
     for (const v of both(item, rtag_text_map)) {
       assert.equal(Object.getPrototypeOf(v), Object.prototype)
       assert.expect(v, Object.fromEntries(entries))

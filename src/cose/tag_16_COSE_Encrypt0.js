@@ -75,8 +75,9 @@ const tag_cose_encrypt0 = (c, z, fn) => w_cose_parts(c, 16, z, fn, z.ciphertext)
  *
  * For content read by `r_any` or `r_any_std`. Duplicate labels are refused in every map in the
  * headers, also in a tag, unless a decoder of your own dropped them, or your reader keeps text in
- * chunks as an array. `r_any` converts tags, so a part may have been in tag 64, for bytes, or 259,
- * for the map.
+ * chunks as an array. Nor are they noticed with a `map` option that drops them, such as `{map: as_obj}`,
+ * which also makes the label 4 the text '4'. `r_any` converts tags, so a part may have been in tag 64,
+ * for bytes, or 259 or 275, for the map.
  * @param {any} v
  * @returns {COSE_Encrypt0_Parts}
  * @throws {TypeError} when `v` is not a COSE_Encrypt0
@@ -102,8 +103,8 @@ function rtag_cose_encrypt0(v) {
  *   null in place of the ciphertext, which is given beside it, to be sent separately
  * @returns {Promise<D extends true ? {message: Uint8Array, ciphertext: Uint8Array} : Uint8Array>}
  *   the encoded message, tagged; with `detached`, also the ciphertext
- * @throws {TypeError} for an argument of the wrong type, before encrypting; and whatever `iv`
- *   and `alg.encrypt` throw
+ * @throws {TypeError} for an argument of the wrong type, also headers in a plain object, before
+ *   encrypting; and whatever `iv` and `alg.encrypt` throw
  * @throws {RangeError} for an IV of the wrong length, an `alg` that is known not to be
  *   authenticated, `alg`, `crit` or an IV in the headers given, and a label that is there twice;
  *   all before encrypting

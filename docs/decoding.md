@@ -19,7 +19,8 @@ decode(Uint8Array.of(0x82, 1, 2))              // [1, 2]
 | byte string | `Uint8Array`, a view of the input unless joined from [chunks](#limits) |
 | text string | string |
 | array | array |
-| map | `Map`, with an [`as_obj()`](#maps-as-objects), and [`dups`](#duplicate-keys) when a key is repeated |
+| map with only text keys | [object](#objects-and-maps) |
+| any other map | `Map`, also when a key is [repeated](#duplicate-keys) |
 | [common tag](./tags.md) | what it stands for: a `Date`, `URL`, `Set`, `Map`, object or typed array |
 | bignum, tag 2 or 3 | [`Tag`](#tags), unless you [add its decoder](./tags.md#bignums) |
 | other tag, [directly nested](./tags.md#nested-tags), or bad content | [`Tag`](#tags), with its number as `tag`, and its content as `body` |
@@ -34,7 +35,7 @@ What `encode` writes with a tag comes back as it was, at every level:
 import { encode } from 'cbor-atoms/encoder.js'
 import decode from 'cbor-atoms/decoder.js'
 
-decode(encode({at: new Date(0), b: {c: 1}}))   // {at: 1970-01-01T00:00:00.000Z, b: {c: 1}}
+decode(encode({at: new Date(0), b: new Set([1])}))   // {at: 1970-01-01T00:00:00.000Z, b: Set {1}}
 ```
 
 A tag that `decode` does not know stays a `Tag`. So does one
@@ -62,7 +63,7 @@ decode(u8, { tag_error(err, tag) { console.warn(err, tag); return null } })
 ```
 
 To have every tag as a `Tag`, use `decode(u8, { tag: z => z })`; or `r_any_std` in place of `r_any`, for a
-smaller bundle:
+smaller bundle, which also gives a `Map` for every map:
 
 ```js
 import { decode_with, r_any_std } from 'cbor-atoms/decoder_core.js'
@@ -98,38 +99,53 @@ v.simple              // 5
 encode(v)             // e5
 ```
 
-## Maps as objects
+## Objects and maps
 
-`encode` of `encoder.js` writes a plain object in [tag 275](./tags.md#maps-with-text-keys), so it comes back as one. A
-map without a tag always decodes to a `Map`, at every level. Its `as_obj()` gives an object. That
-converts only this map, and leaves the maps inside it:
+A map is an object when all of its keys are text, also when it is empty; and else a `Map`. This is so at
+every level:
 
 ```js
 import { decode } from 'cbor-atoms/decoder.js'
 
-let u8 = Uint8Array.of(0xa1, 0x61, 0x61, 0xa1, 0x61, 0x62, 1)
-decode(u8)            // Map {'a' => Map {'b' => 1}}
-decode(u8).as_obj()   // {a: Map {'b' => 1}}
+decode(Uint8Array.of(0xa1, 0x61, 0x61, 0xa1, 1, 2))   // {a: Map {1 => 2}}
 ```
 
-With objects, the keys `1` and `'1'` collide, and integer-like keys move to the
-front.
-
-To convert every level of a document without tags, walk it yourself:
+So **the type depends on the data**. A dictionary whose keys come from elsewhere may be an object, or, with one
+integer key, a `Map`. Where that can happen, always have a `Map`, by the `map` option:
 
 ```js
-const as_objs = v =>
-  v instanceof Map ? Object.fromEntries([...v].map(([k, x]) => [k, as_objs(x)]))
-  : Array.isArray(v) ? v.map(as_objs) : v
+import { decode, as_map } from 'cbor-atoms/decoder.js'
 
-as_objs(decode(u8))   // {a: {b: 1}}
+decode(Uint8Array.of(0xa1, 0x61, 0x61, 1), { map: as_map })   // Map {'a' => 1}
 ```
 
-This recurses, so very deep nesting, in input that you don't trust, can overflow the call stack.
+A map with text keys stays a `Map` too:
+
+- when [a key is repeated](#duplicate-keys);
+- when a key is `__proto__`. As a property that is harmless by itself, but code that then copies the object by
+  assignment, such as `Object.assign` or a deep merge, would set the prototype of the copy, to what the document says;
+- in [tag 259](./tags.md#maps-with-keys-of-any-type), which says that it is a `Map`;
+- when it is directly the content of a tag that stays a [`Tag`](#tags), as its `body`.
+
+Each is a `CBORMap`, a `Map` with an `as_obj()`, which gives an object. That converts only this map, and leaves
+those inside it. The function `as_obj` does the same for any `Map`. Keys then become text, so `1` and `'1'` collide,
+the last of any repeated keys wins, and `__proto__` is a property.
+
+In an object, integer-like keys, such as `'1'`, move to the front. If their order matters, use `as_map`.
+
+The `map` option is a function that is given the `[key, value]` pairs of a map, in order. What it returns is used,
+but it must not be a function. It is not called for a map that is directly the content of a tag: a decoder of the
+tag, or your `tag` function, gets that as a `CBORMap`. `decode` uses `as_obj_or_map`, and `as_map` and `as_obj` always give the same type:
+
+```js
+import { decode, as_obj } from 'cbor-atoms/decoder.js'
+
+decode(Uint8Array.of(0xa1, 1, 0xa1, 2, 3), { map: as_obj })   // {1: {2: 3}}
+```
 
 ## Duplicate keys
 
-A map with the same key twice is not valid, but is not refused. The last value wins, and the `Map`
+A map with the same key twice is not valid, but is not refused. It is a `Map`, also when all keys are text. The last value wins, and the `Map`
 then has all pairs as they were read, as `dups`:
 
 ```js
@@ -140,19 +156,19 @@ m.dups                                            // [[1, 2], [1, 3]]
 decode(Uint8Array.of(0xa1, 1, 2)).dups            // undefined
 ```
 
-Without duplicates, there is no `dups`. To refuse them, check each map that matters to you: `dups` is
+Without duplicates, there is no `dups`; nor on an object, where a `dups` is a key of the data. To refuse them, check each map that matters to you: `dups` is
 only about the map that has it, not those inside. In [tag 275](./tags.md#maps-with-text-keys) they are
 bad content, so you get a `Tag`, whose `body` is the `Map`. The [COSE](./cose.md) modules check every level.
 
 Keys are the same when a `Map` takes them for the same: also `1` and the float `1.0`, which CBOR
 tells apart. Keys that are objects, such as arrays, byte strings and dates, are compared by identity, so never are.
 
-`dups` does not change with the map. An object, a copy by `new Map(m)`, and what `encode` writes have
+`dups` does not change with the map. An object by `as_obj()`, a copy by `new Map(m)`, and what `encode` writes have
 only the last of each key. To write all pairs, give `dups` to [`w_map`](./atoms.md).
 
 ## Building other values
 
-`decode` takes what to build from [tags](#tags) and from strings in [chunks](#limits) as its second argument,
+`decode` takes what to build from [tags](#tags), [maps](#objects-and-maps) and from strings in [chunks](#limits) as its second argument,
 with [the functions](./reading_atoms.md#parts-of-any-shape) that `with` takes. It makes a reader for
 each call; to decode many documents, make it once, and give it to `decode_with` as the first
 argument. `decode` uses `r_any`:

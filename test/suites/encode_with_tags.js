@@ -194,7 +194,7 @@ export const dates = table([
 export const urls = table([
   ['URL', () => new URL('http://a.example/b'), 'd82072' + hex_of('http://a.example/b')],
   ['{u: URL} (nested)', () => ({ u: new URL('http://a.example/b') }),
-    'd90113a16175d82072' + hex_of('http://a.example/b')],
+    'a16175d82072' + hex_of('http://a.example/b')],
 ])
 
 export const date_rejects = {

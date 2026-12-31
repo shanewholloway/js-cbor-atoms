@@ -116,8 +116,8 @@ export const width = {
     assert.equal(diag1(NESTED, { width: line.length }), line)
     assert.ok(diag1(NESTED, { width: line.length - 1 }).includes('\n'))
   },
-  'a plain object has its tag'() {
-    assert.equal(diag1(encode({ a: 1 }), { tags: diag_tags }), '/tag: map with text keys/ 275 ({"a": 1})')
+  'a map in tag 275 has its tag'() {
+    assert.equal(diag1(from_hex('d90113a1616101'), { tags: diag_tags }), '/tag: map with text keys/ 275 ({"a": 1})')
   },
   'and so does a map in tag 259': () =>
     assert.equal(diag1(from_hex('d90103a10102'), { tags: diag_tags }), '/tag: map with keys of any type/ 259 ({1: 2})'),

@@ -127,7 +127,8 @@ function _key_ops(ops, fn) {
 
 /**
  * JWK from a COSE_Key that was already read, for `importKey('jwk', jwk, ...)`. For a map as
- * `decode` and `r_any_std` give, or its pairs; not an object, which cannot hold integer labels.
+ * `decode` and `r_any_std` give, or its pairs. A plain object, as `decode` gives for a map with only text
+ * keys, has no integer labels, so `kty` is missing.
  *
  * Labels that are not known are ignored. `decode` converts tags, so the key may have been in tag
  * 259, and its byte strings in tag 64.
@@ -163,19 +164,19 @@ function jwk_from_cose_key(z, options) {
  * JWKs from a COSE_KeySet that was already read: an array of keys, each as `jwk_from_cose_key`
  * takes. As RFC 9052 §7 asks, those that are not valid or not supported are skipped, so there
  * may be none left. But a key that holds a secret is never skipped for that: without `secret`,
- * the whole set is refused. This can only be known for types that are supported.
+ * the whole set is refused. This can only be known for types that are supported, and of a map with
+ * integer labels. A plain object is always skipped, whatever it holds, as all its labels are text: what
+ * `decode` gives for a map with only text keys, but also what `{map: as_obj}` gives for a key, or `{1: 4}`.
  * @param {any} z
  * @param {COSE_KeyOptions} [options]
  * @returns {COSE_KeyResult[]}
- * @throws {TypeError} when `z` is not an array, or has plain objects
+ * @throws {TypeError} when `z` is not an array
  * @throws {RangeError} when a key holds a secret, without `secret`; and for an empty set
  */
 function jwks_from_cose_key_set(z, options) {
   if (!Array.isArray(z)) _type_error()
   if (!z.length) _refuse('empty key set')
   return z.flatMap((/** @type {any} */ k) => {
-    // their labels are text, so secrets would not be found
-    if (k && Object.prototype === Object.getPrototypeOf(k)) _type_error()
     _guard(_has_secret(k), options)
     try { return [jwk_from_cose_key(k, options)] }
     catch { return [] }

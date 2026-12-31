@@ -362,9 +362,10 @@ export const maps = {
   },
   'anything but a map with labels'() {
     const { cose } = pub('P-256'), u8 = encoded(cose)
-    for (const v of [undefined, null, 0, 'a', u8, {}, [1], [[1]], [[1, 2, 3]], new Set([1]), new Map([[KID, 1]]), new Map([[null, 1]]), but(cose, [1.5, 1]),
-      as_obj(cose), decode_with(r_any, tag(18, u8))]) refused(() => jwk_from_cose_key(v), 'TypeError')
-    refused(() => jwk_from_cose_key(new Map()), 'RangeError', 'kty is missing')
+    for (const v of [undefined, null, 0, 'a', u8, new Date(0), [1], [[1]], [[1, 2, 3]], new Set([1]), new Map([[KID, 1]]), new Map([[null, 1]]), but(cose, [1.5, 1]),
+      decode_with(r_any, tag(18, u8))]) refused(() => jwk_from_cose_key(v), 'TypeError')
+    // an object has only labels that are text, which are never those of a key
+    for (const v of [new Map(), {}, as_obj(cose), decode_with(r_any, map())]) refused(() => jwk_from_cose_key(v), 'RangeError', 'kty is missing')
     refused(() => jwk_from_cose_key([]), 'RangeError', 'kty is missing')
     for (const v of [undefined, null, 0, '{}', true]) refused(() => cose_key_from_jwk(v), 'TypeError')
     refused(() => cose_key_from_jwk({}), 'RangeError', 'kty is missing')
@@ -473,7 +474,10 @@ export const key_sets = {
     refused(() => jwks_from_cose_key_set([]), 'RangeError', 'empty key set')
     for (const v of [undefined, null, 0, 'a', {}, KID, pub('P-256').cose, new Set()]) refused(() => jwks_from_cose_key_set(v), 'TypeError')
   },
-  'of plain objects, where secrets would not be found'() {
-    for (const { cose } of ALL) refused(() => jwks_from_cose_key_set([as_obj(cose)]), 'TypeError')
+  'a plain object, as decode gives for only text labels, is no key, and skipped'() {
+    const { cose, jwk } = pub('P-256')
+    for (const { cose: other } of ALL) assert.expect(jwks_from_cose_key_set([as_obj(other)]), [])
+    for (const r of Object.values(READERS)) for (const v of [map(), map(value('x'), 1), map(value('1'), 4, value('-1'), value(KID))])
+      assert.expect(jwks_from_cose_key_set(decode_with(r, array(v, encoded(cose)))).map(z => z.jwk), [jwk])
   },
 }

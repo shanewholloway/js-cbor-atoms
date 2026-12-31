@@ -364,9 +364,8 @@ const rtag_set = v => Array.isArray(v) ? new Set(v) : _type_error()
  *
  *     tag_map(c, new Map([[1, 'a']]), w_int, w_text)    // d9 01 03 a1 01 61 61
  *
- * For other decoders, which may take a map for an object. Those of this library give a Map for any
- * map without a tag, so `encode` writes a Map without this one. To have it, add to `obj_types`:
- * `[Map, tag_map]`.
+ * For decoders that take a map for an object, as `decode` does when all of its keys are text. `encode`
+ * writes a Map without it. To have every Map come back as one, add to `obj_types`: `[Map, tag_map]`.
  * @template K, V
  * @param {CBOR_WCursor} c
  * @param {CBOR_Entries<K, V>} v the entries, as for `w_map`
@@ -380,8 +379,9 @@ const tag_map = (c, v, kfn, vfn) => {
 }
 
 /**
- * The content of tag 259, a Map, as readers give: the same one, not a copy, so with its `dups`
- * when a key was repeated. `encode` writes it without the tag.
+ * The content of tag 259, a Map, as every reader gives there: the same one, not a copy, so with its `dups`
+ * when a key was repeated. After `r_tag`, read it by `r_any_std` or `r_map`: `r_any` can't know then that it
+ * is in a tag, and may give an object. `encode` writes it without the tag.
  * @template {ReadonlyMap<any, any>} M
  * @param {M} v
  * @returns {M}
@@ -400,10 +400,9 @@ const rtag_map = v => v instanceof Map ? v : _type_error()
  *
  *     tag_text_map(c, {a: 1}, w_int)    // d9 01 13 a1 61 61 01
  *
- * `encode` of encoder.js writes plain objects with it, by `[Object, tag_text_map]` in its
- * `obj_types`, but a Map as a map, without the tag. When all of yours have only text keys, add
- * `[Map, tag_text_map]`; for keys of any type, see `tag_map`. For plain objects without the tag, add
- * `[Object, w_untagged]`, or use `encode` of encoder_core.js.
+ * `encode` writes plain objects as a map without it, and `decode` gives an object for either. For
+ * decoders that look for the tag, add `[Object, tag_text_map]` to `obj_types`; and `[Map, tag_text_map]`
+ * when all of your Maps have only text keys. For keys of any type, see `tag_map`.
  * @template V
  * @param {CBOR_WCursor} c
  * @param {CBOR_Entries<any, V>} v the entries, as for `w_map`
@@ -416,15 +415,17 @@ const tag_text_map = (c, v, fn) => {
 }
 
 /**
- * Object from the content of tag 275, a Map, as readers give. As `as_obj`, so integer-like keys
- * move to the front. Only this map: those inside are left as they are.
+ * Object from the content of tag 275, a Map, as every reader gives there. As `as_obj`, so integer-like keys
+ * move to the front. Only this map: those inside are left as they are. After `r_tag`, read it by
+ * `r_any_std` or `r_map`, as for `rtag_map`.
  * @param {ReadonlyMap<string, any>} v
  * @returns {{[k: string]: any}}
- * @throws {TypeError} when a key is not a string or is repeated, as the `dups` of a `CBORMap` tell,
- *   and when `v` is not a Map
+ * @throws {TypeError} when a key is not a string, is `__proto__`, or is repeated, as the `dups` of a
+ *   `CBORMap` tell, and when `v` is not a Map
  */
 function rtag_text_map(v) {
-  if (!(v instanceof Map) || /** @type {any} */ (v).dups) _type_error()
+  // `__proto__` could set the prototype, in code that copies the object by assignment
+  if (!(v instanceof Map) || /** @type {any} */ (v).dups || v.has('__proto__')) _type_error()
   v.forEach((_, k) => _need_text(k))
   return as_obj(v)
 }

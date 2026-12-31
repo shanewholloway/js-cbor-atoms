@@ -118,12 +118,14 @@ let headers = (await cose_verify1(Ed25519, publicKey, u8)).protected   // Map {1
 ```
 
 Use `encode` of `encoder_core.js`, as here: it writes maps, plain objects and sets without a tag, as the
-other side expects them. That of `encoder.js`, also the one of the package root, writes a plain object in
-[tag 275](./encoding.md#plain-objects), and a `Set` in [tag 258](./tags.md#sets). If you need its other
-tags, give a `Map` and an array instead. And don't use an encoder with `[Map, tag_map]`, which writes a
-`Map` in [tag 259](./tags.md#maps-with-keys-of-any-type).
+other side expects them. That of `encoder.js`, also the one of the package root, writes a `Set` in
+[tag 258](./tags.md#sets). If you need its other tags, give an array instead. And don't use an encoder with
+`[Map, tag_map]` or `[Object, tag_text_map]`, which add [a tag to each](./encoding.md#objects-and-maps).
 
 Put everything that matters in `protected`. A label may be there only once, in one of the two.
+
+Headers can't be given as a plain object, not even as `{}`: that throws `TypeError`, as all of its labels would be
+text, and `{4: key_id}` not a `kid`.
 
 To verify:
 
@@ -162,11 +164,14 @@ null when the content is detached.
 
 `rtag_cose_sign1` works with what `r_any` and `r_any_std` read. It throws `RangeError` for a duplicate label,
 also inside a header, and in what a tag there was converted to. It can't notice those that a decoder of
-your own dropped, nor text keys from a reader that [keeps chunks](./reading_atoms.md#strings-in-chunks).
-With `by_tag`, what it throws is the `error` of a [`Tag`](./tags.md#bad-content). For a message in
+your own dropped, nor text keys from a reader that [keeps chunks](./reading_atoms.md#strings-in-chunks), nor any with a
+[`map` option](./decoding.md#objects-and-maps) that drops them, such as `{ map: as_obj }`, which also makes the label 4 the text `'4'`.
+It gives the headers as a `Map`, also when [`decode` read them as an object](./decoding.md#objects-and-maps), as it does when all labels
+are text, or there are none. Their labels stay text. But a map inside one is as your reader gives it: with `r_any`, it is an object when
+all of its keys are text. With `by_tag`, what it throws is the `error` of a [`Tag`](./tags.md#bad-content). For a message in
 another tag, such as 61, the parts are the `body` of the `Tag` of that one.
 
-As `r_any` and `decode` convert tags, a byte string that was in tag 64, or a map in tag 259, is accepted
+As `r_any` and `decode` convert tags, a byte string that was in tag 64, or a map in tag 259 or 275, is accepted
 here, and by `jwk_from_cose_key`. A label that is a bignum, tag 2 or 3, throws `TypeError`, unless your
 reader [converts those](./tags.md#bignums) and it is of 2^53 or more, or below -2^53. `cose_verify1`
 and the others that read the message themselves refuse those.
@@ -403,9 +408,8 @@ import { encode } from 'cbor-atoms/encoder_core.js'
 cwt_payload({ iss: 'me', exp, others: [[9, 'read write'], ['my-app/roles', ['admin']]] }, encode.enc)
 ```
 
-A claim that is a map may be a `Map` or a plain object, with `encode` of `encoder_core.js`, as here. That
-of `encoder.js` writes a plain object in [tag 275](./encoding.md#plain-objects): for that one, give a `Map`.
-And one with `[Map, tag_map]` would write a `Map` in [tag 259](./tags.md#maps-with-keys-of-any-type).
+A claim that is a map may be a `Map` or a plain object. Don't use an encoder that adds
+[a tag to each](./encoding.md#objects-and-maps).
 
 `cwt_payload` throws for a name that it does not know, for a wrong type, and for a claim that is there
 but undefined.
@@ -539,8 +543,9 @@ let cose_key = cose_key_from_jwk(jwk, { kid, alg: Ed25519.id })
 
 For a COSE_KeySet, write several as they are, in an array: `encode_with(c => w_array(c, cose_keys, w_raw))`.
 
-`jwk_from_cose_key` takes what `decode` and `r_any_std` read, but not an object, which can't have
-integer keys, as `decode` gives for a map in tag 275. It throws `RangeError` for a duplicate label, also in a
+`jwk_from_cose_key` takes what `decode` and `r_any_std` read. The labels of a key are integers, so an object, as
+`decode` gives for a map with only text keys, has no `kty`, and throws `RangeError`; `jwks_from_cose_key_set` skips it.
+It also throws that for a duplicate label, also in a
 map inside, with the same exceptions as [above](#looking-before-verifying).
 
 ### Secret keys
@@ -588,7 +593,8 @@ Other labels and members that the library does not know are ignored.
 As the RFC asks, `jwks_from_cose_key_set` skips keys that are malformed, or not supported, so the
 result may be shorter than the set, or empty. A key that holds a secret is not skipped: without
 `secret: true`, the whole set throws. This can't be known of a key whose type is missing or not
-supported, so such a key is skipped whatever it holds.
+supported, so such a key is skipped whatever it holds. Nor of a plain object, as all of its labels are text: `decode`
+gives one for a map with only text keys. With `{ map: as_obj }`, or typed by hand, a real key is one too, and is skipped.
 
 ### What is checked
 

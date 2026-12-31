@@ -7,7 +7,7 @@ import { encode as encode_tagged } from '../../src/encoder.js'
 import {
   cbor_cursor, r_end, r_peek, r_head, rh_arr, rh_map, r_tag, r_int, r_bytes, r_text, r_bool, r_float,
   r_array, r_map, r_pairs, r_skip, r_raw,
-  r_next, rdr_with, r_any_std, Tag, Simple, scan, cbor_explain,
+  r_next, rdr_with, r_any_std, Tag, Simple, CBORMap, as_map, as_obj, scan, cbor_explain,
 } from '../../src/decoder_core.js'
 
 // Read one item, which must be all of the input
@@ -149,10 +149,76 @@ export const r_any_ = {
     for (const fn of [one(), one({}), r_std])
       assert.equal(JSON.stringify(read(fn, 0x7f, w(w_text, 'a'), 0xff)), '"a"')
   },
-  'maps and arrays are always a Map and an array'() {
-    const other = { array: () => assert.fail('called'), map: () => assert.fail('called') }
-    for (const fn of [r_std, one(other), rdr_with({ tag: z => z, ...other })])
-      assert.expect(read(fn, 0x82, 1, 0xa1, 1, 2), [1, new Map([[1, 2]])])
+  'arrays are always an array, and maps a CBORMap without a map function'() {
+    const other = { array: () => assert.fail('called') }
+    for (const fn of [r_std, one(other), one({ map: null }), one({ map: undefined }), rdr_with({ tag: z => z, ...other })])
+      for (const [k, v] of [[1, 1], [w(w_text, 'a'), 'a']]) {
+        const got = read(fn, 0x82, 1, 0xa1, k, 2)
+        assert.expect(got, [1, new Map([[v, 2]])])
+        assert.ok(got[1] instanceof CBORMap)
+      }
+  },
+  'map is given the pairs of each map, in order, also repeated, and gives what is used'() {
+    const calls = [], fn = one({ map: z => { calls.push(z); return calls.length } })
+    assert.expect(read(fn, 0x83, 0xa0, 0xa3, 2, 0xa1, 5, 6, 1, 2, 1, 3, 0xbf, 0xff), [1, 3, 4])
+    assert.expect(calls, [[], [[5, 6]], [[2, 2], [1, 2], [1, 3]], []])
+    for (const v of [null, undefined, false]) assert.expect(read(one({ map: () => v }), 0x81, 0xa0), [v])
+    for (const [map, v] of [[as_obj, { 1: 2 }], [z => z, [[1, 2]]], [as_map, new Map([[1, 2]])]]) assert.expect(read(one({ map }), 0xa1, 1, 2), v)
+  },
+  'a map that is itself the content of a tag is a CBORMap, for every loop, but none other'() {
+    const res = { map: z => z.length }, is_map = v => v instanceof CBORMap
+    const scanned = c => { const e = [...scan(one(res), c.u8)].at(-1); c.i = e.i1; return e.v }
+    const by_hand = c => { // as a loop with r_next
+      const stack = []
+      for (;;) {
+        let v = r_next(c, { tag: z => z, ...res })
+        while ('function' !== typeof v) { if (!stack.length) return v; v = stack.pop()(v) }
+        stack.push(v)
+      }
+    }
+    for (const fn of [one(res), scanned, by_hand]) {
+      for (const h of ['c6a10102', 'c6bf0102ff', 'd80aa10102', 'd90103b90001' + '0102', 'db0000000000000006a10102']) {
+        const v = read_from(fn, from_hex(h))
+        assert.ok(is_map(v.body) && 1 === v.body.size, h)
+      }
+      assert.ok(is_map(read_from(fn, from_hex('c6c7a0')).body.body))
+      assert.expect(read_from(fn, from_hex('c681a10102')).body, [1])
+      assert.expect(read_from(fn, from_hex('c6a101a10203')).body, new Map([[1, 1]]))
+      assert.expect(read_from(fn, from_hex('c6a1a1020301')).body, new Map([[1, 1]]))
+      assert.expect(read_from(fn, from_hex('83c601a1' + '0102' + 'c680')).slice(1), [1, new Tag(6, [])])
+      assert.expect(read_from(fn, from_hex('82c6a0a0'))[1], 0)
+    }
+  },
+  'that is by where the cursor is, so not after it was moved back'() {
+    const r = one({ map: () => 'map' })
+    for (const h of ['a0', 'c6a0', 'c680a0', '80a0']) {
+      const u8 = from_hex(h), i = u8.length - 1, c = cbor_cursor(u8)
+      while (c.i < u8.length) r(c)
+      c.i = i
+      assert.equal(r(c), 'map', h)
+    }
+    // given other bytes, after a tag around anything
+    for (const h of ['c100', 'c12a', 'c1fb0000000000000000', 'c16161', 'c14101', 'c1f6', 'c1e5', 'c180', 'c1a0', 'c1c100', 'd8407f6161ff', 'c1a10102']) for (const next of ['a0', '00a0', '0000a0', '6161a0', '000000a0'])
+      for (const read of [r, r_any_std.with({ map: () => 'map', tag: () => 0 })]) {
+        const c = cbor_cursor(from_hex(h))
+        read(c)
+        c.u8 = from_hex(next); c.i = 0
+        let v
+        while (c.i < c.u8.length) v = read(c)
+        assert.equal(v, 'map', `${h} ${next}`)
+      }
+    const c = cbor_cursor(from_hex('c6a0')) // the header by another reader: nothing says that it is in a tag
+    r_tag(c)
+    assert.equal(r(c), 'map')
+  },
+  'and stays so when the content of a tag was truncated, and is read again with more bytes'() {
+    const r = one({ map: () => 'map' })
+    for (const [h, more] of [['d90103bf', '616101ff'], ['d90103a1', '616101'], ['c6b9', '0001616101']]) {
+      const c = cbor_cursor(from_hex(h)), fn = r.step(c), { i } = c
+      assert.throws(() => r(c), SyntaxError)
+      c.u8 = from_hex(h + more); c.i = i
+      assert.expect(fn(r(c)).body, new Map([['a', 1]]))
+    }
   },
   'open is given each array as it starts, where its header ends, the major type, and the argument'() {
     const got = [], zs = []

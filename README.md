@@ -15,12 +15,12 @@ Start with `encode` and `decode`, much like `JSON.stringify` and `JSON.parse`:
 ```js
 import { encode, decode } from 'cbor-atoms'
 
-let u8 = encode({a: [1, true]})   // d9 01 13 a1 61 61 82 01 f5
+let u8 = encode({a: [1, true]})   // a1 61 61 82 01 f5
 decode(u8)                        // {a: [1, true]}
 ```
 
-Plain objects, sets, dates, URLs and typed arrays are written with a
-[tag](./docs/tags.md), and come back as what they were. Maps without a tag decode to `Map`. A tag
+Sets, dates, URLs and typed arrays are written with a [tag](./docs/tags.md), and come back as what they
+were. A map decodes to an object when all of its keys are text, and else [to a `Map`](./docs/decoding.md#objects-and-maps). A tag
 that `decode` does not know, or whose content is bad, [stays a `Tag`](./docs/decoding.md#tags).
 
 ## Atoms

@@ -27,9 +27,11 @@ import {
 // around it. `cbor_explain` adds why.
 
 /**
- * @typedef {{u8: Uint8Array, i: number, i0?: number, err: (c: CBOR_Cursor) => any}} CBOR_Cursor
+ * @typedef {{u8: Uint8Array, i: number, i0?: number, i_tag?: number, err: (c: CBOR_Cursor) => any}} CBOR_Cursor
  *   The input, and the index of the next item in it. Readers set `i0` to the start of the
  *   item they are reading, for errors, and call `err` for malformed or truncated input.
+ *   `r_next` sets `i_tag` to where the content of a tag starts, to know a map that is there, until
+ *   the tag is complete. After giving up on a tag, or an error, make a new cursor for other bytes.
  *   Make one with `cbor_cursor`.
  */
 
@@ -360,15 +362,20 @@ const r_raw = c => {
  * @typedef {{
  *   tag?: (z: Tag, tag_error?: CBOR_TagError | null, nested?: boolean) => any,
  *   tag_error?: CBOR_TagError | null,
+ *   map?: ((z: [any, any][]) => any) | null,
  *   text?: ((z: string[]) => any) | null,
  *   bytes?: ((z: Uint8Array[]) => any) | null,
  *   open?: (z: any[], i1: number, m: number, arg: number | bigint | undefined) => void,
  * }} CBOR_AnyResults
- *   What a `CBOR_AnyReader`, `r_next` and `scan` build from a `Tag`, with its content, and from the
- *   chunks of a string. The result is used whatever it is, null and undefined included, but must
+ *   What a `CBOR_AnyReader`, `r_next` and `scan` build from a `Tag`, with its content, from the pairs
+ *   of a map, and from the chunks of a string. The result is used whatever it is, null and undefined included, but must
  *   not be a function, which is not checked: it would be taken for an item that is still open.
- *   Other items are always read as the same values: an array as an array, a map as a `CBORMap`,
- *   and an unassigned simple value as a `Simple`.
+ *   Other items are always read as the same values: an array as an array, and an unassigned simple
+ *   value as a `Simple`.
+ *
+ *   `map` is given the `[key, value]` pairs of a map, in order, also those with a repeated key. When it
+ *   is null or missing, a map is a `CBORMap`, as by `as_map`. So is one that is itself the content of a
+ *   tag, whatever `map` is: `tag` is given that, with the order of its keys and its `dups`.
  *
  *   `text` and `bytes` are given the chunks of a string of indefinite length. When one is
  *   null or missing, such a string is a SyntaxError. They are not used for strings of
@@ -396,6 +403,24 @@ const r_raw = c => {
  * @type {(z: [any, any][]) => CBORMap<any, any>}
  */
 const as_map = z => new CBORMap(z)
+
+/**
+ * What `r_any` and `decode` give for a map, for `map` of a `res`: an object when all of its keys are
+ * text, also for none; else, or when a key is repeated or is `__proto__`, a `CBORMap`, as `as_map`.
+ * As a property, `__proto__` could set the prototype in code that copies the object by assignment.
+ *
+ *     r_any_std.with({map: as_obj_or_map})
+ *
+ * As with `JSON.parse`, integer-like keys move to the front.
+ * @type {(z: [any, any][]) => {[k: string]: any} | CBORMap<any, any>}
+ */
+const as_obj_or_map = z => {
+  if (z.every(([k]) => 'string' === typeof k && '__proto__' !== k)) {
+    let o = as_obj(z) // not by assignment, which depends on Object.prototype: it may be frozen, or have setters
+    if (Object.keys(o).length === z.length) return o // else a key is repeated
+  }
+  return as_map(z)
+}
 
 /**
  * String from the chunks of a text string, for `text` of a `res`.
@@ -437,7 +462,7 @@ const as_blob = z => new Blob(/** @type {any} */ (z))
  * @throws {SyntaxError} for malformed or truncated input, as a `CBOR_Error`
  */
 function r_next(c, res) {
-  const b = c.u8[c.i], m = b >> 5
+  const i = c.i, b = c.u8[i], m = b >> 5
   if (2 === m && 0x5f !== b) return _str(c, 2) // r_bytes(c)
   if (3 === m && 0x7f !== b) return _utf8dec.decode(_str(c, 3)) // r_text(c)
   if (b > 0xf8 && b < 0xfc) return r_float(c) // f9, fa, fb
@@ -462,6 +487,8 @@ function r_next(c, res) {
   let /** @type {any} */ z = m<6 ? []
     : (n=1,[]) // tag is a 1-item container; reset n=1
   let nested = 6 === c.u8[c.i] >> 5 // whether another tag follows, which for a tag is its content
+  const in_tag = i === c.i_tag // whether this item is the content of a tag
+  if (m>5) c.i_tag = c.i // kept until the tag is complete, so that truncated content can be read again
   res.open?.(z,c.i,m,arg)
 
   let /** @type {(e: any) => any} */ f = // takes the next item, or key
@@ -475,8 +502,8 @@ function r_next(c, res) {
   let next = () =>
     (null == arg ? _more(c, m) : n-- > 0)
       ? f // if more, read next
-    : m>5 ? res.tag(new Tag(arg,z[0]), res.tag_error, nested)
-    : m>4 ? new CBORMap(z)
+    : m>5 ? (c.i_tag = -1, res.tag(new Tag(arg,z[0]), res.tag_error, nested)) // also reset after content that is no map
+    : m>4 ? (!in_tag && res.map || as_map)(z)
     : m>3 ? z
     : m>2 ? res.text?.(z) // text and bytes were checked at the header
     : res.bytes?.(z)
@@ -543,6 +570,7 @@ function rdr_with(res) {
  * are joined. The last of any duplicate keys wins, and the `dups` of the map then has all pairs.
  *
  *     r_map(c, r_text, r_any_std)
+ *     r_any_std.with({map: as_obj_or_map})    // maps as `r_any` gives them, but tags as a `Tag`
  *     r_any_std.with({bytes: as_blob})
  *     r_any_std.with({text: null, bytes: null})    // refuses strings of indefinite length
  *     r_any_std.with({text: z => z, bytes: z => z})    // keeps their chunks, as an array
@@ -673,7 +701,7 @@ export {
 
   CBORMap, Tag, Simple,
 
-  as_map, as_obj, as_text, as_bytes, as_blob,
+  as_map, as_obj, as_obj_or_map, as_text, as_bytes, as_blob,
   rdr_with, r_any_std,
 
   scan,

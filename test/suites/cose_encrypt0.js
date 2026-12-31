@@ -165,7 +165,7 @@ export const headers_given = {
       [{ protected: [[1, -1]] }, 'RangeError'], [{ unprotected: [[1, -1]] }, 'RangeError'], [{ protected: [[2, 1]] }, 'RangeError'],
       [{ unprotected: [[4, KID]], kid: KID }, 'RangeError'], [{ protected: [['x', 1]], unprotected: [['x', 1]] }, 'RangeError'],
       ...[5, 6].flatMap(k => [[{ protected: [[k, IV]] }, 'RangeError'], [{ unprotected: [[k, IV]] }, 'RangeError']]),
-      [{ protected: { 3: 0 } }, 'TypeError'], [{ unprotected: null }, 'TypeError'], [{ unprotected: [['x', {}]] }, 'TypeError'],
+      ...[{}, { 3: 0 }, { 4: KID }, { 1: -8 }, { x: 1 }, new Date(0)].flatMap(h => [[{ protected: h }, 'TypeError'], [{ unprotected: h }, 'TypeError']]), [{ unprotected: null }, 'TypeError'], [{ unprotected: [['x', {}]] }, 'TypeError'],
     ]) await rejects(cose_encrypt0(fake(), KEY, PAYLOAD, { iv, ...opts }), name)
     assert.equal(asked, 0)
   },
@@ -519,14 +519,15 @@ export const converters = {
     const good = decode_with(r_any_std, message()).body
     for (const v of [undefined, null, 0, 'a', {}, PAYLOAD, new Map(), [], good.slice(1), [...good, 0], [...good, PAYLOAD], decode_with(r_any_std, message()), [16, good],
       ...[null, undefined, 1, 'a', [], new ArrayBuffer(1)].map(x => [x, good[1], good[2]]),
-      ...[null, undefined, 1, {}, [1], [[1]], [[1.5, 1]], new Map([[null, 1]])].map(x => [good[0], x, good[2]]),
+      ...[null, undefined, 1, new Date(0), [1], [[1]], [[1.5, 1]], new Map([[null, 1]])].map(x => [good[0], x, good[2]]),
       ...[undefined, false, 0, 'a', [PAYLOAD]].map(x => [good[0], good[1], x]),
     ]) assert.throws(() => rtag_cose_encrypt0(v), TypeError, `${assert.show(v)} should throw TypeError`)
-    assert.throws(() => rtag_cose_encrypt0(good.with(1, { 5: IV })), TypeError)
+    assert.expect(rtag_cose_encrypt0(good.with(1, { 5: IV })).unprotected, new Map([['5', IV]])) // text, so no IV
   },
   'other header values need an encoder, and parts of the wrong type throw'() {
     const parts = { protected_bytes: ALG, unprotected: new Map([[33, [KID]]]), ciphertext: PAYLOAD }
     assert.throws(() => w(tag_cose_encrypt0, parts), TypeError)
+    for (const unprotected of [{}, { 4: KID }]) assert.throws(() => w(tag_cose_encrypt0, { ...parts, unprotected }), TypeError)
     assert.bytes(w(tag_cose_encrypt0, parts, encode.enc), assert.hex(
       tag(16, array(hex_bytes('a10120'), map(from_hex('1821'), array(w(w_bytes, KID))), w(w_bytes, PAYLOAD)))))
     for (const bad of [{ protected_bytes: new Map([[1, -1]]) }, { unprotected: undefined }, { unprotected: new Map([[1.5, 1]]) }, { ciphertext: undefined }])

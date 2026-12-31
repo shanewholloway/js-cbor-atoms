@@ -35,7 +35,7 @@ there, and moves the cursor past it.
 | `rh_map(c, n)` | a map header; returns the count of pairs | `wh_map` |
 | `r_tag(c, n)` | a tag header; returns the tag number | `w_tag` |
 | `r_any(c)` | any one item, as the value `decode` gives | `encode` |
-| `r_any_std(c)` | the same as `r_any`, with every tag as a [`Tag`](./tags.md#data-of-any-shape), not converted | `encode` |
+| `r_any_std(c)` | the same as `r_any`, but every map is a `Map`, and every tag a [`Tag`](./tags.md#data-of-any-shape), not converted | `encode` |
 | `r_skip(c)` | nothing: moves past any one item, with all it contains | |
 | `r_raw(c)` | the bytes of any one item, as a view of the input | |
 | `scan(reader, u8, i=0)` | the parts of any one item, as [events](#scanning); takes the input, not a cursor | |
@@ -134,13 +134,13 @@ let u8 = Uint8Array.of(0xa1, 0x61, 0x61, 0x82, 1, 0xf5)
 r_map(cbor_cursor(u8), r_text, r_any)    // Map {'a' => [1, true]}
 ```
 
-To build other values from tags, and from strings in chunks, make a reader of your own from one
+To build other values from tags, maps, and strings in chunks, make a reader of your own from one
 of these, by `with`. Give it functions for those; what you leave out is inherited:
 
 | | from | builds |
 |---|---|---|
-| `r_any` | `decoder.js` | as `r_any_std`, but [common tags](./tags.md#data-of-any-shape) converted; used by `decode` |
-| `r_any_std` | `decoder_core.js` | a `Map`, joined [strings in chunks](#strings-in-chunks), and tags as a `Tag` |
+| `r_any` | `decoder.js` | as `r_any_std`, but [common tags](./tags.md#data-of-any-shape) converted, and maps with only text keys as [objects](./decoding.md#objects-and-maps); used by `decode` |
+| `r_any_std` | `decoder_core.js` | a `Map` for every map, joined [strings in chunks](#strings-in-chunks), and tags as a `Tag` |
 
 For example, tag 1 as a `Date`:
 
@@ -154,8 +154,8 @@ r_mine(cbor_cursor(Uint8Array.of(0xa1, 0x61, 0x61, 0xc1, 0)))
 // Map {'a' => 1970-01-01T00:00:00.000Z}
 ```
 
-All of them give an array for an array, and a `Map` for a map: that can't be replaced. For objects, see
-[Maps as objects](./decoding.md#maps-as-objects).
+All of them give an array for an array: that can't be replaced. For maps as `decode` gives them, but
+in a smaller bundle, use `r_any_std.with({ map: as_obj_or_map })`.
 
 It is a reader like any other: `r_map(c, r_text, r_mine)`, or `decode_with(r_mine, u8)`. Make it
 once, not for each item. For a single call, `decode_with(r_any_std, u8, { bytes: as_blob })` is
@@ -171,6 +171,7 @@ they are.
 |---|---|---|
 | `tag` | `(z, tag_error, nested)`: a `Tag`, with `tag` and `body`; the next function; and whether its content is directly a tag | the `Tag` |
 | `tag_error` | what a decoder threw, and the `Tag`, by `by_tag`; `tag` functions of your own must call it themselves | |
+| `map` | an array of the `[key, value]` pairs of a map, unless it is directly the content of a tag: that is always a `CBORMap`, for `tag` | `as_map`, by default |
 | `text` | an array of the chunks of a text string of indefinite length | `as_text` |
 | `bytes` | the same, of a byte string | `as_bytes` |
 | `open` | `(z, i1, m, arg)`, at the start of each array, map, tag or string in chunks; its result is not used | |
@@ -185,6 +186,9 @@ These are ready to use:
 | `as_text` | `text` | a string |
 | `as_bytes` | `bytes` | a new `Uint8Array` |
 | `as_blob` | `bytes` | a `Blob` |
+| `as_obj_or_map` | `map` | an object when all keys are text, and none is [repeated or `__proto__`](./decoding.md#objects-and-maps); else a `CBORMap` |
+| `as_map` | `map` | a `CBORMap` |
+| `as_obj` | `map` | an object |
 
 ```js
 import { r_any_std, as_blob } from 'cbor-atoms/decoder_core.js'

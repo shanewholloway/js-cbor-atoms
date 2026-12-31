@@ -176,6 +176,19 @@ export const readers = {
         }
       }
   },
+  async 'a map directly in a tag is a CBORMap, and others are not, wherever the stream is split'() {
+    const h = 'a0' + 'c6a1616101' + 'c6c7bf616101ff' + 'd80681a0' + 'd90006b900016161a0' + 'd9d9f7b8016161c6a0' + 'd90103a1616101' + 'd90113a1616101' + 'a1616101' + '82c6a0a0'
+    const want = [...iter_decode_with(r_any, from_hex(h))]
+    expect(want, [{}, new Tag(6, new Map([['a', 1]])), new Tag(6, new Tag(7, new Map([['a', 1]]))), new Tag(6, [{}]), new Tag(6, new Map([['a', {}]])),
+      new Tag(55799, new Map([['a', new Tag(6, new Map())]])), new Map([['a', 1]]), { a: 1 }, { a: 1 }, [new Tag(6, new Map()), {}]])
+    for (const chunks of splits(from_hex(h))) {
+      const { got, err } = await outcome(iter_docs(r_any, chunks))
+      expect(got, want)
+      assert.ok(!err)
+    }
+    const byte_by_byte = Array.from(from_hex(h), b => U8(b))
+    expect((await outcome(iter_docs(r_any, byte_by_byte))).got, want)
+  },
   async 'a tag header that is malformed is an error at once'() {
     for (const h of ['dc', 'dd', 'de', 'df']) {
       const err = await next_of(iter_docs(r_any, hanging([from_hex(h)])))

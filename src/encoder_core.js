@@ -9,7 +9,7 @@ export { U8, AB, DV, as_bytes, Tag, Simple } from './codec_common.js'
 //
 // Everything but specific tags: `w_tag` writes any tag header, and `encode` a `Tag` that was read,
 // but nothing here chooses one. encoder.js is a superset, with the same names, that adds `tag_*`
-// helpers, and teaches `encode` about Dates, URLs, typed arrays, and tags for Sets and plain objects.
+// helpers, and teaches `encode` about Dates, URLs, typed arrays, and the tag for Sets.
 
 /**
  * @typedef {{u8: Uint8Array, i: number, adv: (n: number) => number, buf: (u8: Uint8Array, owned?: boolean) => void}} CBOR_WCursor
@@ -478,15 +478,14 @@ const w_map_list = (c, list, kfn, vfn) =>
  * a Uint8Array by `w_bytes`, an array by `w_array`, and a plain object as a map with text keys.
  * Anything else is given to `fn`, and so is what is inside these.
  *
- *     w_tag(c, 1001); w_untagged(c, {a: {}}, encode.enc)    // d9 03e9 a1 61 61 a0, or d9 0113 a0 in it by encoder.js
+ *     w_tag(c, 1001); w_untagged(c, {a: {}}, encode.enc)    // d9 03e9 a1 61 61 a0
  *
  * So encoders of your own for those four, in `obj_types` or for `object`, are not used for `v`
  * itself, but are for what is inside it. Nor is an entry of 0, so it does not refuse `v`. An
  * instance of a subclass of Map, Array or Uint8Array is written as its base class, even if the
  * subclass has its own entry: to use that, call `fn(c, v)` instead.
  *
- * As an entry for Object, `[Object, w_untagged]`, it writes plain objects without the tag that
- * encoder.js has for them, at every level. Use it only inside a tag, or as an entry for those four. As the `object` handler
+ * Use it only inside a tag, or as an entry for those four. As the `object` handler
  * of `bind_encoder` it calls itself without end for any other class, such as a Set: a
  * RangeError, or a hang in engines with tail calls. As an entry for one, `[Set, w_untagged]`, it
  * throws TypeError.

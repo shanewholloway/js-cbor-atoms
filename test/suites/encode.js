@@ -8,14 +8,14 @@ import * as tagged from '../../src/encoder.js'
 import { encode, bind_encoder, encode_with, w_obj, by_typenames, obj_types } from '../../src/encoder_core.js'
 
 // Both modules must write the same bytes for everything encoder_core.js supports, but that it
-// has no specific tags: 258 around Sets and 275 around plain objects are only of encoder.js
+// has no specific tags: 258 around Sets is only of encoder.js
 const BOTH = { 'encoder_core.js': encode, 'encoder.js': tagged.encode }
 const both = check => () => {
   for (const [name, encode] of Object.entries(BOTH)) check(encode, name)
 }
 
 /** What encoder_core.js writes, from what encoder.js does. */
-const without_tags = hex => hex.replace(/d901(02|13)/g, '')
+const without_tags = hex => hex.replaceAll('d90102', '')
 const both_write = (value, hex) => both((encode, name) =>
   assert.bytes(encode(value()), 'encoder.js' === name ? hex : without_tags(hex), name))
 
@@ -119,7 +119,7 @@ export const arrays = table([
   ['[1,[2,3],[4,5]]', () => [1, [2, 3], [4, 5]], '8301820203820405'],
   ['[1..25] (1-byte length)', () => Array.from({ length: 25 }, (_, i) => i + 1),
     '98190102030405060708090a0b0c0d0e0f101112131415161718181819'],
-  ["['a',{b:'c'}]", () => ['a', { b: 'c' }], '826161d90113a161626163'],
+  ["['a',{b:'c'}]", () => ['a', { b: 'c' }], '826161a161626163'],
   ['mixed scalars', () => [null, true, 'a', 1.5], '84f6f56161fa3fc00000'],
   ['[undefined]', () => [undefined], '81f7'],
 ])
@@ -141,19 +141,19 @@ export const maps = table([
 
 // Plain objects are in tag 275, d9 0113, by encoder.js: maps with only text keys. A Map is not
 export const objects = table([
-  ['{}', () => ({}), 'd90113a0'],
-  ['{a:1,b:[2,3]}', () => ({ a: 1, b: [2, 3] }), 'd90113a26161016162820203'],
+  ['{}', () => ({}), 'a0'],
+  ['{a:1,b:[2,3]}', () => ({ a: 1, b: [2, 3] }), 'a26161016162820203'],
   ["{a:'A',...,e:'E'}", () => ({ a: 'A', b: 'B', c: 'C', d: 'D', e: 'E' }),
-    'd90113a56161614161626142616361436164614461656145'],
-  ['keeps insertion order', () => ({ b: 1, a: 2 }), 'd90113a2616201616102'],
-  ['nested object', () => ({ a: { b: null } }), 'd90113a16161d90113a16162f6'],
+    'a56161614161626142616361436164614461656145'],
+  ['keeps insertion order', () => ({ b: 1, a: 2 }), 'a2616201616102'],
+  ['nested object', () => ({ a: { b: null } }), 'a16161a16162f6'],
   ['only own enumerable string keys', () => {
     const o = Object.create({ inherited: 1 })
     o.own = 2
     Object.defineProperty(o, 'hidden', { value: 3, enumerable: false })
     o[Symbol('s')] = 4
     return o
-  }, 'd90113a1636f776e02'],
+  }, 'a1636f776e02'],
 ])
 
 export const bigints = table([
@@ -210,21 +210,21 @@ export const functions_and_symbols = table([
   ['[1, f, sym, 2]', () => [1, f, sym, 2], '8401f7f702'],
   ['[f]', () => [f], '81f7'],
   ['new Set([1, f, sym])', () => new Set([1, f, sym]), 'd901028301f7f7'],
-  ['{a:1, f, s:sym, b:2}', () => ({ a: 1, f, s: sym, b: 2 }), 'd90113a46161016166f76173f7616202'],
-  ['{ m() {} } (method)', () => ({ m() {} }), 'd90113a1616df7'],
-  ['{[sym]: 1} (symbol key not enumerated)', () => ({ [sym]: 1 }), 'd90113a0'],
+  ['{a:1, f, s:sym, b:2}', () => ({ a: 1, f, s: sym, b: 2 }), 'a46161016166f76173f7616202'],
+  ['{ m() {} } (method)', () => ({ m() {} }), 'a1616df7'],
+  ['{[sym]: 1} (symbol key not enumerated)', () => ({ [sym]: 1 }), 'a0'],
   ['Map with function / symbol values', () => new Map([[1, f], [2, sym], [3, 4]]), 'a301f702f70304'],
   ['Map with function / symbol keys', () => new Map([[f, 1], [3, 4]]), 'a2f7010304'],
-  ['nested: [{f}, [sym]]', () => [{ f }, [sym]], '82d90113a16166f781f7'],
+  ['nested: [{f}, [sym]]', () => [{ f }, [sym]], '82a16166f781f7'],
 ])
 
 // undefined encodes as f7 wherever it appears. Unlike JSON.stringify, object
 // properties keep their key (JSON omits them) and arrays keep positions
 // (JSON writes null), including array holes.
 export const undefined_values = table([
-  ['{a: undefined}', () => ({ a: undefined }), 'd90113a16161f7'],
-  ['{a: 1, b: undefined, c: 2}', () => ({ a: 1, b: undefined, c: 2 }), 'd90113a36161016162f7616302'],
-  ['{a: {b: undefined}} (nested)', () => ({ a: { b: undefined } }), 'd90113a16161d90113a16162f7'],
+  ['{a: undefined}', () => ({ a: undefined }), 'a16161f7'],
+  ['{a: 1, b: undefined, c: 2}', () => ({ a: 1, b: undefined, c: 2 }), 'a36161016162f7616302'],
+  ['{a: {b: undefined}} (nested)', () => ({ a: { b: undefined } }), 'a16161a16162f7'],
   ['[undefined, 1]', () => [undefined, 1], '82f701'],
   ['[, 1] (hole)', () => [, 1], '82f701'],
   ['new Array(2) (all holes)', () => new Array(2), '82f7f7'],
@@ -254,12 +254,12 @@ export const cycles = {
   },
 }
 
-const s = { x: 1 } // d90113 a1 6178 01
+const s = { x: 1 } //  a1 6178 01
 export const shared_references = table([
-  ['[s, s]', () => [s, s], '82d90113a1617801d90113a1617801'],
-  ['{l: s, r: s} (diamond)', () => ({ l: s, r: s }), 'd90113a2616cd90113a16178016172d90113a1617801'],
-  ['new Map([[s, s]]) (key and value)', () => new Map([[s, s]]), 'a1d90113a1617801d90113a1617801'],
-  ['[[s], [s]] (siblings)', () => [[s], [s]], '8281d90113a161780181d90113a1617801'],
+  ['[s, s]', () => [s, s], '82a1617801a1617801'],
+  ['{l: s, r: s} (diamond)', () => ({ l: s, r: s }), 'a2616ca16178016172a1617801'],
+  ['new Map([[s, s]]) (key and value)', () => new Map([[s, s]]), 'a1a1617801a1617801'],
+  ['[[s], [s]] (siblings)', () => [[s], [s]], '8281a161780181a1617801'],
   ['shared Uint8Array', () => { const u = Uint8Array.of(1); return [u, u] }, '8241014101'],
 ])
 
@@ -293,10 +293,10 @@ export const subclasses = table([
   ['subclass of a subclass', () => new (class extends Bytes {})(1), '4100'],
 ])
 export const plain_objects = table([
-  ['null prototype', () => Object.assign(Object.create(null), { a: 1 }), 'd90113a1616101'],
-  ['Object.create(plain object)', () => Object.assign(Object.create({ b: 2 }), { a: 1 }), 'd90113a1616101'],
-  ['a key named constructor', () => ({ constructor: 1 }), 'd90113a16b636f6e7374727563746f7201'],
-  ['a key named constructor, with a class', () => ({ constructor: Date }), 'd90113a16b636f6e7374727563746f72f7'],
+  ['null prototype', () => Object.assign(Object.create(null), { a: 1 }), 'a1616101'],
+  ['Object.create(plain object)', () => Object.assign(Object.create({ b: 2 }), { a: 1 }), 'a1616101'],
+  ['a key named constructor', () => ({ constructor: 1 }), 'a16b636f6e7374727563746f7201'],
+  ['a key named constructor, with a class', () => ({ constructor: Date }), 'a16b636f6e7374727563746f72f7'],
 ])
 export const unknown_classes = Object.fromEntries(Object.entries({
   'class instance': () => new Plain(),
@@ -314,10 +314,10 @@ export const unknown_classes = Object.fromEntries(Object.entries({
 const never = () => { throw new Error('hook must not be called') }
 class WithHooks extends Array { toJSON() { return never() } toCBOR() { return never() } }
 export const no_hooks = table([
-  ['{toJSON} (own method)', () => ({ toJSON: never }), 'd90113a166746f4a534f4ef7'],
-  ['{toCBOR} (own method)', () => ({ toCBOR: never }), 'd90113a166746f43424f52f7'],
+  ['{toJSON} (own method)', () => ({ toJSON: never }), 'a166746f4a534f4ef7'],
+  ['{toCBOR} (own method)', () => ({ toCBOR: never }), 'a166746f43424f52f7'],
   ['Array subclass with prototype toJSON / toCBOR', () => WithHooks.of(1), '8101'],
-  ['Map value with toJSON', () => new Map([[1, { toJSON: never }]]), 'a101d90113a166746f4a534f4ef7'],
+  ['Map value with toJSON', () => new Map([[1, { toJSON: never }]]), 'a101a166746f4a534f4ef7'],
 ])
 
 // bind_encoder: encoders by typeof kind, normally inheriting by_typenames.
@@ -405,9 +405,10 @@ export const proto_overrides = {
   'tag_text_map in obj_types, for a Map or plain objects'() {
     const using = (m, K) => m.bind_encoder({ __proto__: m.by_typenames, obj_types: [...m.obj_types, [K, tagged.tag_text_map]] }, m.encode_with)
     const v = new Map([['a', new Map([[1, {}]])]]) // key 1 as '1'
-    assert.bytes(using(tagged, Map)(v), 'd90113a16161d90113a16131d90113a0')
-    assert.bytes(using(atoms, Map)(v), 'd90113a16161d90113a16131a0')
-    assert.bytes(using(atoms, Object)(v), 'a16161a101d90113a0')
+    for (const m of [tagged, atoms]) {
+      assert.bytes(using(m, Map)(v), 'd90113a16161d90113a16131a0')
+      assert.bytes(using(m, Object)(v), 'a16161a101d90113a0')
+    }
   },
   ...Object.fromEntries(Object.entries({ 'encoder_core.js': atoms, 'encoder.js': tagged }).map(([name, m]) =>
     [`Object in obj_types is for plain objects, and only those: ${name}`, () => {

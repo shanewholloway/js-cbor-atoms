@@ -50,7 +50,7 @@ for (let name of names) {
   sizes[name] = await size(['encode', 'decode'].map(direction => export_for(lib, direction, 'records')).filter(Boolean), from)
   code[name] = {}
   for (let direction of ['encode', 'decode']) {
-    if (lib[direction] && (lib.only ?? direction) === direction)
+    if (lib[direction])
       code[name][direction] = await size(...APART[name]?.[direction] ?? [direction, from])
     for (let set of opt.data.split(',')) {
       let own = `${direction}_${set}`

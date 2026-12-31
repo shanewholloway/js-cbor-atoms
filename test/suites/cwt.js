@@ -5,7 +5,7 @@ import { slow } from '../harness.js'
 import { w, cat, from_hex, hex_bytes, utf8_text, array, map, tag, map_, text_, DUPS_INSIDE, deep_around } from '../cbor.js'
 import { encode } from '../../src/encoder.js'
 import { encode as core_encode, w_int, w_f16, w_f64, w_bytes } from '../../src/encoder_core.js'
-import { decode, Tag } from '../../src/decoder.js'
+import { decode, decode_with, r_pairs, r_any_std, as_map, Tag } from '../../src/decoder.js'
 import { cwt_payload, cwt_claims, tag_cwt, untag_cwt } from '../../src/cose/tag_61_CWT.js'
 
 const NOW = 1_700_000_000, CTI = from_hex('0b71')
@@ -46,8 +46,7 @@ export const payload = {
     const others = [[8, new Map([['a', [true]]])]]
     refused(() => cwt_payload({ exp: 1, others }), 'TypeError')
     assert.bytes(cwt_payload({ exp: 1, others }, encode.enc), assert.hex(map(4, 1, 8, map(t('a'), array(0xf5)))))
-    assert.bytes(cwt_payload({ exp: 1, others: [[8, { a: [true] }]] }, encode.enc), 'a2040108d90113a1616181f5') // an object has tag 275
-    assert.bytes(cwt_payload({ exp: 1, others: [[8, { a: [true] }]] }, core_encode.enc), 'a2040108a1616181f5')
+    for (const { enc } of [encode, core_encode]) assert.bytes(cwt_payload({ exp: 1, others: [[8, { a: [true] }]] }, enc), 'a2040108a1616181f5')
   },
   'exp is required, unless it is null'() {
     const message = 'exp is missing: use null for a token that never expires'
@@ -82,7 +81,7 @@ export const payload = {
       const err = refused(() => cwt_payload({ exp: 1, others: [[k, 1]] }), 'TypeError')
       assert.ok(!/BigInt/.test(err.message), 'refused by the engine, not on purpose')
     }
-    for (const others of [null, 1, { a: 1 }, ['ab']]) refused(() => cwt_payload({ exp: 1, others }), 'TypeError')
+    for (const others of [null, 1, {}, { a: 1 }, { 4: 1 }, decode(map()), decode(map(t('a'), 1)), new Date(0), ['ab']]) refused(() => cwt_payload({ exp: 1, others }), 'TypeError')
   },
   'anything but an object'() {
     for (const v of [undefined, null, 'a', 1]) refused(() => cwt_payload(v), 'TypeError')
@@ -107,7 +106,7 @@ export const claims = {
   },
   'a label that is text never passes for the claim of that name'() {
     const kv = Object.keys(LABELS).flatMap(k => [t(k), k === 'cti' ? hex_bytes('01') : k < 'f' || k === 'nbf' || k === 'iat' ? i(1) : t('me')])
-    const others = decode(map(...kv))
+    const others = as_map(decode_with(c => r_pairs(c, r_any_std), map(...kv)))
     assert.expect(read([...EXP, ...kv]), { exp: NOW + 1, others })
     refused(() => read([t('exp'), i(NOW + 1)]), 'CWT_ClaimsError', 'exp is missing')
     refused(() => read([...EXP, t('iss'), t('me')], { iss: 'me' }), 'CWT_ClaimsError', 'unexpected iss')

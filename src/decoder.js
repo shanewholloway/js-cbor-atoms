@@ -1,12 +1,13 @@
-import { decode_with, iter_decode_with, r_any_std } from './decoder_core.js'
+import { as_obj_or_map, decode_with, iter_decode_with, r_any_std } from './decoder_core.js'
 import { by_tag_common } from './tags.js'
 
 /** @import { CBOR_AnyResults } from './decoder_core.js' */
 
 // Any item or document, with the common tags as what they stand for: a Date, URL, Set,
-// Map, object or typed array. Any other stays a `Tag`.
+// Map, object or typed array. Any other stays a `Tag`. A map without a tag is an object when all of
+// its keys are text, else a Map.
 // Over the atoms of decoder_core.js and those decoders of tags.js, which this includes. For every
-// tag as a `Tag`, and a smaller bundle, use `r_any_std` of decoder_core.js.
+// tag as a `Tag`, every map as a Map, and a smaller bundle, use `r_any_std` of decoder_core.js.
 export * from './decoder_core.js'
 export {
   rtag_dt_str, rtag_dt_epoch,
@@ -29,8 +30,16 @@ export {
  * an `error`, and so does one directly around another tag, without. What `decode` uses. For other tags:
  *
  *     r_any.with({tag: by_tag(lut_basic, [[24, rtag_cbor]])})
+ *
+ * And a map without a tag is an object when all of its keys are text, and none is repeated or
+ * is `__proto__`; else a `CBORMap`: see `as_obj_or_map`. So the type depends on the data. To always have a Map:
+ *
+ *     r_any.with({map: as_map})
+ *
+ * The map that is itself the content of a tag which is not converted, the `body` of a `Tag`, is always
+ * a `CBORMap`.
  */
-const r_any = /* @__PURE__ */ r_any_std.with({tag: by_tag_common})
+const r_any = /* @__PURE__ */ r_any_std.with({tag: by_tag_common, map: as_obj_or_map})
 
 /**
  * Decode `u8` as exactly one document, with the values that `r_any` builds: `decode_with` with
@@ -38,6 +47,7 @@ const r_any = /* @__PURE__ */ r_any_std.with({tag: by_tag_common})
  * `list.map(decode)`, as an index for `kw` changes nothing.
  *
  *     decode(encode(new Date(0)))                   // 1970-01-01T00:00:00.000Z
+ *     decode(u8, {map: as_map})                     // every map as a Map, also with only text keys
  *     decode(u8, {tag: z => z})                     // every tag as a `Tag`, to encode them again
  *     decode(u8, {tag_error(err) { throw err }})    // refuses bad content of a tag
  *

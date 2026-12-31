@@ -344,7 +344,7 @@ export const any_map = {
   },
   'as an entry of obj_types, for keys and values too'() {
     assert.bytes(encode_maps(new Map([[1, new Map()], [new Map([[2, 3]]), { a: new Map() }]])),
-      'd90103a2' + '01d90103a0' + 'd90103a10203' + 'd90113a16161d90103a0')
+      'd90103a2' + '01d90103a0' + 'd90103a10203' + 'a16161d90103a0')
     const m = new Map()
     m.set('a', [m])
     assert.throws(() => encode_maps(m), TypeError) // a cycle
@@ -357,8 +357,15 @@ export const any_map = {
     assert.expect(v.dups, [['a', 2], ['a', 3]])
     assert.expect(v.as_obj(), { a: 3 })
   },
-  'decode gives a Map with the tag or without'() {
-    assert.expect(decode(from_hex('d90103a201d90103a0' + '02a0')), new Map([[1, new Map()], [2, new Map()]]))
+  'decode gives a Map with the tag, also with only text keys, but not for one inside it without'() {
+    assert.expect(decode(from_hex('d90103a201d90103a0' + '02a0')), new Map([[1, new Map()], [2, {}]]))
+    assert.expect(decode(from_hex('d90103a26162016161a1616102')), new Map([['b', 1], ['a', { a: 2 }]]))
+    is_map(decode(from_hex('d90103a2616201613102')), [['b', 1], ['1', 2]]) // in order
+  },
+  'as an entry of obj_types, keeps every Map a Map, in one pass'() {
+    const v = [new Map(), new Map([['a', new Map([['b', {}]])]]), { a: new Map() }]
+    assert.expect(decode(encode_maps(v)), v)
+    assert.expect(decode(encode(v)), [{}, { a: { b: {} } }, { a: {} }])
   },
   'content that is not a map throws TypeError, and is left by decode'() {
     throws_each(rtag_map, TypeError, [undefined, null, 0, 1n, true, 'ab', new Uint8Array(1), new Set(), new WeakMap(), {}, { a: 1 },
@@ -378,7 +385,7 @@ const is_object = (got, entries) => {
 }
 export const text_map = {
   'round trip'() {
-    for (const entries of [[], [['a', 1], ['', null]], [['b', [1]], ['a', 'x']], [['__proto__', 1], ['constructor', 2]]]) {
+    for (const entries of [[], [['a', 1], ['', null]], [['b', [1]], ['a', 'x']], [['constructor', 1], ['prototype', 2], ['toString', 3], ['__proto', 4]]]) {
       const item = w(tag_text_map, new Map(entries), encode.enc)
       is_object(read(item), entries)
       is_object(read_known(item, r_std, rtag_text_map), entries)
@@ -392,21 +399,36 @@ export const text_map = {
     w(tag_text_map, { a: 'b' }, (c, v, more) => { calls.push([v, more]); w_int(c, 0) })
     assert.expect(calls, [['b', undefined]])
   },
-  'a key __proto__ is plain data'() {
-    const o = rtag_text_map(new Map([['__proto__', { admin: true }]]))
-    assert.ok(Object.hasOwn(o, '__proto__') && o.admin === undefined)
+  'a key __proto__ throws TypeError, as one that is repeated, and is left by decode'() {
+    assert.throws(() => rtag_text_map(new Map([['a', 1], ['__proto__', { admin: true }]])), TypeError)
+    const key = '695f5f70726f746f5f5f', chunks = '7f625f5f6770726f746f5f5fff' // the second joins to the same
+    for (const k of [key, chunks]) for (const h of [`a1${k}01`, `a2616102${k}01`, `bf${k}01ff`]) {
+      for (const [n, v] of [[1, decode(from_hex('d90113' + h))], [2, decode(from_hex('a16162d90113' + h)).b]]) {
+        assert.ok(v instanceof Tag && 275 === v.tag && v.error instanceof TypeError, `${n} ${h}`)
+        assert.ok(v.body instanceof decoder.CBORMap && 1 === v.body.get('__proto__') && !('dups' in v.body))
+      }
+      assert.throws(() => decode(from_hex('d90113' + h), strict), TypeError)
+    }
   },
   'integer-like keys move to the front'() {
-    is_object(rtag_text_map(decode(from_hex('a2616201613102'))), [['1', 2], ['b', 1]])
+    is_object(rtag_text_map(decode_std(from_hex('a2616201613102'))), [['1', 2], ['b', 1]])
   },
   'a key that is repeated throws TypeError'() {
     for (const h of ['a3616201613102616203', 'a2616101616101'])
       for (const r_fn of [r_any, r_std]) assert.throws(() => rtag_text_map(decode_with(r_fn, from_hex(h))), TypeError)
-    is_object(rtag_text_map(decode(from_hex('a16161a2616101616102'))), [['a', new Map([['a', 2]])]]) // only this map
+    is_object(rtag_text_map(decode_std(from_hex('a16161a2616101616102'))), [['a', new Map([['a', 2]])]]) // only this map
   },
   'only this map is converted'() {
-    assert.expect(decode(from_hex('d90113a16161a1616201')), { a: new Map([['b', 1]]) })
-    assert.expect(decode(encode({ a: { b: 1 } })), { a: { b: 1 } })
+    assert.expect(rtag_text_map(decode_std(from_hex('a16161a1616201'))), { a: new Map([['b', 1]]) })
+  },
+  'decode gives an object with the tag or without, and as an entry of obj_types it is written again'() {
+    const v = { a: { b: 1 }, c: {} }, enc = bind_encoder({ __proto__: by_typenames, obj_types: [...obj_types, [Object, tag_text_map]] }, encode_with)
+    assert.bytes(encode(v), 'a26161a16162016163a0')
+    assert.bytes(enc(v), 'd90113a26161d90113a16162016163d90113a0')
+    for (const u8 of [encode(v), enc(v)]) {
+      assert.expect(decode(u8), v)
+      assert.bytes(enc(decode(u8)), assert.hex(enc(v)))
+    }
   },
   'a key that is not text throws TypeError, and is left by decode'() {
     for (const k of [1, 1n, null, undefined, true, ['a'], Uint8Array.of(1)]) {
@@ -841,7 +863,7 @@ export const by_hand = {
     assert.equal(JSON.stringify(nested), '{"tag":1,"body":"1970-01-01T00:00:05.000Z"}')
     assert.bytes(encode(bad), 'c06161')
     assert.bytes(encode(decode(from_hex('d90103d90103a0'))), 'd90103a0')
-    assert.bytes(encode(a).subarray(0, 5), 'd90113a263') // so a copy is written as an object
+    assert.bytes(encode(a).subarray(0, 5), 'a263746167') // so a copy is written as an object
   },
 }
 
@@ -869,7 +891,7 @@ export const bad_content = {
       const [[err, z, ...more], [, k]] = calls
       assert.ok(err instanceof RangeError && z instanceof Tag && !more.length && !('error' in z))
       assert.expect([z, k], [new Tag(0, 'banana'), new Tag(64, 5)])
-      assert.expect(got, [1, result, new Map([[result, new Date(5000)]]), new Tag(6, 7)])
+      assert.expect(got, [1, result, 'string' === typeof result ? { a: new Date(5000) } : new Map([[result, new Date(5000)]]), new Tag(6, 7)])
     }
   },
   'tag_error can give the Tag itself, with no error': () =>
@@ -918,13 +940,13 @@ const REENCODED = ['e0', 'e5', 'f3', 'f820', 'f8ff', 'c6e5', 'd90102e5', 'd90102
 // With values in place of the tags: which come back the same, and what others become
 const EPOCH = '7818' + assert.hex(utf8_text('1970-01-01T00:00:00.000Z')).slice(4)
 const REENCODED_VALUES = {
-  'e5': 'e5', 'f8ff': 'f8ff', 'c6e5': 'c6e5', 'd90102e5': 'd90102e5', 'd9010281e5': 'd9010281e5', 'd90113a16161f8ff': 'd90113a16161f8ff', 'a1e5f8ff': 'a1e5f8ff', 'a2e500e501': 'a2e500e501', 'c1f820': 'c1f820',
+  'e5': 'e5', 'f8ff': 'f8ff', 'c6e5': 'c6e5', 'd90102e5': 'd90102e5', 'd9010281e5': 'd9010281e5', 'd90113a16161f8ff': 'a16161f8ff', 'a1e5f8ff': 'a1e5f8ff', 'a2e500e501': 'a2e500e501', 'c1f820': 'c1f820',
   'c06161': 'c06161', 'c6f6': 'c6f6', 'd84143010203': 'd84143010203', 'd9010301': 'd9010301', 'd54101': 'd54101', 'dbffffffffffffffff8140': 'dbffffffffffffffff8140',
-  'c249010000000000000000': 'c249010000000000000000', 'd90113a16161d90113a1616201': 'd90113a16161d90113a1616201', 'd84842ff01': 'd84842ff01',
+  'c249010000000000000000': 'c249010000000000000000', 'd90113a16161d90113a1616201': 'a16161a1616201', 'd84842ff01': 'd84842ff01',
   'c100': 'c0' + EPOCH, 'c6c100': 'c6c0' + EPOCH, 'c24101': 'c24101', 'd8404101': '4101',
   'd901028101': 'd901028101', 'd90103a10102': 'a10102', 'd90102d901028101': 'd90102d901028101', 'c6d9010280': 'c6d9010280',
   // directly in a tag that stays, 275 is lost, as 259 is
-  'd9d9f7d90113a1616101': 'd9d9f7a1616101', 'd9d9f7c6d90113a0': 'd9d9f7c6a0', 'd90103d90113a0': 'd90103a0',   'c6d90113a1616101': 'c6a1616101', 'c6d90103a1616101': 'c6a1616101', 'c681d90113a1616101': 'c681d90113a1616101', 'd90113d90113a0': 'd90113a0',
+  'd9d9f7d90113a1616101': 'd9d9f7a1616101', 'd9d9f7c6d90113a0': 'd9d9f7c6a0', 'd90103d90113a0': 'd90103a0',   'c6d90113a1616101': 'c6a1616101', 'c6d90103a1616101': 'c6a1616101', 'c681d90113a1616101': 'c681a1616101', 'd90113d90113a0': 'd90113a0',
 }
 /** Every tag as a Tag. */
 const keep = u8 => decode(u8, { tag: z => z })
@@ -944,8 +966,7 @@ export const reencode = {
     const using = entry => bind_encoder({ __proto__: by_typenames, obj_types: [...obj_types, entry] }, encode_with)
     const own = using([Object, (c, o, fn) => { w_tag(c, 7); w_map(c, o, w_text, fn) }]), refuse = using([Object, 0])
     for (const o of [{ a: {} }, Object.assign(Object.create(null), { a: {} })]) for (const [n, h] of [[6, 'c6'], [275, 'd90113'], [275n, 'd90113']]) {
-      assert.bytes(encode(new Tag(n, o)), h + 'a16161d90113a0')
-      assert.bytes(core.encode(new Tag(n, o)), h + 'a16161a0')
+      for (const m of [encoder, core]) assert.bytes(m.encode(new Tag(n, o)), h + 'a16161a0')
       assert.bytes(own(new Tag(n, o)), h + 'a16161c7a0')
       assert.throws(() => refuse(new Tag(n, o)), TypeError) // for the one inside
       assert.bytes(refuse(new Tag(n, {})), h + 'a0')
@@ -956,7 +977,8 @@ export const reencode = {
     for (const h of ['d90113a0', 'd90113a1616101', 'd90113a16161d90113a1616201', 'c6d90113a1616101', 'd90113a1616181d90113a0',
       'd90113a2616101016162', 'd90113a1d90113a0c100', 'd9011301', 'd90113d90113a0'])
       assert.bytes(enc(keep(from_hex(h))), h)
-    for (const read of [keep, decode]) assert.bytes(enc(read(from_hex('d90113a16161a0'))), 'd90113a16161d90113a0') // a Map inside, without the tag
+    const maps = { tag: z => z, map: decoder.as_map }
+    assert.bytes(enc(decode(from_hex('d90113a16161a0'), maps)), 'd90113a16161d90113a0') // a Map inside, without the tag
   },
   'tags 259 and 275 are written once, by an encoder that writes 259 for each Map'() {
     for (const h of ['d90103a0', 'd90103a10102', 'd90103a101d90103a10203', 'd90103a1d90103a001', 'd90103a3190796627631626b3262763283010203627633',
@@ -964,15 +986,13 @@ export const reencode = {
       'd90103d90103a0', 'd9010301', 'd90113a10102'])
       for (const enc of [encode, encode_maps]) assert.bytes(enc(keep(from_hex(h))), h)
     // by their values too, but for a tag directly in a tag that stays
-    for (const h of ['d90103a0', 'd90103a101d90103a10203', 'd90113a16161d90103a10102', 'd90103a101d90113a1616101', 'd9010301', 'd90113a10102'])
+    for (const h of ['d90103a0', 'd90103a101d90103a10203', 'a16161d90103a10102', 'd90103a101a1616101', 'd9010301', 'd90113a10102'])
       assert.bytes(encode_maps(decode(from_hex(h))), h)
-    assert.bytes(encode_maps(decode(from_hex('d90113a16161a10102'))), 'd90113a16161d90103a10102') // a Map inside, without the tag
+    assert.bytes(encode_maps(decode(from_hex('d90113a16161a10102'))), 'a16161d90103a10102') // a Map inside, without the tag
   },
-  'tag 275 of a Tag is kept by an encoder that writes plain objects without it'() {
-    const enc = bind_encoder({ __proto__: by_typenames, obj_types: [...obj_types, [Object, (c, o, fn) => w_map(c, o, w_text, fn)]] }, encode_with)
+  'tag 275 of a Tag is kept, though plain objects are written without it'() {
     for (const h of ['d90113a0', 'd90113a16161d90113a1616201', 'a16161d90113a1616201', 'd90113a16161a1616201'])
-      assert.bytes(enc(keep(from_hex(h))), h)
-    assert.bytes(enc(decode(from_hex('d90113a16161d90113a1616201'))), 'a16161a1616201')
+      assert.bytes(encode(keep(from_hex(h))), h)
   },
   'content directly in a tag gets no tag from entries of obj_types that write one'() {
     const using = entry => bind_encoder({ __proto__: by_typenames, obj_types: [...obj_types, entry] }, encode_with)
@@ -984,7 +1004,7 @@ export const reencode = {
       [arrays, 'd90102820102', 'c68101', 'd9010281c680', 'c6c680', 'd9010201'],
       [base64s, 'd54101', 'd825500102030405060708090a0b0c0d0e0f10', 'd581d54101', 'd501', 'c24101'],
     ]) for (const h of list) assert.bytes(enc(keep(from_hex(h))), h)
-    assert.bytes(maps(keep(from_hex('a0'))), 'd90103a0') // but used elsewhere
+    assert.bytes(maps(keep(from_hex('a10102'))), 'd90103a10102') // but used elsewhere
     assert.bytes(arrays(keep(from_hex('c68180'))), 'c681c680')
     assert.bytes(base64s(keep(from_hex('4101'))), 'd54101')
   },
@@ -1006,6 +1026,11 @@ export const reencode = {
   'tag 275 as a BigInt is the same'() {
     for (const body of [{ a: 1 }, new Map([['a', 1]])])
       assert.bytes(encode(new Tag(275n, body)), 'd90113a1616101')
+  },
+  'the content of a tag that stays is a CBORMap, so written with its keys in order'() {
+    for (const h of ['c6a2616201613102', 'c1a2616201613102', 'c6c6a2616201613102', 'd9d9f7a0', '81c6a2616201613102', 'd90103d90103a2616201613102'])
+      for (const read of [decode, keep]) assert.bytes(encode(read(from_hex(h))), h.replace(/^d90103d90103/, read === keep ? '$&' : 'd90103'))
+    assert.bytes(encode(decode(from_hex('c681a2616201613102'))), 'c681a2613102616201') // one deeper is an object
   },
   'any tag, made by new Tag, or an object with the same'() {
     assert.bytes(encode(new Tag(27, ['a', new Date(0)])), assert.hex(w(tag_any, { tag: 27, body: ['a', new Date(0)] }, encode.enc)))

@@ -91,13 +91,16 @@ const _skip = (c, n, i=c.i) => (c.i = i+n) > c.u8.length ? c.err(c) : i // past 
 /**
  * Object from a Map, or from the pairs of one, by `Object.fromEntries`. Keys become property
  * names, so 1 and '1' collide, and integer-like keys move to the front. Maps inside it stay maps.
+ * A `__proto__` key becomes a property of its own, and sets no prototype; but code that copies the object
+ * by assignment, such as `Object.assign`, then would.
  * @type {(z: Iterable<[any, any]>) => {[k: string]: any}}
  */
 const as_obj = /* @__PURE__ */ Object.fromEntries
 
 /**
- * The Map that every reader gives for a map: with an `as_obj()`, and `dups` when a key was
- * repeated. `as_map` makes one too.
+ * The Map that readers give for a map: with an `as_obj()`, and `dups` when a key was
+ * repeated. `as_map` makes one too. `r_any` and `decode` give an object in its place for a map with
+ * only text keys, none of them repeated or `__proto__`, unless it is itself the content of a tag.
  * @template K, V
  * @extends {Map<K, V>}
  */
@@ -118,7 +121,8 @@ class CBORMap extends Map {
   }
 
   /**
-   * An object with the entries of this map, as the function `as_obj`: maps inside it stay maps.
+   * An object with the entries of this map, as the function `as_obj`: maps inside it stay maps, and a
+   * `__proto__` key becomes a property.
    * @returns {{[k: string]: V}}
    */
   as_obj() { return as_obj(this) }

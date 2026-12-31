@@ -1,5 +1,5 @@
 // decode(encode(v)), against the `decoded` oracle for what JavaScript types
-// become: objects are Maps in tag 275, Sets are arrays in 258, small BigInts are numbers...
+// become: Sets are arrays in tag 258, objects are Maps by r_any_std, small BigInts are numbers...
 import { cat, w } from '../cbor.js'
 import * as fc from 'fast-check'
 import { expect, equal, hex } from '../assert.js'
@@ -7,7 +7,7 @@ import { encode, bind_encoder, encode_with, by_typenames, obj_types, w_tag, w_ma
 import { rtag_bignum, tag_bignum, tag_self_describe, tag_cbor } from '../../src/tags.js'
 import { decode as decode_tags, decode_with, by_tag, lut_basic, lut_typed_array, r_any_std, r_ind_bytes, r_ind_text, Tag } from '../../src/decoder.js'
 import { encode as core_encode } from '../../src/encoder_core.js'
-import { prop, header, decoded, js_value, wire, text } from './arbitraries.js'
+import { prop, header, decoded, object_or_map, js_value, wire, text } from './arbitraries.js'
 
 // with tags as they are
 const decode = u8 => decode_with(r_any_std, u8)
@@ -22,14 +22,20 @@ const tagged = fc.array(fc.oneof(
   fc.float32Array(), fc.int16Array(), fc.bigInt64Array(), fc.uint8Array()))
 
 const json = fc.jsonValue()
-const encode_text_maps = bind_encoder({ __proto__: by_typenames, obj_types: [...obj_types, [Map, tag_text_map]] }, encode_with)
+const encode_text_maps = bind_encoder({ __proto__: by_typenames, obj_types: [...obj_types, [Object, tag_text_map], [Map, tag_text_map]] }, encode_with)
 const encode_maps = bind_encoder({ __proto__: by_typenames, obj_types: [...obj_types, [Map, tag_map]] }, encode_with)
 
 export const values = {
   'any JavaScript value': prop(js_value, v => expect(decode(encode(v)), decoded(v))),
+  'by decode, a map with only text keys is an object, else a Map': prop(js_value, v =>
+    expect(decode_tags(encode(v), { tag: z => z }), decoded(v, object_or_map))),
   'dates, big integers and typed arrays come back': prop(tagged, z =>
     expect(decode_all(encode_all(z)), z)),
-  'JSON values are the same': prop(json, v => expect(decode_tags(encode(v)), v)),
+  'JSON values are the same, but for a key __proto__': prop(json, v => {
+    const got = decode_tags(encode(v))
+    expect(got, decoded(v, object_or_map))
+    if (!JSON.stringify(v).includes('__proto__')) expect(got, v)
+  }),
   'tag_self_describe and tag_cbor keep the item': prop(js_value, v => {
     expect(decode(w(tag_self_describe, v, encode.enc)), new Tag(55799, decoded(v)))
     const { tag: n, body: item } = decode(w(tag_cbor, encode(v)))
@@ -85,8 +91,8 @@ export const reencoding = {
     const u8 = encode(v)
     for (const fn of [decode, decode_tags]) equal(hex(encode(fn(u8))), hex(u8))
   }),
-  'and so by an encoder that writes each Map with tag 275': prop(json, v => {
-    const u8 = encode(v)
+  'and so by an encoder that writes each of them in tag 275': prop(json, v => {
+    const u8 = encode_text_maps(v)
     for (const fn of [decode, decode_tags]) equal(hex(encode_text_maps(fn(u8))), hex(u8))
   }),
   'a Map in tag 259 is written again as it was, at every level': prop(js_value, v => {

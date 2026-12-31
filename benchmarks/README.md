@@ -95,11 +95,12 @@ in a process of its own, never two at once. Results are kept in a global, so tha
 
 ## What is not fair
 
-- All decode the same bytes, written by cbor-atoms without tag 275, with floats of 32 bits where exact, and
-  dates as text, in tag 0. `atoms-275`, `cbor-x-records` and JSON decode what they wrote themselves.
+- All decode the same bytes, written by cbor-atoms, with floats of 32 bits where exact, and dates as text, in
+  tag 0. `cbor-x-records` and JSON decode what they wrote themselves.
 - Libraries write different bytes for the same data. Dates are the clearest case: text in tag 0 here, a
   number in tag 1 for most others, which is less work and shorter. cborg also sorts the keys of maps.
-- `atoms` gives a `Map` for a map without a tag, where others give an object. `atoms-275` gives objects.
+- `atoms` looks at the keys of each map: it gives an object when all are text, and none is repeated or `__proto__`,
+  else a `Map`. `atoms-core` always gives a `Map`, which takes longer to make than an object with a few keys.
 - All have their default settings. With options, some would support more, or be faster.
 - BigInts beyond 64 bits are left out: they need tags 2 and 3, and support for any tag is optional.
 - cbor-x gives a `BigInt` for some integers that a number could hold. That counts as right, but is noted, as

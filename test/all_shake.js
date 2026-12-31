@@ -79,8 +79,8 @@ const DECODER = {
   r_head: 280, rh_arr: 400, rh_map: 405, r_tag: 405,
   r_int: 400, r_bytes: 510, r_text: 570, r_ind_bytes: 745, r_ind_text: 805, r_bool: 275, r_float: 435,
   r_array: 470, r_map: 590, r_pairs: 495, r_skip: 460, r_raw: 520,
-  r_next: 1840, rdr_with: 2040, r_any_std: 2455, decode_with: 260, iter_decode_with: 215,
-  CBORMap: 170, Tag: 285, Simple: 65, as_map: 185, as_obj: 65, as_text: 60, as_blob: 60, as_bytes: 345,
+  r_next: 1905, rdr_with: 2105, r_any_std: 2455, decode_with: 260, iter_decode_with: 215,
+  CBORMap: 170, Tag: 285, Simple: 65, as_map: 185, as_obj: 65, as_obj_or_map: 315, as_text: 60, as_blob: 60, as_bytes: 345,
   scan: 580, cbor_explain: 550,
 }
 // the common tags are exported by encoder.js and decoder.js too
@@ -105,22 +105,22 @@ const BUDGETS = {
   encoder: {
     ...ENCODER,
     ...COMMON_ENCODER,
-    obj_types: 2820, by_typenames: 3790,
-    encode: 4605, default: 4605,
+    obj_types: 2770, by_typenames: 3740,
+    encode: 4555, default: 4555,
   },
   decoder_core: DECODER,
   encoder_streams: { WRopeCursor: 975, aiter_encode_items: 1175, encode_rope_with: 1155, encode_rope: 5145, default: 5145 },
   decoder_streams: { iter_atoms: 1035, iter_docs: 1115 },
   decoder: { ...DECODER, 
-    decode_with: 260, iter_decode_with: 215, r_any: 3975, decode: 4225, iter_decode: 4185, default: 4225,
+    decode_with: 260, iter_decode_with: 215, r_any: 4190, decode: 4445, iter_decode: 4405, default: 4445,
     ...COMMON_DECODER },
   tags: TAGS,
-  tag_16_COSE_Encrypt0: { tag_cose_encrypt0: 2220, rtag_cose_encrypt0: 1370, cose_encrypt0: 3280, cose_decrypt0: 5890 },
-  tag_17_COSE_Mac0: { tag_cose_mac0: 2225, rtag_cose_mac0: 1375, cose_mac0: 2870, cose_verify_mac0: 5580 },
-  tag_18_COSE_Sign1: { tag_cose_sign1: 2235, rtag_cose_sign1: 1380, cose_sign1: 2875, cose_verify1: 5585 },
+  tag_16_COSE_Encrypt0: { tag_cose_encrypt0: 2220, rtag_cose_encrypt0: 1415, cose_encrypt0: 3280, cose_decrypt0: 5890 },
+  tag_17_COSE_Mac0: { tag_cose_mac0: 2225, rtag_cose_mac0: 1420, cose_mac0: 2870, cose_verify_mac0: 5580 },
+  tag_18_COSE_Sign1: { tag_cose_sign1: 2235, rtag_cose_sign1: 1425, cose_sign1: 2875, cose_verify1: 5585 },
   tag_61_CWT: { cwt_payload: 3145, cwt_claims: 4150, tag_cwt: 480, untag_cwt: 710 },
   cose_key: { jwk_from_cose_key: 3130, jwks_from_cose_key_set: 3330, cose_key_from_jwk: 4285 },
-  decode_diag: { iter_diag: 6800, diag: 6860, diag_ansi: 7010, diag_console: 7230, diag_log: 7650, diag_tags: 1580 },
+  decode_diag: { iter_diag: 6865, diag: 6925, diag_ansi: 7075, diag_console: 7295, diag_log: 7715, diag_tags: 1580 },
 }
 const CONSTANT_BUDGET = 35 // h_brk...
 
@@ -245,8 +245,12 @@ export const features = {
   async 'decode never needs Temporal'() {
     assert.equal(await exports_with('decoder', 'Temporal'), '')
   },
+  async 'choosing an object or a Map is only in what decode uses'() {
+    assert.equal(await exports_with('decoder', 'Object.keys'), ['as_obj_or_map', 'decode', 'default', 'iter_decode', 'r_any'].join())
+    assert.equal(await exports_with('decoder_core', 'Object.keys'), 'as_obj_or_map')
+  },
   async 'decoder.js never includes what writes tags'() {
-    for (const text of ['TextEncoder', 'Object.keys', 'getTime', 'fromHex', 'BigUint64Array:'])
+    for (const text of ['TextEncoder', 'Symbol.iterator', 'getTime', 'fromHex', 'BigUint64Array:'])
       assert.equal(await exports_with('decoder', text), '', text)
   },
   async 'encoder.js never includes what reads tags'() {
@@ -377,6 +381,18 @@ export const still_works = {
     Object.defineProperty(globalThis, 'open', { value: () => assert.fail('called'), configurable: true, writable: true })
     try { for (const fn of run(code)) assert.expect(fn(Uint8Array.of(0x81, 0x81, 1)), [[1]]) }
     finally { own ? Object.defineProperty(globalThis, 'open', own) : delete globalThis.open }
+  },
+  // in a process of its own, as freezing can't be undone
+  'decode, when Object.prototype is frozen'() {
+    const code = `Object.freeze(Object.prototype)
+      const { decode, encode } = await import(${JSON.stringify(new URL('../src/index.js', import.meta.url).href)})
+      const names = Object.getOwnPropertyNames(Object.prototype).filter(k => '__proto__' !== k)
+      const o = decode(encode([Object.fromEntries(names.map((k, i) => [k, i]))]))[0]
+      if (names.some((k, i) => !Object.hasOwn(o, k) || i !== o[k])) throw new Error('other values')
+      console.log(names.length)`
+    const { exitCode, stdout, stderr } = Bun.spawnSync([process.execPath, '-e', code])
+    assert.equal(exitCode, 0, `${stderr}`)
+    assert.ok(+`${stdout}` > 5)
   },
   async 'by_tag with both tables, through r_any_std'() {
     const [read] = run(await bundle(`

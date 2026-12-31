@@ -79,7 +79,7 @@ function check_set(lib, set) {
   let res = {}
   const {decode: own} = codec(lib, set)
   const enc = task(lib, 'encode', set)
-  if (enc.fn && 'decode' !== lib.only)
+  if (enc.fn)
     res.encode = attempt(notes => {
       let twice = [0, 1].map(() => {
         let u8 = enc.fn(enc.v)

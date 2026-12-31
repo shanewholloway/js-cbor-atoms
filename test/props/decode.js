@@ -6,9 +6,10 @@ import { expect, hex } from '../assert.js'
 import {
   decode_with, iter_decode_with, cbor_cursor, r_any_std,
   as_text, as_bytes, r_skip,
-  r_ind_bytes, r_ind_text, scan,
+  r_ind_bytes, r_ind_text, scan, Tag, CBORMap, decode as decode_values, r_any as r_values,
 } from '../../src/decoder.js'
-import { prop, wire, chunked_bytes, chunked_text, malformed as malformed_cbor, well_formed as check } from './arbitraries.js'
+import { iter_docs } from '../../src/decoder_streams.js'
+import { prop, header, object_or_map, wire, chunked_bytes, chunked_text, malformed as malformed_cbor, well_formed as check } from './arbitraries.js'
 
 const U8 = bytes => Uint8Array.from(bytes)
 // as decode, iter_decode and r_any, but strings of indefinite length are arrays of chunks
@@ -18,6 +19,52 @@ const iter_decode = u8 => iter_decode_with(r_any, u8), all = u8 => [...iter_deco
 const decode_joined = u8 => decode_with(r_any_std, u8)
 const r_strict = r_any_std.with({ text: null, bytes: null })
 const junk = fc.uint8Array({ minLength: 1, maxLength: 12 })
+
+// Items with many maps, most with only text keys, in tags or not: `value(in_tag)` is what `decode` gives,
+// with every tag as a `Tag`
+const text_key = fc.constantFrom('a', 'b', '1', '__proto__', 'constructor').chain(s => fc.constantFrom(
+  [...header(3, s.length), ...utf8(s)], [0x7f, 0x61, s.charCodeAt(0), ...header(3, s.length - 1), ...utf8(s.slice(1)), 0xff]).map(bytes => ({ bytes, value: () => s })))
+const mapped = fc.letrec(tie => ({
+  item: fc.oneof({ depthSize: 'medium', withCrossShrink: true },
+    fc.nat({ max: 30 }).map(n => ({ bytes: header(0, n), value: () => n })),
+    fc.tuple(fc.constantFrom(6, 259, 275, 2 ** 40), tie('item')).map(([n, e]) => ({ bytes: [...header(6, n), ...e.bytes], value: () => new Tag(n, e.value(true)) })),
+    fc.array(tie('item'), { maxLength: 4 }).map(z => ({ bytes: [...header(4, z.length), ...z.flatMap(e => e.bytes)], value: () => z.map(e => e.value()) })),
+    fc.tuple(fc.array(fc.tuple(fc.oneof({ weight: 9, arbitrary: text_key }, { weight: 1, arbitrary: tie('item') }), tie('item')), { maxLength: 4 }), fc.boolean()).map(([z, ind]) => ({
+      bytes: [...ind ? [0xbf] : header(5, z.length), ...z.flat().flatMap(e => e.bytes), ...ind ? [0xff] : []],
+      value: in_tag => (in_tag ? z => new Map(z) : object_or_map)(z.map(e => e.map(e => e.value()))),
+    }))),
+})).item
+function utf8(s) { return new TextEncoder().encode(s) }
+
+export const maps = {
+  'an object for text keys, but for the content of a tag, by decode and scan': prop(mapped, ({ bytes, value }) => {
+    const u8 = U8(bytes), kw = { tag: z => z }
+    expect(decode_values(u8, kw), value())
+    expect([...scan(r_values.with(kw), u8)].at(-1).v, value())
+    // and with map: null, a CBORMap for every one
+    expect(decode_values(u8, { ...kw, map: null }), decode_joined(u8))
+  }),
+  'the same from a stream, however it is split': () => fc.assert(fc.asyncProperty(fc.array(mapped, { maxLength: 4 }), fc.integer({ min: 1, max: 9 }), async (list, size) => {
+    const u8 = U8(list.flatMap(e => e.bytes)), chunks = [], got = []
+    for (let i = 0; i < u8.length; i += size) chunks.push(u8.slice(i, i + size))
+    for await (const v of iter_docs(r_values.with({ tag: z => z }), chunks)) got.push(v)
+    expect(got, list.map(e => e.value()))
+  })),
+  'a map is an object or a CBORMap, and with dups only for repeated keys': prop(mapped, ({ bytes }) => {
+    const todo = [decode_values(U8(bytes), { tag: z => z })]
+    for (const v of todo) {
+      if (v instanceof Tag) todo.push(v.body)
+      else if (v instanceof Map) {
+        assert.ok(v instanceof CBORMap && (!v.dups || v.dups.length > v.size))
+        todo.push(...v.keys(), ...v.values())
+      }
+      else if (v && 'object' === typeof v) {
+        assert.ok(Array.isArray(v) || Object.prototype === Object.getPrototypeOf(v) && !Object.hasOwn(v, '__proto__'))
+        todo.push(...Object.values(v))
+      }
+    }
+  }),
+}
 
 export const well_formed = {
   'decode returns the value of any valid serialization': prop(wire, ({ bytes, value }) =>

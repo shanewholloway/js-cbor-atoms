@@ -40,8 +40,8 @@ other throws `RangeError`. Above 2^53 - 1, use a `BigInt` and `w_bighead(c, 6, n
 [`generic_object.js`](../examples/generic_object.js) does so for tag 27, which holds an object of a class of your own, by name: it writes them with an encoder, and
 reads them with a decoder that builds only the types on its list.
 
-When the content may be an object, `encode.enc` of `encoder.js` would give it [tag 275](#maps-with-text-keys). For an
-encoder of your own, `w_untagged` writes the content without a tag, and what is inside it by `fn`:
+When the content may be a `Map` or an object, an encoder may give it a tag of its own, [259](#maps-with-keys-of-any-type)
+or [275](#maps-with-text-keys). `w_untagged` writes the content without one, and what is inside it by `fn`:
 
 ```js
 import { w_tag, w_untagged } from 'cbor-atoms/encoder.js'
@@ -67,6 +67,9 @@ let c = cbor_cursor(encode_with(tag_uri, 'http://a.example/'))
 r_tag(c, 32)          // 32; any other tag throws
 rtag_uri(r_text(c))   // URL http://a.example/
 ```
+
+`rtag_map` and `rtag_text_map` take a `Map`. Read it by `r_any_std` or `r_map`: after `r_tag`, `r_any` can't know
+that the map is in a tag, and gives [an object](./decoding.md#objects-and-maps) when all of its keys are text.
 
 Every decoder can be given the tag number as `n`, but only `rtag_bignum` and
 `rtag_typed_array` need it, as they are for several tags:
@@ -145,9 +148,12 @@ import { decode, Tag } from 'cbor-atoms/decoder.js'
 import { tag_self_describe } from 'cbor-atoms/tags.js'
 
 let u8 = encode_with(c => tag_self_describe(c, {a: 1}, encode.enc))
-let v = decode(u8)                                     // Tag {tag: 55799, body: {a: 1}}
-if (v instanceof Tag && 55799 === v.tag) v = v.body    // {a: 1}
+let v = decode(u8)                                     // Tag {tag: 55799, body: Map {'a' => 1}}
+if (v instanceof Tag && 55799 === v.tag) v = v.body    // Map {'a' => 1}
 ```
+
+A map that is directly the content of a tag is always a `Map`, for the decoder of that tag. Those inside it are as
+`decode` gives any other. `v.body.as_obj()` gives [an object](./decoding.md#objects-and-maps).
 
 Don't convert all levels of input that you don't trust in a loop. With `lut_byte_encodings`, tags 21 to
 23 directly inside 33 or 34 can make the data larger at each level, so that some 150 bytes grow to
@@ -159,7 +165,7 @@ The decoders throw for content they cannot convert:
 
 | error | when |
 |---|---|
-| `TypeError` | content of the wrong type, such as text where bytes should be; also text that is not a URL, and a key that is repeated in tag 275 |
+| `TypeError` | content of the wrong type, such as text where bytes should be; also text that is not a URL, and a key that is repeated, or is `__proto__`, in tag 275 |
 | `RangeError` | the value is not valid; or the decoder is not for that tag number |
 | `SyntaxError` | text that is not base64, for tags 33 and 34; malformed embedded CBOR, for 24 and 63 |
 
@@ -352,12 +358,11 @@ chunks.
 
 ## Maps with keys of any type
 
-In CBOR, the keys of a map may be of any type. But many decoders take a map for an object, or do so when
-all its keys are text. [Tag 259][] around the map says that it is a `Map`. Use it for those: `encode`
-writes a `Map` without the tag, as `decode` does not need it. It gives a `Map` for every map without a
-tag, and plain objects have a [tag of their own](#maps-with-text-keys).
+In CBOR, the keys of a map may be of any type. But decoders often give an object for one whose keys are all text,
+as [`decode` does](./decoding.md#objects-and-maps). [Tag 259][] around the map says that it is a `Map`, whatever
+its keys. `encode` writes a `Map` without the tag, so that one with only text keys, or none, comes back as an object.
 
-To always write it, add `tag_map` to your encoder:
+To keep every `Map` a `Map`, add `tag_map` to your encoder:
 
 ```js
 import { bind_encoder, encode_with, by_typenames, obj_types, tag_map } from 'cbor-atoms/encoder.js'
@@ -378,26 +383,28 @@ key is repeated, and throws `TypeError` for anything else.
 ## Maps with text keys
 
 [Tag 275][] around a map says that all its keys are text. A decoder then knows from the start that it
-can build an object, or write JSON, before it has seen the keys. `encode` of
-`encoder.js` writes [plain objects](./encoding.md#plain-objects) with it, and `rtag_text_map` gives an object:
+can build an object, or write JSON, before it has seen the keys. `rtag_text_map` gives an object. `decode` gives
+[the same without the tag](./decoding.md#objects-and-maps), so `encode` doesn't write it. For decoders that look
+for it, add `tag_text_map` to your encoder:
 
 ```js
-import { encode } from 'cbor-atoms/encoder.js'
+import { bind_encoder, encode_with, by_typenames, obj_types, tag_text_map } from 'cbor-atoms/encoder.js'
 import { decode } from 'cbor-atoms/decoder.js'
+
+const encode = bind_encoder({ __proto__: by_typenames, obj_types: [...obj_types, [Object, tag_text_map]] }, encode_with)
 
 let u8 = encode({a: 1})   // d9 01 13 a1 61 61 01
 decode(u8)                // {a: 1}
 ```
 
-Only the map in the tag is converted: the maps inside it are a `Map`, unless they have the tag too.
-
 When you know the shape, give the encoder of the values: `tag_text_map(c, v, w_int)`. It takes what `w_map`
 takes, and converts keys to text rather than check them. So 1 becomes `'1'`, and is written twice
 if `'1'` is a key too, which is not valid.
 
-`rtag_text_map` takes a `Map`, as every reader gives, and throws `TypeError` for anything else, and
-for a key that is not text, or that is [repeated](./decoding.md#duplicate-keys). `decode` then leaves
-the `Tag`, whose `body` is the `Map`, with all pairs as its `dups`. As for any object, integer-like keys
+`rtag_text_map` takes a `Map`, as every reader gives for the content of a tag, and throws `TypeError` for
+anything else, and for a key that is not text, that is [repeated](./decoding.md#duplicate-keys), or that is
+[`__proto__`](./decoding.md#objects-and-maps). `decode` then leaves the `Tag`, whose `body` is the `Map`, with
+all pairs as its `dups` when a key is repeated. It converts only this map, and leaves those inside it. As for any object, integer-like keys
 move to the front.
 
 ## URLs

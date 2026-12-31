@@ -91,7 +91,8 @@ function _unique(z) {
  * @param {CBOR_Writer} [fn] writer for the values of `others`; the default is only for
  *   bytes, text and integers. For any value, use `encode.enc` of encoder_core.js
  * @returns {Uint8Array}
- * @throws {TypeError} for a claim or label of the wrong type, undefined included
+ * @throws {TypeError} for a claim or label of the wrong type, undefined included, and for `others` in
+ *   a plain object
  * @throws {RangeError} without `exp`, unless it is null; for a time that is not finite, a name
  *   that is not known, and a label in `others` that is there twice or has a name
  */

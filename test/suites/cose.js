@@ -149,7 +149,7 @@ export const headers_given = for_each(({ n, context, create, verify }) => ({
     }
   },
   async 'maps and labels of the wrong type'() {
-    for (const h of [{ 3: 'a/b' }, null, 5, 'ab', [3], [[1.5, 1]], [[null, 1]], [[{}, 1]]]) for (const k of ['protected', 'unprotected']) {
+    for (const h of [{}, { 3: 'a/b' }, { 4: KID }, { 1: -8 }, { x: 1 }, decode(map()), decode(map(utf8_text('x'), 1)), new Date(0), new Set([3]), null, 5, 'ab', [3], [[1.5, 1]], [[null, 1]], [[{}, 1]]]) for (const k of ['protected', 'unprotected']) {
       const alg = fake()
       await rejects(create(alg, KEY, PAYLOAD, { [k]: h }), 'TypeError')
       assert.equal(alg.calls, 0)
@@ -433,6 +433,11 @@ export const converters = for_each(kind => ({
       assert.equal(assert.throws(() => kind.rtag(decode(message(kind, { unprot })).body), RangeError).message, 'cose: duplicate label')
     }
   },
+  'a header map in tag 275 is accepted from decode, with labels that are text, as one in tag 259'() {
+    const pairs = map(utf8_text('x'), 1)
+    for (const n of [259, 275])
+      assert.expect(kind.rtag(decode(message(kind, { unprot: tag(n, pairs) })).body).unprotected, new Map([['x', 1]]))
+  },
   'duplicate labels throw RangeError from every reader, however deep'() {
     for (const r of [r_any, r_any_std]) for (const unprot of [map(4, 1, 4, 2), ...DUPS_INSIDE.map(v => map(15, v))]) {
       const z = decode_with(r, message(kind, { unprot })), err = assert.throws(() => kind.rtag(z.body), RangeError)
@@ -469,11 +474,34 @@ export const converters = for_each(kind => ({
     const good = decode_with(r_any_std, message(kind)).body
     for (const v of [undefined, null, 0, 'a', {}, PAYLOAD, new Map(), [], good.slice(1), [...good, 0], decode_with(r_any_std, message(kind)),
       ...[null, undefined, 1, 'a', [], new ArrayBuffer(1)].flatMap(x => [[x, ...good.slice(1)], [...good.slice(0, 3), x]]),
-      ...[null, undefined, 1, {}, [1], [[1]], [[1, 2, 3]], [[1.5, 1]], [[KID, 1]], new Map([[null, 1]])].map(x => [good[0], x, good[2], good[3]]),
+      ...[null, undefined, 1, new Date(0), new Set(), [1], [[1]], [[1, 2, 3]], [[1.5, 1]], [[KID, 1]], new Map([[null, 1]])].map(x => [good[0], x, good[2], good[3]]),
       ...[undefined, false, 0, 'a', [PAYLOAD]].map(x => [good[0], good[1], x, good[3]]),
     ]) assert.throws(() => kind.rtag(v), TypeError, `${assert.show(v)} should throw TypeError`)
-    assert.throws(() => kind.rtag(good.with(1, { 4: 1 })), TypeError)
     assert.throws(() => kind.rtag(good.with(1, decode_with(r_any_std, from_hex('81e5')))), TypeError) // a simple value is no pair
+  },
+  'headers that decode gives as an object are a Map, with labels that stay text'() {
+    for (const [unprot, want] of [[map(), []], [map(utf8_text('4'), 1, utf8_text('x'), 2), [['4', 1], ['x', 2]]]]) for (const r of [r_any, r_any_std]) {
+      const u8 = message(kind, { unprot }), z = decode_with(r, u8).body, parts = kind.rtag(z)
+      assert.equal(z[1] instanceof Map, r === r_any_std)
+      assert.ok(parts.unprotected instanceof Map && undefined === parts.unprotected.get(4))
+      assert.expect([...parts.unprotected], want)
+      assert.bytes(w(kind.tag_x, parts), assert.hex(u8))
+      // but not the object itself, which writing refuses
+      const as_read = () => w(kind.tag_x, { ...parts, unprotected: z[1] })
+      r === r_any ? assert.throws(as_read, TypeError) : assert.bytes(as_read(), assert.hex(u8))
+    }
+  },
+  'duplicate text labels are seen from every reader, and so is one inside an object'() {
+    const twice = map(utf8_text('x'), 1, utf8_text('x'), 2)
+    for (const r of [r_any, r_any_std]) for (const unprot of [twice, map(utf8_text('a'), twice), map(utf8_text('a'), array(map(utf8_text('b'), twice)))])
+      assert.equal(assert.throws(() => kind.rtag(decode_with(r, message(kind, { unprot })).body), RangeError).message, 'cose: duplicate label')
+  },
+  'a label __proto__ is text as any other'() {
+    for (const r of [r_any, r_any_std]) {
+      const u8 = message(kind, { unprot: map(utf8_text('__proto__'), 1) }), parts = kind.rtag(decode_with(r, u8).body)
+      assert.expect([...parts.unprotected], [['__proto__', 1]])
+      assert.bytes(w(kind.tag_x, parts), assert.hex(u8))
+    }
   },
   'tag_cose_* takes other header values with an encoder, and else throws'() {
     const parts = { protected_bytes: from_hex('a10120'), unprotected: new Map([[33, [KID, KID]]]), unverified: PAYLOAD, [kind.field]: KEY }

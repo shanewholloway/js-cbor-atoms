@@ -167,13 +167,14 @@ function _check_both(prot, unprot) {
 }
 
 /**
- * Map by label, from a map that was already read by any reader, or its pairs, as `r_pairs` gives.
+ * Map by label, from a map that was already read by any reader, or its pairs, as `r_pairs` gives. Also
+ * from a plain object, as `decode` gives for only text keys: those stay text, so '1' is not the label 1.
  * Neither it nor any map inside may have duplicates. Not noticed for text keys that a reader keeps
  * in chunks, as an array.
  * @type {(z: any) => COSE_Headers}
  */
 const cose_map = z => _headers(_no_dups(
-  Array.isArray(z) && z.every(kv => Array.isArray(kv) && 2 === kv.length) ? _unique_map(z) : z))
+  Array.isArray(z = _is_plain(z) ? Object.entries(z) : z) && z.every(kv => Array.isArray(kv) && 2 === kv.length) ? _unique_map(z) : z))
 
 /** @type {CBOR_Writer} */
 const _label = (c, v) => 'string' === typeof v ? w_text(c, v) : Number.isSafeInteger(v) ? w_int(c, v) : _type_error()

@@ -7,7 +7,7 @@ import { encode, w_map, w_bighead } from '../../src/encoder_core.js'
 import { encode as encode_tags } from '../../src/encoder.js'
 import decode_map, {
   decode, decode_with, iter_decode, iter_decode_with, cbor_cursor, r_any, r_any_std,
-  r_head, r_int, r_text, r_array, r_map, r_pairs, r_skip, as_map, as_obj, Tag, Simple,
+  r_head, r_int, r_text, r_array, r_map, r_pairs, r_skip, as_map, as_obj, as_obj_or_map, CBORMap, Tag, Simple, scan,
 } from '../../src/decoder.js'
 
 // Read every document with the iterator
@@ -15,11 +15,6 @@ const all = (fn, u8) => [...iter_decode_with(fn, u8)]
 const all_map = u8 => [...iter_decode(u8)]
 
 const U8 = (...bytes) => Uint8Array.from(bytes)
-
-// docs/decoding.md has the same: maps as objects, at every level
-const as_objs = v =>
-  v instanceof Map ? Object.fromEntries([...v].map(([k, x]) => [k, as_objs(x)]))
-  : Array.isArray(v) ? v.map(as_objs) : v
 
 const cases = table => Object.fromEntries(Object.entries(table).map(
   ([h, want]) => [h, () => expect(decode_map(from_hex(h)), want)]))
@@ -73,7 +68,7 @@ export const appendix_a = Object.fromEntries(vectors.map(({ hex, decoded, ...res
     expect(decode_map(u8), VALUES[hex])
   } else {
     assert.ok(decoded !== undefined, `no expected value for ${hex} ${rest.diagnostic}`)
-    expect(as_objs(decode_map(u8)), decoded) // upstream writes maps as objects
+    expect(decode_map(u8), decoded)
   }
 }]))
 
@@ -130,18 +125,18 @@ export const tags_and_specials = cases({
 
 export const containers = cases({
   '80': [],
-  'a0': new Map(),
+  'a0': {},
   '9fff': [],
-  'bfff': new Map(),
+  'bfff': {},
   '8180': [[]],
   '828080': [[], []],
-  '83a080a0': [new Map(), [], new Map()],
+  '83a080a0': [{}, [], {}],
   '8201820203': [1, [2, 3]],
   '9f9f01ff9fffff': [[1], []],
   '82f7f6': [undefined, null],
   'a1f7f7': new Map([[undefined, undefined]]),
   'a1810102': new Map([[[1], 2]]), // any item can be a key
-  'bf0180a0f5ff': new Map([[1, []], [new Map(), true]]),
+  'bf0180a0f5ff': new Map([[1, []], [{}, true]]),
   'c6f7': new Tag(6, undefined),
   '9fc6f7ff': [new Tag(6, undefined)],
   'c6c78101': new Tag(6, new Tag(7, [1])),
@@ -151,7 +146,7 @@ export const containers = cases({
   'b801f5f4': new Map([[true, false]]), 'b90001f5f4': new Map([[true, false]]),
   '9b0000000000000000': [],
   '9b000000000000000101': [1],
-  'bb0000000000000000': new Map(),
+  'bb0000000000000000': {},
   'bb00000000000000010102': new Map([[1, 2]]),
 })
 
@@ -228,7 +223,7 @@ export const documents = {
     }
   },
   'consecutive documents'() {
-    expect(all_map(from_hex('01616182020380f7a0')), [1, 'a', [2, 3], [], undefined, new Map()])
+    expect(all_map(from_hex('01616182020380f7a0')), [1, 'a', [2, 3], [], undefined, {}])
   },
   'a cursor has the position of each document'() {
     const c = cbor_cursor(from_hex('ff01616182020380019f05ff'), 1), got = []
@@ -354,26 +349,120 @@ export const tags = {
   },
 }
 
-const NESTED = new Map([['a', new Map([['b', [1, new Map([['c', 2]])]]])]])
+const NESTED = { a: { b: [1, { c: 2 }] } }
+/** The key `__proto__`, whole and in chunks. */
+const PROTO = ['695f5f70726f746f5f5f', '7f625f5f6770726f746f5f5fff']
+const map_kind = v => v instanceof CBORMap ? 'CBORMap' : Object.prototype === Object.getPrototypeOf(v) ? 'object' : 'other'
+export const maps = {
+  'only text keys, or none, give an object, and any other key a CBORMap'() {
+    for (const [h, want] of [
+      ['a0', {}], ['a1616101', { a: 1 }], ['a26162016161f7', { b: 1, a: undefined }], ['a16001', { '': 1 }], ['bf7f61616162ff01ff', { ab: 1 }],
+      ['a10102', new Map([[1, 2]])], ['a2616101' + '0102', new Map([['a', 1], [1, 2]])], ['a20102' + '616101', new Map([[1, 2], ['a', 1]])],
+      ['a1f601', new Map([[null, 1]])], ['a1810102', new Map([[[1], 2]])],
+      ['a2613101' + '0102', new Map([['1', 1], [1, 2]])],
+    ]) {
+      const u8 = from_hex(h), kind = want instanceof Map ? 'CBORMap' : 'object'
+      for (const got of [decode(u8), r_any(cbor_cursor(u8)), ...iter_decode(u8), decode_with(r_any_std, u8, { map: as_obj_or_map }), [...scan(r_any, u8)].at(-1).v]) {
+        expect(got, want)
+        assert.equal(map_kind(got), kind, h)
+      }
+      assert.equal(map_kind(decode_with(r_any_std, u8)), 'CBORMap')
+    }
+  },
+  'at every level, also as a key and in a Set'() {
+    const inner = 'a2616101' + '6162a1' + '0102', want = { a: 1, b: new Map([[1, 2]]) }
+    for (const [h, get] of [['81' + inner, v => v[0]], ['a16178' + inner, v => v.x], ['a105' + inner, v => v.get(5)], ['a1' + inner + '05', v => [...v.keys()][0]],
+      ['d9010281' + inner, v => [...v][0]], ['c681' + inner, v => v.body[0]], ['c6a16178' + inner, v => v.body.get('x')], ['d90113a16178' + inner, v => v.x], ['d90103a16178' + inner, v => v.get('x')]])
+      expect(get(decode(from_hex(h))), want)
+  },
+  'integer-like keys move to the front'() {
+    assert.equal(Object.keys(decode(from_hex('a3616201613203613104'))).join(), '1,2,b')
+  },
+  'a key that is repeated leaves a CBORMap with dups, also with only text keys'() {
+    for (const h of ['a2616101616102', 'a3616101616202616103', 'bf6161017f6161ff02ff']) {
+      const m = decode(from_hex(h))
+      assert.equal(map_kind(m), 'CBORMap')
+      assert.ok(m.dups.length > m.size)
+      assert.equal(map_kind(decode(from_hex('a16178' + h)).x), 'CBORMap')
+    }
+  },
+  'a key __proto__ leaves a CBORMap, without dups, at every level'() {
+    for (const k of PROTO) for (const h of [`a1${k}a16161f5`, `a2616101${k}a16161f5`, `a2${k}a16161f5616101`, `bf${k}a16161f5ff`]) {
+      for (const m of [decode(from_hex(h)), decode(from_hex('81' + h))[0], decode(from_hex('a16178' + h)).x, decode(from_hex('a105' + h)).get(5), [...decode(from_hex('d9010281' + h))][0]]) {
+        assert.equal(map_kind(m), 'CBORMap')
+        assert.ok(!('dups' in m))
+        expect(m.get('__proto__'), { a: true })
+      }
+    }
+    for (const k of PROTO) assert.equal(decode(from_hex(`a2${PROTO[0]}01${k}02`)).dups.length, 2)
+  },
+  'and no other name does, though Object.prototype has it'() {
+    for (const k of [...Object.getOwnPropertyNames(Object.prototype), 'prototype', '__proto', 'proto__', '__PROTO__']) if ('__proto__' !== k) {
+      const o = decode(encode(new Map([[k, 1], ['a', 2]])))
+      assert.equal(map_kind(o), 'object', k)
+      assert.equal(JSON.stringify(Object.entries(o)), JSON.stringify([[k, 1], ['a', 2]]))
+    }
+  },
+  'what Object.prototype has changes nothing: names that are read-only there, or have a setter'() {
+    const calls = [], own = {}, set = (k, d) => { own[k] = Object.getOwnPropertyDescriptor(Object.prototype, k); Object.defineProperty(Object.prototype, k, { configurable: true, ...d }) }
+    const docs = ['toString', 'constructor', 'valueOf', 'hasOwnProperty', 'x_setter', 'x_enumerable'].map(k => [k, encode(new Map([[k, 1]])), encode(new Map([[k, 1], ['a', 2]]))])
+    let got
+    try {
+      for (const k of ['toString', 'constructor', 'valueOf', 'hasOwnProperty']) set(k, { value: Object.prototype[k], writable: false })
+      set('x_setter', { set(v) { calls.push(v) }, get() {} })
+      set('x_enumerable', { value: 1, enumerable: true, writable: false })
+      got = docs.map(([, ...u8s]) => u8s.map(u8 => decode(u8)))
+    } finally {
+      for (const [k, d] of Object.entries(own)) if (Object.hasOwn(own, k)) d ? Object.defineProperty(Object.prototype, k, d) : delete Object.prototype[k]
+    }
+    assert.equal(calls.length, 0)
+    docs.forEach(([k], i) => got[i].forEach((o, more) => {
+      assert.equal(map_kind(o), 'object', k)
+      assert.equal(JSON.stringify(Object.entries(o)), JSON.stringify([[k, 1], ...more ? [['a', 2]] : []]))
+    }))
+  },
+  'an own __proto__ is written as any key, and read as a Map'() {
+    const u8 = encode_tags(JSON.parse('{"__proto__":1}'))
+    assert.bytes(u8, 'a1' + PROTO[0] + '01')
+    expect(decode(u8), new Map([['__proto__', 1]]))
+  },
+  'map: as_map always gives a Map, and as_obj an object'() {
+    const u8 = from_hex('a26161a0' + '6162a1' + '0102')
+    expect(decode(u8, { map: as_map }), new Map([['a', new Map()], ['b', new Map([[1, 2]])]]))
+    expect([...iter_decode(u8, { map: as_map })], [new Map([['a', new Map()], ['b', new Map([[1, 2]])]])])
+    expect(decode(u8, { map: as_obj }), { a: {}, b: { 1: 2 } })
+    expect(decode(u8), { a: {}, b: new Map([[1, 2]]) })
+  },
+  'tags 259 and 275 are converted from a CBORMap, whatever map gives'() {
+    for (const kw of [undefined, { map: as_map }, { map: as_obj }, { map: () => 0 }]) {
+      expect(decode(from_hex('d90103a1616101'), kw), new Map([['a', 1]]))
+      expect(decode(from_hex('d90113a1616101'), kw), { a: 1 })
+      assert.equal(decode(from_hex('d90103a2616101616102'), kw).dups.length, 2)
+    }
+  },
+  'r_map with r_any gives a Map, of what r_any gives'() {
+    expect(decode_with(c => r_map(c, r_text, r_any), from_hex('a16161a16162a0')), new Map([['a', { b: {} }]]))
+  },
+}
 export const readers = {
-  'maps as objects at every level, by the recipe'() {
-    expect(as_objs(decode(encode(NESTED))), { a: { b: [1, { c: 2 }] } })
+  'the same from both encoders'() {
+    for (const enc of [encode, encode_tags]) expect(decode(enc(NESTED)), NESTED)
   },
   'kw chooses what is built, as with() does, for this call only'() {
-    const u8 = from_hex('a16161c67f61616162ff'), want = new Map([['a', 'ab']]), kw = { tag: z => z.body }
-    for (const got of [decode(u8, kw), ...iter_decode(u8, kw), decode_with(r_any_std, u8, kw), ...iter_decode_with(r_any_std, u8, kw)])
-      expect(got, want)
+    const u8 = from_hex('a16161c67f61616162ff'), kw = { tag: z => z.body }
+    for (const got of [decode(u8, kw), ...iter_decode(u8, kw)]) expect(got, { a: 'ab' })
+    for (const got of [decode_with(r_any_std, u8, kw), ...iter_decode_with(r_any_std, u8, kw)]) expect(got, new Map([['a', 'ab']]))
     for (const none of [undefined, null]) {
       expect(decode(u8, none), decode(u8))
       assert.ok(r_any.with(none) === r_any)
     }
-    assert.equal(decode(u8).get('a').tag, 6)
+    assert.equal(decode(u8).a.tag, 6)
   },
   'kw keeps the rest of the reader'() {
-    expect(decode(encode_tags(new Map([['a', new Date(0)]])), { text: null }).get('a'), new Date(0))
+    expect(decode(encode_tags({ a: new Date(0) }), { text: null }), { a: new Date(0) })
   },
   'plain objects come back as they were'() {
-    for (const v of [{ a: { b: [1, { c: new Date(0) }] }, d: {} }, { a: new Map([['b', {}]]) }]) expect(decode(encode_tags(v)), v)
+    for (const v of [{ a: { b: [1, { c: new Date(0) }] }, d: {} }, { a: new Map([[1, {}]]) }, {}]) expect(decode(encode_tags(v)), v)
   },
   'kw throws TypeError for a reader without with()'() {
     assert.throws(() => decode_with(r_int, U8(1), {}), TypeError)
@@ -381,7 +470,7 @@ export const readers = {
   },
   'maps have an as_obj(), which leaves the maps inside'() {
     const u8 = encode(new Map([['a', new Map([['b', 1]])]]))
-    for (const v of [decode(u8), decode_with(r_any_std, u8), r_map(cbor_cursor(u8), r_text, r_any), as_map([['a', new Map([['b', 1]])]])]) {
+    for (const v of [decode(u8, { map: as_map }), decode_with(r_any_std, u8), r_map(cbor_cursor(u8), r_text, r_any_std), as_map([['a', new Map([['b', 1]])]])]) {
       assert.ok(v instanceof Map)
       const o = v.as_obj()
       expect(as_obj(v), o)
@@ -390,7 +479,7 @@ export const readers = {
       expect(o, { a: new Map([['b', 1]]) })
     }
   },
-  'as_obj keeps a __proto__ key as plain data'() {
+  'as_obj keeps a __proto__ key as a property, and sets no prototype'() {
     for (const k of ['__proto__', ['__proto__']]) {
       const o = decode(encode(new Map([[k, { admin: true }]]))).as_obj()
       assert.ok(Object.hasOwn(o, '__proto__') && Object.getPrototypeOf(o) === Object.prototype)
@@ -411,7 +500,7 @@ export const readers = {
 }
 
 // Every reader that gives a Map
-const MAP_READERS = { decode, r_any_std: u8 => decode_with(r_any_std, u8),
+const MAP_READERS = { decode: u8 => decode(u8, { map: as_map }), r_any_std: u8 => decode_with(r_any_std, u8),
   r_map: u8 => decode_with(c => r_map(c, r_any_std), u8), as_map: u8 => as_map(decode_with(c => r_pairs(c, r_any_std), u8)) }
 export const dups = {
   'are not there without duplicate keys'() {
@@ -457,8 +546,8 @@ export const dups = {
   'are only for the map that has them'() {
     const twice = 'a201020103', want = [[1, 2], [1, 3]]
     const outer = decode(from_hex('a16161' + twice))
-    assert.equal(outer.dups, undefined)
-    expect(outer.get('a').dups, want)
+    assert.equal(map_kind(outer), 'object')
+    expect(outer.a.dups, want)
     expect(decode(from_hex('81' + twice))[0].dups, want)
     expect(decode(from_hex('c6' + twice)).body.dups, want)
     expect([...decode(from_hex('a1' + twice + '05')).keys()][0].dups, want)
@@ -490,5 +579,6 @@ export const roundtrip = {
       [7, new Map([[[1], []]])],
     ])
     expect(decode_map(encode(v)), v)
+    expect(decode_map(encode(as_obj([...v].slice(0, 3)))), as_obj([...v].slice(0, 3)))
   },
 }

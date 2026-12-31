@@ -1,14 +1,14 @@
 import {
   U8, by_typenames as base_by_typenames, obj_types as core_obj_types, bind_encoder, encode_with,
 } from './encoder_core.js'
-import { tag_dt_str, tag_set, tag_text_map, tag_uri, tag_typed_array } from './tags.js'
+import { tag_dt_str, tag_set, tag_uri, tag_typed_array } from './tags.js'
 
 /** @import { CBOR_Encoder, CBOR_Kind, CBOR_ObjTypePairs, CBOR_TypeEncoder } from './encoder_core.js' */
 
 // A superset of encoder_core.js with the same names, so switching between the two is
 // only a change of import path. It adds the common `tag_*` encoders of tags.js, and
 // its own `obj_types`, `by_typenames` and `encode` that use them for Dates, URLs, typed
-// arrays, Sets, and plain objects. Local exports take precedence over `export *`.
+// arrays and Sets. Local exports take precedence over `export *`.
 export * from './encoder_core.js'
 export {
   tag_dt_str, tag_dt_epoch,
@@ -28,7 +28,11 @@ export {
  * - URL: tag 32 URI (`tag_uri`)
  * - typed arrays other than Uint8Array: RFC 8746 tag (`tag_typed_array`)
  * - Set: tag 258 around an array (`tag_set`)
- * - Object, for plain objects only: tag 275 around a map with text keys (`tag_text_map`)
+ *
+ * A plain object and a Map are both written as a map without a tag, which `decode` gives as an object when
+ * all of its keys are text, else as a Map. So a Map with only text keys, or empty, comes back as an object:
+ * to keep it a Map, add `[Map, tag_map]`, for tag 259. And `[Object, tag_text_map]` writes plain
+ * objects in tag 275, for decoders that look for it.
  * @type {CBOR_ObjTypePairs}
  */
 const obj_types = /* @__PURE__ */ core_obj_types.concat([ // not a spread, which bundlers keep
@@ -36,7 +40,6 @@ const obj_types = /* @__PURE__ */ core_obj_types.concat([ // not a spread, which
   [URL, tag_uri],
   [/* @__PURE__ */ Object.getPrototypeOf(U8), tag_typed_array], // TypedArray, the base of them all
   [Set, tag_set],
-  [Object, tag_text_map], // plain objects
 ]);
 
 /**
@@ -53,8 +56,8 @@ const by_typenames = /** @type {any} */ ({
 /**
  * Encode any JavaScript value as CBOR bytes; a stand-in for `JSON.stringify`.
  * As `encode` in encoder_core.js, and also supports Dates, URLs, and all typed arrays
- * (see `obj_types`). Sets are written in tag 258 (see `tag_set`), and plain objects in 275
- * (see `tag_text_map`), so that `decode` gives them again. Everything else gives the same bytes.
+ * (see `obj_types`). Sets are written in tag 258 (see `tag_set`), so that `decode` gives them again.
+ * Everything else gives the same bytes.
  *
  * `encode.enc` is the same as a writer, for a value inside a larger item, e.g.
  * `tag_self_describe(c, v, encode.enc)`.
