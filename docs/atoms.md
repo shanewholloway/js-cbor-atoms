@@ -18,6 +18,9 @@ flat_bytes(v_true)                  // f5
 flat_bytes([int(500), text('a')])   // 19 01 f4 61 61
 ```
 
+`as_bytes` does the same for one array of atoms. Both write up to 64 kB to a shared buffer first,
+which a microtask zeroes, so that it does not keep your data.
+
 The second result is two CBOR items in a row. To make them one item, put them in
 an array or map.
 

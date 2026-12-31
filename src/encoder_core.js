@@ -282,6 +282,8 @@ const _utf8enc = /* @__PURE__ */ new TextEncoder()
  */
 function text(v) {
   v = ''+v // .toString()
+  if (!v) return 0x60
+  if (1 === v.length && v < '\x80') return [0x61, v.charCodeAt(0)] // ASCII, faster than by TextEncoder
   if (!v.isWellFormed()) throw new TypeError() // text() expects well-formed UTF-16
   let z = _utf8enc.encode(v)
   return [mval(0x60, z.byteLength), z]

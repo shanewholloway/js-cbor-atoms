@@ -47,30 +47,49 @@ const _is_plain = v => null != v && Object === (Object.getPrototypeOf(v)?.constr
  *   A flattened atom: a single byte or a run of bytes.
  */
 
+// Shared by all calls of `as_bytes`, made by the first, and zeroed in a microtask after each run of calls
+let /** @type {Uint8Array | undefined} */ _z64k, _dirty = false
+
 /**
- * Concatenate bytes and Uint8Arrays, in order, into one new Uint8Array.
- * ArrayBuffers and DataViews are accepted too, as their bytes. Parts must be
- * flat already: use `flat_bytes` for nested atoms. The result is plain bytes, with no
- * header: `bytes` in encoder_core.js encodes a CBOR byte string.
- * @param {readonly (CBOR_Part | ArrayBuffer | DataView)[]} parts
+ * Writes `parts` from index `i` of `z`, nested arrays too, and returns the index after them.
+ * That may be past the end of `z`: what doesn't fit is counted, but not written.
+ * @type {(z: Uint8Array, parts: readonly any[], i: number) => number}
+ */
+function _put(z, parts, i) {
+  for (let p of parts)
+    if ('number' === typeof p) {
+      if (i < z.length) z[i] = p
+      i++
+    } else if (Array.isArray(p)) i = _put(z, p, i)
+    else {
+      let i0 = i
+      if ((i += (p = _u8(p)).byteLength) <= z.length) z.set(p, i0)
+    }
+  return i
+}
+
+/**
+ * Concatenate atoms -- bytes, Uint8Arrays, or nested arrays of them -- in order, into one
+ * new Uint8Array, as `flat_bytes` does for its arguments. ArrayBuffers and DataViews are
+ * accepted too, as their bytes. The result is plain bytes, with no header: `bytes` in
+ * encoder_core.js encodes a CBOR byte string.
+ *
+ * Up to 64 kB are first written to a shared buffer, which a microtask zeroes, so that it
+ * does not keep them.
+ * @param {readonly (CBOR_Atom | ArrayBuffer | DataView)[]} parts
  * @returns {Uint8Array}
  * @throws {TypeError} for any other part, including null and undefined
  */
 function as_bytes(parts) {
-  let len=0, i=0, p
-  let views = parts.map(p =>
-    'number' === typeof p ? (len+=1, p)
-    : (p=_u8(p), len+=p.byteLength, p) )
-
-  let z = new U8(len)
-  for (p of views) {
-    if ('number' === typeof p) {
-      z[i++] = p
-    } else {
-      z.set(p, i)
-      i += p.byteLength
-    }
+  let shared = _z64k ??= new U8(65536)
+  if (!_dirty) {
+    _dirty = true // before writing, which may throw
+    queueMicrotask(() => { shared.fill(0); _dirty = false })
   }
+  let len = _put(shared, parts, 0)
+  if (len <= shared.length) return shared.slice(0, len)
+  let z = new U8(len) // did not fit: write again, now that the length is known
+  _put(z, parts, 0)
   return z
 }
 
@@ -91,9 +110,7 @@ function as_bytes(parts) {
  *   part that `as_bytes` rejects. They usually mean an item encoder forgot its
  *   `return`; use `v_null` or `v_undefined` to encode those values
  */
-const flat_bytes = (...parts) =>
-  // cast: the type of a recursive atom, flattened to any depth, is circular
-  as_bytes(/** @type {any} */ (parts).flat(Infinity));
+const flat_bytes = (...parts) => as_bytes(parts)
 
 /** @import { CBOR_Cursor } from './decoder_core.js' */
 
