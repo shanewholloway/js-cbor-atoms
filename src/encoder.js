@@ -15,7 +15,7 @@ export {
   tag_dt_str, tag_dt_epoch,
   tag_date_str, tag_date_epoch,
   tag_cbor, tag_cbor_seq,
-  tag_set,
+  tag_set, tag_map,
   tag_uri, tag_uuid,
   tag_base64url, tag_base64, tag_base16,
   tag_base64url_text, tag_base64_text,

@@ -2,7 +2,7 @@
 // become: objects are Maps in tag 275, Sets are arrays, small BigInts are numbers...
 import * as fc from 'fast-check'
 import { expect, equal, hex } from '../assert.js'
-import { encode, bind_encoder, by_typenames, obj_types, tag, map, array, bytes, tag_text_map, text as cbor_text, tag_self_describe, tag_cbor, flat_bytes, ind_bytes, ind_text } from '../../src/encoder.js'
+import { encode, bind_encoder, by_typenames, obj_types, tag, map, array, bytes, tag_map, tag_text_map, text as cbor_text, tag_self_describe, tag_cbor, flat_bytes, ind_bytes, ind_text } from '../../src/encoder.js'
 import { decode as decode_tags, decode_with, r_any_std, r_any_basic, r_ind_bytes, r_ind_text, Tag, as_tag_common } from '../../src/decoder.js'
 import { prop, header, decoded, js_value, wire, text } from './arbitraries.js'
 
@@ -17,6 +17,7 @@ const tagged = fc.array(fc.oneof(
 
 const json = fc.jsonValue()
 const encode_text_maps = bind_encoder({ __proto__: by_typenames, obj_types: [...obj_types, [Map, tag_text_map]] })
+const encode_maps = bind_encoder({ __proto__: by_typenames, obj_types: [...obj_types, [Map, tag_map]] })
 
 export const values = {
   'any JavaScript value': prop(js_value, v => expect(decode(encode(v)), decoded(v))),
@@ -83,6 +84,11 @@ export const reencoding = {
   'and so by an encoder that writes each Map with tag 275': prop(json, v => {
     const u8 = encode(v)
     equal(hex(encode_text_maps(decode_tags(u8))), hex(u8))
+  }),
+  'a Map in tag 259 is written again as it was, at every level': prop(js_value, v => {
+    const u8 = encode_maps(decode_tags(encode_maps(v))) // twice, as keys may become duplicates
+    equal(hex(encode_maps(decode_tags(u8))), hex(u8))
+    equal(hex(encode(decode_tags(u8))), hex(u8))
   }),
   'a decoded value encodes and decodes to the same value': prop(wire, ({ bytes }) => {
     const v = decode_with(r_chunks, Uint8Array.from(bytes))

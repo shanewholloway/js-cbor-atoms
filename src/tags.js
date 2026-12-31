@@ -1,8 +1,8 @@
 import { U8, _type_error } from './codec_common.js'
-import { mval, mbig, int, float, bytes, text, array, tag_text_map, untagged } from './encoder_core.js'
+import { mval, mbig, int, float, bytes, text, array, map, tag_text_map, untagged } from './encoder_core.js'
 import { decode_with, iter_decode_with, r_any_std, as_obj } from './decoder_core.js'
 
-/** @import { CBOR_Atom } from './encoder_core.js' */
+/** @import { CBOR_Atom, CBOR_Entries } from './encoder_core.js' */
 
 // Common tags, with the encoder and the decoder of each together. `tag_x(v)` gives the
 // atom of a tag and its content. `rtag_x(content, n)` is the reverse, for content that was
@@ -361,6 +361,39 @@ const rtag_set = v => Array.isArray(v) ? new Set(v) : _type_error()
 
 
 //////////////////////////////////////////////////////
+// Tag 259: maps with keys of any type
+
+/**
+ * Tag 259: a map that is a Map, with keys of any type, and not an object. Takes what `map` does:
+ * without `vfn`, `kfn` encodes both keys and values.
+ *
+ *     tag_map(new Map([[1, 'a']]), int, text)    // d9 01 03 a1 01 61 61
+ *
+ * For other decoders, which may take a map for an object. Those of this library give a Map for any
+ * map without a tag, so `encode` writes a Map without this one. To have it, add to `obj_types`:
+ * `[Map, tag_map]`.
+ * @template K, V
+ * @param {CBOR_Entries<K, V>} v the entries, as for `map`
+ * @param {(k: K) => CBOR_Atom} kfn key encoder, and value encoder without `vfn`
+ * @param {(v: V) => CBOR_Atom} [vfn] value encoder, by default `kfn`
+ * @returns {CBOR_Atom}
+ * @throws {TypeError} when `v` is not an object
+ */
+const tag_map = (v, kfn, vfn) => [0xd9, 1, 3, map(v, kfn, vfn)]
+
+/**
+ * The content of tag 259, a Map, as readers give: the same one, not a copy, so with its `dups`
+ * when a key was repeated. So the `tval` of the `Tag` is its `body`, and `encode` writes changes
+ * to it.
+ * @template {ReadonlyMap<any, any>} M
+ * @param {M} v
+ * @returns {M}
+ * @throws {TypeError} when `v` is not a Map
+ */
+const rtag_map = v => v instanceof Map ? v : _type_error()
+
+
+//////////////////////////////////////////////////////
 // Tag 275: maps with only text keys
 
 // The encoder, `tag_text_map`, is in encoder_core.js, for its `encode`
@@ -626,9 +659,9 @@ function rtag_typed_array(u8buf, n) {
 // All together
 
 /**
- * Decoders of the small tags, for `by_tag`: dates with a time, bignums, URIs, sets and maps
- * with text keys. Not `rtag_cbor`, for tag 24, `rtag_uuid`, for 37, nor `rtag_cbor_seq`, for
- * 63: add them as `[[24, rtag_cbor]]`. Nor `lut_date`, which needs `Temporal`, nor
+ * Decoders of the small tags, for `by_tag`: dates with a time, bignums, URIs, sets, maps, and
+ * maps with text keys. Not `rtag_cbor`, for tag 24, `rtag_uuid`, for 37, nor `rtag_cbor_seq`,
+ * for 63: add them as `[[24, rtag_cbor]]`. Nor `lut_date`, which needs `Temporal`, nor
  * `lut_byte_encodings`.
  * @type {CBOR_TagTable}
  */
@@ -638,6 +671,7 @@ const lut_basic = [
   [2, rtag_bignum], [3, rtag_bignum],
   [32, rtag_uri],
   [258, rtag_set],
+  [259, rtag_map],
   [275, rtag_text_map],
 ]
 
@@ -758,6 +792,7 @@ export {
   tag_cbor, rtag_cbor,
   tag_cbor_seq, rtag_cbor_seq,
   tag_set, rtag_set,
+  tag_map, rtag_map,
   tag_text_map, rtag_text_map,
   tag_self_describe, rtag_self_describe,
   tag_uri, rtag_uri,

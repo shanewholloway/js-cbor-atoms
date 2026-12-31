@@ -5,7 +5,7 @@ import { flat_bytes, as_bytes, encode, text, tag_text_map } from '../../src/enco
 import { cbor_cursor, r_tag, r_end, r_any_std } from '../../src/decoder.js'
 import {
   by_tag, lut_basic, lut_date, lut_typed_array,
-  tag_date_epoch, rtag_date_epoch, tag_date_str, rtag_date_str, tag_cbor_seq, rtag_cbor_seq, tag_set, rtag_set, rtag_text_map, tag_uuid, rtag_uuid,
+  tag_date_epoch, rtag_date_epoch, tag_date_str, rtag_date_str, tag_cbor_seq, rtag_cbor_seq, tag_set, rtag_set, tag_map, rtag_map, rtag_text_map, tag_uuid, rtag_uuid,
   lut_byte_encodings, tag_base64url, rtag_base64url, tag_base64, rtag_base64, tag_base16, rtag_base16, tag_base64url_text, rtag_base64url_text, tag_base64_text, rtag_base64_text,
   tag_dt_str, rtag_dt_str, tag_dt_epoch, rtag_dt_epoch, tag_bignum, rtag_bignum,
   tag_cbor, rtag_cbor, tag_uri, rtag_uri, tag_typed_array, rtag_typed_array,
@@ -102,6 +102,12 @@ export const pairs = {
     for (const v of both(tag_set(items, text), rtag_set)) {
       assert.ok(v instanceof Set)
       assert.expect([...v], items.filter((s, i) => i === items.indexOf(s)))
+    }
+  }),
+  'tag 259: any keys and values, with the last of duplicates': prop(fc.array(fc.tuple(fc.oneof(text_value, fc.integer()), text_value)), entries => {
+    for (const v of both(tag_map(entries, encode.enc, text), rtag_map)) {
+      assert.ok(v instanceof Map)
+      assert.expect([...v], [...new Map(entries)])
     }
   }),
   'tag 275: any text keys, with the last of duplicates': prop(fc.array(fc.tuple(fc.string({ unit: 'binary', maxLength: 2 }), text_value)), entries => {

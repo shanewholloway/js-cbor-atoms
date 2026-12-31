@@ -21,6 +21,7 @@ the ones you import end up in your bundle:
 | 64 to 86 | `tag_typed_array(v)` | typed array | `rtag_typed_array(bytes, n)` | typed array |
 | 100 | `tag_date_epoch(v)` | `Temporal.PlainDate` | `rtag_date_epoch(number)` | `Temporal.PlainDate` |
 | 258 | `tag_set(v, fn)` | `Set`, and an encoder for its items | `rtag_set(array)` | `Set` |
+| 259 | `tag_map(v, kfn, vfn)` | `Map`, pairs or object, and encoders for the keys and the values | `rtag_map(map)` | the same `Map` |
 | 275 | `tag_text_map(v, fn)` | object, `Map` or pairs, and an encoder for the values | `rtag_text_map(map)` | object |
 | 1004 | `tag_date_str(v)` | `Temporal.PlainDate` or string | `rtag_date_str(text)` | `Temporal.PlainDate` |
 | 55799 | `tag_self_describe(atom)` | any item, marked as CBOR | `rtag_self_describe` | the item, as it is |
@@ -105,13 +106,15 @@ values, import the class: `v instanceof Tag`. `r_any_std` and `r_any_basic` give
 `['tag', n, content]`.
 
 `encode` of `encoder.js` writes a `Tag` again, by `tag_any`, from its `tag` and `body`, whether or not it has a
-decoder. Its `tval` is not used, so a change to a `Date` there is not written. The `body` is written
-[without a tag of its own](./encoding.md#the-content-of-a-tag).
+decoder. Its `tval` is not used, so a change to a `Date` there is not written. But what is inside a
+`tval`, such as a `Map` in an object, may be shared with the `body`, and for
+[tag 259](#maps-with-keys-of-any-type) the `tval` is the `body` itself: changes to those are written.
+The `body` is written [without a tag of its own](./encoding.md#the-content-of-a-tag).
 
 To choose the tags, make a [reader](./reading_atoms.md#parts-of-any-shape) whose `tag` function is
 from `by_tag`. It takes any number of tables, each an array of pairs of a tag number and a decoder;
 the last wins for a tag that is in several. `lut_basic` is for dates with a time, bignums,
-URLs, sets and maps with text keys, and `lut_typed_array` for typed arrays; `as_tag_common` is
+URLs, sets, maps and maps with text keys, and `lut_typed_array` for typed arrays; `as_tag_common` is
 `by_tag` of both, as `r_any` has. `lut_date` is for dates without a time, and `lut_byte_encodings` for
 base64url, base64 and base16:
 
@@ -290,6 +293,33 @@ Readers give some other items as an array too: an unassigned simple value, with 
 and with `r_any_basic` also a string in chunks. None is valid as the content of tag 258, but
 `rtag_set` cannot tell, and gives a set of the parts.
 
+## Maps with keys of any type
+
+In CBOR, the keys of a map may be of any type. But many decoders take a map for an object, or do so when
+all its keys are text. [Tag 259][] around the map says that it is a `Map`. Use it for those: `encode`
+writes a `Map` without the tag, as `decode` does not need it. It gives a `Map` for every map without a
+tag, and plain objects have a [tag of their own](#maps-with-text-keys).
+
+To always write it, add `tag_map` to your encoder:
+
+```js
+import { bind_encoder, by_typenames, obj_types, tag_map } from 'cbor-atoms/encoder.js'
+import { decode } from 'cbor-atoms/decoder.js'
+
+const encode = bind_encoder({ __proto__: by_typenames, obj_types: [...obj_types, [Map, tag_map]] })
+
+let u8 = encode(new Map([['a', 1]]))   // d9 01 03 a1 61 61 01
+decode(u8).tval                        // Map {'a' => 1}
+```
+
+When you know the shape, give the encoders of the keys and the values, as for `map`:
+`tag_map(v, int, text)`, or `tag_map(v, int)` when one is for both.
+
+`rtag_map` gives the `Map` that the reader built, with its [`dups`](./decoding.md#duplicate-keys) when a
+key is repeated, and throws `TypeError` for anything else. It is not a copy: the `tval` of the `Tag` is
+its `body`, so `encode` writes what you change in it. Only this map: a tag on a map inside it is
+a `Tag` of its own.
+
 ## Maps with text keys
 
 [Tag 275][] around a map says that all its keys are text. A decoder then knows from the start that it
@@ -399,6 +429,7 @@ have no JavaScript type: 76, which is reserved, and 83 and 87, for 128-bit float
 
  [`Temporal`]: https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Temporal
  [Tag 258]: https://github.com/input-output-hk/cbor-sets-spec/blob/master/CBOR_SETS.md
+ [Tag 259]: https://github.com/shanewholloway/js-cbor-codec/blob/master/docs/CBOR-259-spec--explicit-maps.md
  [Tag 275]: https://github.com/ecorm/cbor-tag-text-key-map
  [RFC 3339]: https://www.rfc-editor.org/info/rfc3339/
  [RFC 8742]: https://www.rfc-editor.org/info/rfc8742/

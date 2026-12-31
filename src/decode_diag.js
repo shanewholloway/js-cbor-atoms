@@ -510,6 +510,7 @@ const diag_tags = {
   112: 'private enterprise OID',
   256: 'string reference namespace',
   258: 'set',
+  259: 'map with keys of any type',
   275: 'map with text keys',
   1001: 'extended time',
   1002: 'duration',

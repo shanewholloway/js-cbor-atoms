@@ -25,7 +25,7 @@ decode(Uint8Array.of(0x82, 1, 2))              // [1, 2]
 | unassigned simple value | `['simple', n]` |
 
 The `tval` of a [common tag](./tags.md) is what it stands for: a `Date`, `URL`, large `BigInt`, `Set`,
-[object](#objects-as-they-were) or typed array. For any other tag it is `['tag', n, body]`.
+`Map`, [object](#objects-as-they-were) or typed array. For any other tag it is `['tag', n, body]`.
 
 ```js
 import { encode } from 'cbor-atoms/encoder.js'
@@ -113,8 +113,10 @@ const as_values = { tag: z => as_tag_common(z).tval }
 decode(encode({a: {b: new Date(0)}}), as_values)   // {a: {b: 1970-01-01T00:00:00.000Z}}
 ```
 
-Maps without the tag are still a `Map`. As with any tag converted at once, bad content throws, and
-you get nothing of the document.
+Maps without the tag are still a `Map`, and so are those in
+[tag 259](./tags.md#maps-with-keys-of-any-type). As with any tag converted at once, bad content throws, and
+you get nothing of the document. But a tag 259 directly inside 259 or 275, which is not valid, is not
+refused: it is a plain `Map` by then.
 
 ## Duplicate keys
 

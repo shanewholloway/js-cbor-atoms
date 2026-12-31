@@ -7,7 +7,7 @@ import * as lean from '../../src/encoder_core.js'
 import * as tagged from '../../src/encoder.js'
 import {
   encode, bind_encoder, by_typenames, tag_bignum, bigtag, flat_bytes, int, text, v_null,
-  tag_date_str, tag_date_epoch, tag_cbor_seq, tag_set, tag_text_map, tag_uuid,
+  tag_date_str, tag_date_epoch, tag_cbor_seq, tag_set, tag_map, tag_text_map, tag_uuid,
   tag_base64url, tag_base64, tag_base16, tag_base64url_text, tag_base64_text, array, bytes, tag,
   tag_dt_str, tag_dt_epoch, tag_cbor, tag_uri, tag_self_describe, tag_typed_array,
 } from '../../src/encoder.js'
@@ -94,6 +94,17 @@ export const tag_helpers = {
       assert.throws(() => tag_text_map(v, int), TypeError)
   },
   'tag_set(Set, item encoder)': () => assert.bytes(tag_set(new Set([1, 2, 3]), int), 'd9010283010203'), // of its spec
+  'tag_map(Map, encoder), of its spec'() {
+    assert.bytes(tag_map(new Map([[1942, 'v1'], ['k2', 'v2'], [[1, 2, 3], 'v3']]), encode.enc), 'd90103a3190796627631626b3262763283010203627633')
+    assert.bytes(tag_map(new Map([['k1', 'v1'], ['k2', 'v2']]), text), 'd90103a2626b31627631626b32627632')
+  },
+  'tag_map takes the entries and encoders of map'() {
+    for (const v of [new Map([[1, 'a']]), [[1, 'a']]]) assert.bytes(tag_map(v, int, text), 'd90103a1016161')
+    assert.bytes(tag_map({ a: 1 }, text, int), 'd90103a1616101')
+    assert.bytes(tag_map([[1, 2], [1, 3]], int), 'd90103a201020103') // duplicates are not checked
+    assert.bytes(tag_map(new Map(), int), 'd90103a0')
+    for (const v of [null, undefined, 1, 'a']) assert.throws(() => tag_map(v, int), TypeError)
+  },
   'tag_uuid(text)': () => assert.bytes(tag_uuid('F81d4fae-7dec-11d0-a765-00a0c91e6bf6'), 'd82550f81d4fae7dec11d0a76500a0c91e6bf6'),
   'tag_base64url, tag_base64 and tag_base16 of bytes, or by hand around an array'() {
     for (const [fn, h, n] of [[tag_base64url, 'd5', 21], [tag_base64, 'd6', 22], [tag_base16, 'd7', 23]]) {

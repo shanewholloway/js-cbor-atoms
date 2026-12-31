@@ -15,7 +15,7 @@ import {
   bigtag, Tag, tag_any, by_tag, as_tag_common,
   tag_dt_str, rtag_dt_str, tag_dt_epoch, rtag_dt_epoch, tag_bignum, rtag_bignum,
   tag_cbor, rtag_cbor, tag_uri, rtag_uri, tag_typed_array, rtag_typed_array, tag_self_describe, rtag_self_describe,
-  tag_date_epoch, rtag_date_epoch, tag_date_str, rtag_date_str, tag_cbor_seq, rtag_cbor_seq, tag_set, rtag_set, tag_text_map, rtag_text_map, tag_uuid, rtag_uuid,
+  tag_date_epoch, rtag_date_epoch, tag_date_str, rtag_date_str, tag_cbor_seq, rtag_cbor_seq, tag_set, rtag_set, tag_map, rtag_map, tag_text_map, rtag_text_map, tag_uuid, rtag_uuid,
   tag_base64url, rtag_base64url, tag_base64, rtag_base64, tag_base16, rtag_base16, tag_base64url_text, rtag_base64url_text, tag_base64_text, rtag_base64_text,
   lut_basic, lut_date, lut_byte_encodings, lut_typed_array,
 } from '../../src/tags.js'
@@ -308,6 +308,66 @@ export const set = {
   },
   'content that is not an array throws TypeError': () =>
     throws_each(rtag_set, TypeError, [undefined, null, 0, 'ab', new Uint8Array(1), {}, new Map(), new Set()]),
+}
+
+
+//////////////////////////////////////////////////////
+// Maps with keys of any type
+
+const is_map = (got, entries) => {
+  assert.ok(got instanceof Map)
+  assert.expect([...got], entries)
+}
+const encode_maps = bind_encoder({ __proto__: by_typenames, obj_types: [...obj_types, [Map, tag_map]] })
+export const any_map = {
+  'round trip'() {
+    for (const entries of [[], [[1942, 'v1'], ['k2', 'v2'], [[1, 2, 3], 'v3']], [['k1', 'v1'], ['k2', 'v2']], [[1, 'a'], ['1', 'b'], [null, []]]]) {
+      const atom = tag_map(new Map(entries), encode.enc)
+      is_map(read(atom), entries)
+      for (const r_fn of [r_std, r_any_basic]) is_map(read_known(atom, r_fn, rtag_map), entries)
+    }
+  },
+  'the encoders are given only the key or the value'() {
+    const calls = [], fn = name => (...args) => { calls.push([name, ...args]); return 0 }
+    tag_map(new Map([['a', 'b']]), fn('k'), fn('v'))
+    tag_map(new Map([['a', 'b']]), fn('both'))
+    assert.expect(calls, [['k', 'a'], ['v', 'b'], ['both', 'a'], ['both', 'b']])
+  },
+  'as an entry of obj_types, for keys and values too'() {
+    assert.bytes(encode_maps(new Map([[1, new Map()], [new Map([[2, 3]]), { a: new Map() }]])),
+      'd90103a2' + '01d90103a0' + 'd90103a10203' + 'd90113a16161d90103a0')
+    const m = new Map()
+    m.set('a', [m])
+    assert.throws(() => encode_maps(m), TypeError) // a cycle
+  },
+  'encode writes a Map without the tag': () => assert.bytes(encode(new Map([[1, 2]])), 'a10102'),
+  'gives the same Map, with its as_obj and dups'() {
+    const m = new Map([[1, 2]])
+    assert.ok(rtag_map(m) === m)
+    const v = decode(from_hex('d90103a2616102616103'))
+    assert.ok(v.tval === v.body)
+    assert.expect(v.tval.dups, [['a', 2], ['a', 3]])
+    assert.expect(v.tval.as_obj(), { a: 3 })
+  },
+  'so encode writes a change to tval'() {
+    const v = decode(from_hex('d90103a10102'))
+    v.tval.set(3, 4)
+    for (const enc of [encode, encode_maps]) assert.bytes(enc(v), 'd90103a201020304')
+  },
+  'only this map: one inside it has its own tag'() {
+    const { tval } = decode(from_hex('d90103a201d90103a0' + '02a0'))
+    assert.ok(tval.get(1) instanceof Tag)
+    is_map(tval.get(1).tval, [])
+    is_map(tval.get(2), [])
+  },
+  'content that is not a map throws TypeError, and only from tval'() {
+    throws_each(rtag_map, TypeError, [undefined, null, 0, 1n, true, 'ab', new Uint8Array(1), new Set(), new WeakMap(), {}, { a: 1 },
+      [], [['a', 1]], ['tag', 259, new Map()], by_tag()(['tag', 259, new Map()])])
+    for (const h of ['d9010301', 'd9010380', 'd90103d90103a0', 'd90103d90113a0']) {
+      const v = decode(from_hex(h))
+      assert.throws(() => v.tval, TypeError)
+    }
+  },
 }
 
 
@@ -701,6 +761,18 @@ export const reencode = {
       assert.bytes(enc(decode(from_hex(h))), h)
     assert.bytes(enc(decode(from_hex('d90113a16161a0'))), 'd90113a16161d90113a0') // a Map inside, without the tag
   },
+  'tags 259 and 275 are written once, by an encoder that writes 259 for each Map, also once tval was read'() {
+    for (const h of ['d90103a0', 'd90103a10102', 'd90103a101d90103a10203', 'd90103a1d90103a001', 'd90103a3190796627631626b3262763283010203627633',
+      'd90113a0', 'd90113a1616101', 'd90113a16161d90113a1616201', 'd90113a16161d90103a10102', 'd90103a101d90113a1616101', 'c6d90103a10102',
+      'd90103d90103a0', 'd9010301', 'd90113a10102'])
+      for (const enc of [encode, encode_maps]) {
+        const v = decode(from_hex(h))
+        assert.bytes(enc(v), h)
+        try { v.tval } catch {} // the last three throw
+        assert.bytes(enc(v), h)
+      }
+    assert.bytes(encode_maps(decode(from_hex('d90113a16161a10102'))), 'd90113a16161d90103a10102') // a Map inside, without the tag
+  },
   'tag 275 is kept by an encoder that writes plain objects without it'() {
     const enc = bind_encoder({ __proto__: by_typenames, obj_types: [...obj_types, [Object, (o, fn) => map_atom(o, text, fn)]] })
     for (const h of ['d90113a0', 'd90113a16161d90113a1616201', 'a16161d90113a1616201', 'd90113a16161a1616201'])
@@ -708,7 +780,7 @@ export const reencode = {
   },
   'content directly in a tag gets no tag from entries of obj_types that write one'() {
     const using = entry => bind_encoder({ __proto__: by_typenames, obj_types: [...obj_types, entry] })
-    const maps = using([Map, (v, fn) => [tag_atom(259), map_atom(v, fn)]])
+    const maps = using([Map, tag_map])
     const arrays = using([Array, (v, fn) => [tag_atom(6), array_atom(v, fn)]])
     const base64s = using([Uint8Array, v => [tag_atom(21), bytes(v)]])
     for (const [enc, ...list] of [
@@ -752,7 +824,7 @@ export const reencode = {
 const TYPED_TAGS = [64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 77, 78, 79, 80, 81, 82, 84, 85, 86]
 export const common = {
   'lut_basic and lut_typed_array have every tag but 24, 37, 63, 76, 83, 87, and those of lut_date and lut_byte_encodings'() {
-    assert.equal(Object.keys(lut_common).join(), [0, 1, 2, 3, 32, ...TYPED_TAGS, 258, 275].join())
+    assert.equal(Object.keys(lut_common).join(), [0, 1, 2, 3, 32, ...TYPED_TAGS, 258, 259, 275].join())
     assert.equal(lut_date.map(([n]) => n).join(), '100,1004')
     assert.equal(lut_byte_encodings.map(([n]) => n).join(), '21,22,23,33,34')
     for (const n of [21, 22, 23, 24, 33, 34, 37, 63, 100, 1004]) assert.expect(as_tag_common(['tag', n, 0]).tval, ['tag', n, 0])

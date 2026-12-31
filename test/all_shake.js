@@ -84,14 +84,14 @@ const DECODER = {
 }
 const TAG_ENCODER = {
   tag_self_describe: 55, tag_uri: 455, tag_cbor: 510, tag_dt_str: 540,
-  tag_date_str: 660, tag_date_epoch: 485, tag_cbor_seq: 510, tag_set: 430, tag_text_map: 650, tag_uuid: 710,
+  tag_date_str: 660, tag_date_epoch: 485, tag_cbor_seq: 510, tag_set: 430, tag_map: 515, tag_text_map: 650, tag_uuid: 710,
   tag_base64url: 535, tag_base64: 535, tag_base16: 535, tag_base64url_text: 455, tag_base64_text: 455,
   tag_dt_epoch: 715, tag_typed_array: 735, tag_any: 1320, bigtag: 415, tag_bignum: 625,
 }
 const TAGS = {
   ...TAG_ENCODER,
   Tag: 35, by_tag: 210, as_tag_common: 1770, rtag_dt_str: 390, rtag_dt_epoch: 255, rtag_bignum: 230, rtag_cbor: 2395,
-  rtag_uri: 120, rtag_typed_array: 675, rtag_date_str: 205, rtag_date_epoch: 225, rtag_cbor_seq: 2395, rtag_set: 100, rtag_text_map: 215, rtag_uuid: 240,
+  rtag_uri: 120, rtag_typed_array: 675, rtag_date_str: 205, rtag_date_epoch: 225, rtag_cbor_seq: 2395, rtag_set: 100, rtag_map: 90, rtag_text_map: 215, rtag_uuid: 240,
   rtag_base64url: 180, rtag_base64: 135, rtag_base16: 150, rtag_base64url_text: 120, rtag_base64_text: 70,
   lut_basic: 890, lut_date: 375, lut_byte_encodings: 355, lut_typed_array: 900, rtag_self_describe: 40,
 }
@@ -151,12 +151,13 @@ const FEATURES = {
   'bignums and UUIDs': ['fromHex', ['tag_bignum', 'tag_uuid', ...ENCODES]],
   'half floats': ['setFloat16', ['f16']],
   'encoding by typeof': ['symbol:', ENCODES],
-  'object traversal': ['Object.entries', ['map', 'map_list', 'tag_text_map', 'untagged', 'tag_any', 'obj', 'obj_types', ...ENCODES]],
+  'object traversal': ['Object.entries', ['map', 'map_list', 'tag_map', 'tag_text_map', 'untagged', 'tag_any', 'obj', 'obj_types', ...ENCODES]],
 }
 // the same, for tags.js: encoders, then decoders, which are never in one another; but
 // `Temporal` is in both
 const TAG_FEATURES = {
   'UTF-8 encoding': ['TextEncoder', ['tag_dt_str', 'tag_date_str', 'tag_uri', 'tag_base64url_text', 'tag_base64_text', 'tag_text_map', 'tag_any']],
+  'object traversal': ['Object.entries', ['tag_map', 'tag_text_map', 'tag_any']],
   'epoch dates': ['getTime', ['tag_dt_epoch']],
   'dates without a time': ['Temporal', ['tag_date_str', 'tag_date_epoch', 'rtag_date_str', 'rtag_date_epoch', 'lut_date']],
   'bignums and UUIDs': ['fromHex', ['tag_bignum', 'tag_uuid']],

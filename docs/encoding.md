@@ -49,7 +49,7 @@ encoder.flat_bytes(encoder.int(1000))   // 19 03 e8
 | strings | text string; lone surrogates throw `TypeError` |
 | `Uint8Array`, `ArrayBuffer`, `DataView` | byte string |
 | arrays, `Set` | array; see [Sets](./tags.md#sets) for a tag that tells them apart |
-| `Map` | map, in iteration order |
+| `Map` | map, in iteration order; see [Maps](./tags.md#maps-with-keys-of-any-type) for a tag that tells it from an object |
 | plain objects | [tag 275](#plain-objects) around a map, in iteration order |
 | `undefined`, functions, symbols | undefined |
 | instances of other classes | throw `TypeError`, see [Your own types](#your-own-types) |
@@ -72,8 +72,12 @@ encode({a: {b: 1}})             // d9 01 13 a1 61 61 d9 01 13 a1 61 62 01
 encode(new Map([['a', 1]]))     // a1 61 61 01
 ```
 
-A `Map` is written without the tag, as its keys may be anything. When all of yours have only text
-keys, `tag_text_map` can write them in the tag too. It does not check the keys, but converts them to
+A `Map` is written without a tag. As plain objects have theirs, `decode` knows that a map without one is a
+`Map`. For other decoders, which may take it for an object, `tag_map` writes a `Map` in
+[tag 259](./tags.md#maps-with-keys-of-any-type).
+
+The keys of a `Map` may be anything, so it does not get tag 275 either. When all of yours have only text
+keys, `tag_text_map` can write them in that tag too. It does not check the keys, but converts them to
 text: 1 becomes `'1'`.
 
 ```js

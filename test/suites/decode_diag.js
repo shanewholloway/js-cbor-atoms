@@ -119,6 +119,8 @@ export const width = {
   'a plain object has its tag'() {
     assert.equal(diag1(encode({ a: 1 }), { tags: diag_tags }), '/tag: map with text keys/ 275 ({"a": 1})')
   },
+  'and so does a map in tag 259': () =>
+    assert.equal(diag1(from_hex('d90103a10102'), { tags: diag_tags }), '/tag: map with keys of any type/ 259 ({1: 2})'),
   'breaks only what does not fit, counting the comma after it'() {
     const want = wide => `{
   "name": "Ada",

@@ -435,8 +435,8 @@ const number = v => Number.isSafeInteger(v)
  *     tag_text_map({a: 1}, int)    // d9 01 13 a1 61 61 01
  *
  * `encode` writes plain objects with it, but a Map as a map, without the tag. When all of
- * yours have only text keys, add to `obj_types`: `[Map, tag_text_map]`. For plain objects
- * without the tag, add `[Object, untagged]`.
+ * yours have only text keys, add to `obj_types`: `[Map, tag_text_map]`; for keys of any type,
+ * see `tag_map` of tags.js. For plain objects without the tag, add `[Object, untagged]`.
  * @template V
  * @param {CBOR_Entries<any, V>} v the entries, as for `map`
  * @param {(v: V) => CBOR_Atom} fn value encoder

@@ -4,7 +4,7 @@ import { as_tag_common } from './tags.js'
 /** @import { CBOR_AnyResults } from './decoder_core.js' */
 
 // Any item or document. Tags are a `Tag`, with a `tval` that converts the common ones: to
-// a Date, URL, BigInt, Set, object or typed array.
+// a Date, URL, BigInt, Set, Map, object or typed array.
 // Over the atoms of decoder_core.js and the decoders of tags.js, which this includes in
 // full. For tags as they are, and a smaller bundle, use `r_any_std` of decoder_core.js.
 export * from './decoder_core.js'
@@ -12,7 +12,7 @@ export * from './tags.js'
 
 /**
  * Any one item, as `r_any_std`, but each tag as a `Tag`, with a `tval` that converts the
- * common ones: dates, bignums, URIs, sets, maps with text keys and typed arrays; see
+ * common ones: dates, bignums, URIs, sets, maps, maps with text keys and typed arrays; see
  * `by_tag`. What `decode` uses. For other tags:
  *
  *     r_any.with({tag: by_tag(lut_basic, [[24, rtag_cbor]])})
