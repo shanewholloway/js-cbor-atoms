@@ -11,6 +11,9 @@
   exception, with short messages such as `cose: not authentic`.
 - `src` holds no cryptography and never mentions `subtle`: the caller supplies
   signing, MACs and encryption. `crypto.getRandomValues` is allowed.
+- A tag encoder whose content can hold any item takes an encoder for it, as
+  `encode.enc`, and passes every inner value to it. The exceptions take content
+  that is encoded already, such as `tag_cbor`.
 
 ## Workflow
 
