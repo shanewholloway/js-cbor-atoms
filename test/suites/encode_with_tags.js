@@ -8,6 +8,7 @@ import * as tagged from '../../src/encoder.js'
 import {
   encode, bind_encoder, by_typenames, tag_bignum, bigtag, flat_bytes, int, text, v_null,
   tag_date_str, tag_date_epoch, tag_cbor_seq, tag_set, tag_text_map, tag_uuid,
+  tag_base64url, tag_base64, tag_base16, tag_base64url_text, tag_base64_text, array, bytes, tag,
   tag_dt_str, tag_dt_epoch, tag_cbor, tag_uri, tag_self_describe, tag_typed_array,
 } from '../../src/encoder.js'
 
@@ -94,6 +95,20 @@ export const tag_helpers = {
   },
   'tag_set(Set, item encoder)': () => assert.bytes(tag_set(new Set([1, 2, 3]), int), 'd9010283010203'), // of its spec
   'tag_uuid(text)': () => assert.bytes(tag_uuid('F81d4fae-7dec-11d0-a765-00a0c91e6bf6'), 'd82550f81d4fae7dec11d0a76500a0c91e6bf6'),
+  'tag_base64url, tag_base64 and tag_base16 of bytes, or by hand around an array'() {
+    for (const [fn, h, n] of [[tag_base64url, 'd5', 21], [tag_base64, 'd6', 22], [tag_base16, 'd7', 23]]) {
+      const u8 = Uint8Array.of(1, 2)
+      for (const v of [u8, u8.buffer, new DataView(u8.buffer)]) assert.bytes(fn(v), h + '420102')
+      assert.bytes(fn(new Uint8Array()), h + '40')
+      assert.bytes([tag(n), array([u8, u8], bytes)], h + '82420102420102')
+      for (const v of [null, undefined, 1, 'AQI', '0102', [u8], Uint16Array.of(1)]) assert.throws(() => fn(v), TypeError)
+    }
+  },
+  'tag_base64url_text and tag_base64_text write a string as-is'() {
+    assert.bytes(tag_base64url_text('AQ'), 'd821624151')
+    assert.bytes(tag_base64_text('AQ=='), 'd8226441513d3d')
+    assert.bytes(tag_base64_text(' ?'), 'd82262203f')
+  },
   'tag_uri(string or URL)'() {
     assert.bytes(tag_uri('http://www.example.com'), 'd82076' + hex_of('http://www.example.com'))
     assert.bytes(tag_uri(new URL('http://a.example/b')), 'd82072' + hex_of('http://a.example/b'))

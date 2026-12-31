@@ -17,6 +17,8 @@ export {
   tag_cbor, tag_cbor_seq,
   tag_set,
   tag_uri, tag_uuid,
+  tag_base64url, tag_base64, tag_base16,
+  tag_base64url_text, tag_base64_text,
   tag_self_describe,
   tag_typed_array,
   tag_any,

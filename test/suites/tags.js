@@ -16,7 +16,8 @@ import {
   tag_dt_str, rtag_dt_str, tag_dt_epoch, rtag_dt_epoch, tag_bignum, rtag_bignum,
   tag_cbor, rtag_cbor, tag_uri, rtag_uri, tag_typed_array, rtag_typed_array, tag_self_describe, rtag_self_describe,
   tag_date_epoch, rtag_date_epoch, tag_date_str, rtag_date_str, tag_cbor_seq, rtag_cbor_seq, tag_set, rtag_set, tag_text_map, rtag_text_map, tag_uuid, rtag_uuid,
-  lut_basic, lut_date, lut_typed_array,
+  tag_base64url, rtag_base64url, tag_base64, rtag_base64, tag_base16, rtag_base16, tag_base64url_text, rtag_base64url_text, tag_base64_text, rtag_base64_text,
+  lut_basic, lut_date, lut_byte_encodings, lut_typed_array,
 } from '../../src/tags.js'
 
 const r_std = r_any_std, decode_std = u8 => decode_with(r_std, u8)
@@ -394,6 +395,81 @@ export const uuid = {
 
 
 //////////////////////////////////////////////////////
+// base64url, base64 and base16
+
+// RFC 4648 §10: text, then its bytes as base64 and as base16
+const RFC4648 = [['', '', ''], ['f', 'Zg==', '66'], ['fo', 'Zm8=', '666F'], ['foo', 'Zm9v', '666F6F'],
+  ['foob', 'Zm9vYg==', '666F6F62'], ['fooba', 'Zm9vYmE=', '666F6F6261'], ['foobar', 'Zm9vYmFy', '666F6F626172']]
+const unpadded = s => s.replaceAll('=', '')
+const FB = Uint8Array.of(0xfb, 0xff) // '-_8' or '+/8=', which differ by alphabet
+
+// in any alphabet: other characters, a last block of 1 character, and padding of the wrong length
+const BAD_BASE64 = ['Zm9*', 'Zm9v\0', 'Zm9\u00e9', 'Zm9\ud800', 'Zm9v\u00a0', 'Z', 'Zm9vZ', 'Z=', 'Z==', 'Z===', 'Zm9vZ===',
+  '=', '==', '====', 'Zm9=v', 'Zm9v=', 'Zm9v====', 'Zg=', 'Zg===', 'Zg==Zg==', 'Zm8==']
+
+export const base = {
+  'the vectors of RFC 4648, both ways'() {
+    for (const [s, b64, b16] of RFC4648) {
+      const u8 = Uint8Array.from(s, c => c.charCodeAt(0))
+      for (const [atom, r_fn, rtag, n, want] of [
+        [tag_base64url(u8), r_bytes, rtag_base64url, 21, unpadded(b64)], [tag_base64(u8), r_bytes, rtag_base64, 22, b64],
+        [tag_base16(u8), r_bytes, rtag_base16, 23, b16],
+        [tag_base64url_text(unpadded(b64)), r_text, rtag_base64url_text, 33, u8], [tag_base64_text(b64), r_text, rtag_base64_text, 34, u8]]) {
+        assert.expect(read(atom, lut_byte_encodings), want)
+        assert.expect(read_known(atom, r_fn, rtag), want)
+        assert.equal(r_tag(cbor_cursor(flat_bytes(atom))), n)
+      }
+    }
+  },
+  'each alphabet'() {
+    assert.equal(rtag_base64url(FB), '-_8')
+    assert.equal(rtag_base64(FB), '+/8=')
+    assert.expect(rtag_base64url_text('-_8'), FB)
+    assert.expect(rtag_base64_text('+/8='), FB)
+    throws_each(rtag_base64url_text, SyntaxError, ['+/8', '+_8', '-/8'])
+    throws_each(rtag_base64_text, SyntaxError, ['-_8=', '+_8=', '-/8='])
+  },
+  'other text that is not base64 throws SyntaxError'() {
+    for (const rtag of [rtag_base64url_text, rtag_base64_text]) throws_each(rtag, SyntaxError, BAD_BASE64)
+  },
+  // by choice: RFC 8949 §3.4.5.3 calls these invalid, but `fromBase64` reads them
+  'accepts spaces, any padding bits, and padding or none'() {
+    for (const [s, want] of [['', ''], [' ', ''], ['Zm 9v\r\n', 'foo'], ['Zg', 'f'], ['Zg==', 'f'], ['Zh', 'f'], ['Zh==', 'f'], ['Zm9', 'fo'], ['Zm9=', 'fo']])
+      for (const rtag of [rtag_base64url_text, rtag_base64_text])
+        assert.equal(String.fromCharCode(...rtag(s)), want, assert.show(s))
+    const z = decode_with(r_any_std.with({ tag: by_tag(lut_byte_encodings) }), flat_bytes(tag_base64_text('Zh')))
+    assert.expect(z.tval, Uint8Array.of(0x66))
+    assert.equal(z.body, 'Zh')
+  },
+  'content of the wrong type throws TypeError'() {
+    for (const rtag of [rtag_base64url, rtag_base64, rtag_base16]) throws_each(rtag, TypeError, NOT_BYTES)
+    for (const rtag of [rtag_base64url_text, rtag_base64_text]) throws_each(rtag, TypeError, [...NOT_TEXT, new String('Zm9v')])
+  },
+  'for every Uint8Array, by obj_types, and by map of a list'() {
+    for (const [fn, h] of [[tag_base64url, 'd5420102'], [tag_base64, 'd6420102'], [tag_base16, 'd7420102']]) {
+      const enc = bind_encoder({ __proto__: by_typenames, obj_types: [...obj_types, [Uint8Array, fn]] })
+      assert.bytes(enc(Uint8Array.of(1, 2)), h)
+      assert.bytes(enc([Uint8Array.of(1, 2)]), '81' + h)
+      assert.bytes([Uint8Array.of(1, 2), Uint8Array.of(1, 2)].map(fn), h + h)
+    }
+  },
+  'decode leaves them as they are, unless lut_byte_encodings is added'() {
+    for (const [h, n, body] of [['d54101', 21, Uint8Array.of(1)], ['d64101', 22, Uint8Array.of(1)], ['d74101', 23, Uint8Array.of(1)],
+      ['d821624151', 33, 'AQ'], ['d8226441513d3d', 34, 'AQ==']])
+      assert.expect(decode(from_hex(h)).tval, ['tag', n, body])
+    const r_mine = r_any_std.with({ tag: by_tag(lut_basic, lut_byte_encodings) })
+    assert.expect(decode_with(r_mine, from_hex('85d541ffd641ffd741ffd821625f77d822642f773d3d')).map(z => z.tval),
+      ['_w', '/w==', 'FF', Uint8Array.of(255), Uint8Array.of(255)])
+  },
+  'around an array the content is left, and only its tval throws'() {
+    const z = decode_with(r_any_std.with({ tag: by_tag(lut_byte_encodings) }), flat_bytes(encoder.tag(22), encoder.array([FB], bytes)))
+    assert.expect(z.body, [FB])
+    assert.throws(() => z.tval, TypeError)
+  },
+}
+
+
+//////////////////////////////////////////////////////
 // URIs
 
 export const uri = {
@@ -590,6 +666,7 @@ export const table = {
 const REENCODED = ['c100', 'c074323031332d30332d32315432303a30343a30305a', 'c249010000000000000000', 'c24101', 'd81845' + '6449455446',
   'c6f6', 'd9d9f7c100', 'c06161', 'd84143010203', 'd9010282c100c6c101', 'a2c10001c100a16161c101', '82d84044010203' + '0405',
   'da0001000000',
+  'd54101', 'd64101', 'd7426869', 'd58241014102', 'd760', 'd821624151', 'd8226441513d3d', 'd8226141', 'd8214101',
   'd90113a0', 'd90113a1616101', 'd90113a16161d90113a1616201', 'd90113a16161c100', 'd9011301', 'd90113d90113a0', 'd90113f6', 'd90113f7', 'db0020000000000000c100', 'dbffffffffffffffff82c10040']
 export const reencode = {
   ...Object.fromEntries(REENCODED.map(h => [h, () => {
@@ -597,6 +674,15 @@ export const reencode = {
     assert.bytes(encode(decode(u8)), h)
     if (!h.startsWith('a2')) assert.bytes(encode(decode_with(r_any_obj, u8)), h) // has no tags as keys
   }])),
+  'with a reader that has lut_byte_encodings, also once tval was read'() {
+    const r_mine = r_any.with({ tag: by_tag(lut_basic, lut_byte_encodings) })
+    for (const h of ['d54101', 'd64101', 'd7426869', 'd821624151', 'd8226441513d3d', 'd58241014102', 'd8226141']) {
+      const z = decode_with(r_mine, from_hex(h))
+      assert.bytes(encode(z), h)
+      try { z.tval } catch {} // the last two throw
+      assert.bytes(encode(z), h)
+    }
+  },
   'does not convert the content, and writes body rather than tval'() {
     const v = by_tag([[7, () => assert.fail('converted')]])(['tag', 7, 1])
     assert.bytes(encode(v), 'c701')
@@ -647,6 +733,12 @@ export const reencode = {
     const a = []; a.push(a)
     assert.throws(() => encode(by_tag()(['tag', 6, a])), TypeError)
   },
+  'tags of bytes are written once, by an encoder that writes one for each Uint8Array'() {
+    const enc = bind_encoder({ __proto__: by_typenames, obj_types: [...obj_types, [Uint8Array, tag_base64url]] })
+    assert.bytes(enc(Uint8Array.of(1, 2)), 'd5420102')
+    for (const h of ['d5420102', 'd82550' + UUID.replaceAll('-', '')]) assert.bytes(enc(decode(from_hex(h))), h)
+    assert.bytes(enc(decode(from_hex('d581420102'))), 'd581d5420102') // inside an array, without the tag
+  },
   'tag 275 as a BigInt is the same'() {
     for (const body of [{ a: 1 }, new Map([['a', 1]])])
       assert.bytes(encode(by_tag(lut_basic)(['tag', 275n, body])), 'd90113a1616101')
@@ -663,10 +755,11 @@ export const reencode = {
 
 const TYPED_TAGS = [64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 77, 78, 79, 80, 81, 82, 84, 85, 86]
 export const common = {
-  'lut_basic and lut_typed_array have every tag but 24, 37, 63, 76, 83, 87, and those of lut_date'() {
+  'lut_basic and lut_typed_array have every tag but 24, 37, 63, 76, 83, 87, and those of lut_date and lut_byte_encodings'() {
     assert.equal(Object.keys(lut_common).join(), [0, 1, 2, 3, 32, ...TYPED_TAGS, 258, 275].join())
     assert.equal(lut_date.map(([n]) => n).join(), '100,1004')
-    for (const n of [24, 37, 63, 100, 1004]) assert.expect(as_tag_common(['tag', n, 0]).tval, ['tag', n, 0])
+    assert.equal(lut_byte_encodings.map(([n]) => n).join(), '21,22,23,33,34')
+    for (const n of [21, 22, 23, 24, 33, 34, 37, 63, 100, 1004]) assert.expect(as_tag_common(['tag', n, 0]).tval, ['tag', n, 0])
   },
   'converts what encode writes with a tag'() {
     const [d, u, b, nb, f] = read(encode.enc([new Date(1500), new URL('http://a.example/b'), 2n ** 64n, -(2n ** 65n), Float64Array.of(1.5)]))

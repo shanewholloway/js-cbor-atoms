@@ -9,8 +9,13 @@ the ones you import end up in your bundle:
 | 0 | `tag_dt_str(v)` | `Date` or string | `rtag_dt_str(text)` | `Date` |
 | 1 | `tag_dt_epoch(v)` | `Date` or number, in seconds | `rtag_dt_epoch(number)` | `Date` |
 | 2, 3 | `tag_bignum(v)` | `BigInt`; [untagged](#bignums) when it fits 64 bits | `rtag_bignum(bytes, n)` | `BigInt` |
+| 21 | `tag_base64url(v)` | [bytes](#base64-and-base16), as a `Uint8Array`, `ArrayBuffer` or `DataView` | `rtag_base64url(bytes)` | base64url text, without padding |
+| 22 | `tag_base64(v)` | the same | `rtag_base64(bytes)` | base64 text, with padding |
+| 23 | `tag_base16(v)` | the same | `rtag_base16(bytes)` | hex, in uppercase |
 | 24 | `tag_cbor(u8)` | an encoded item, as a `Uint8Array` or `ArrayBuffer` | `rtag_cbor(bytes)` | the item, decoded |
 | 32 | `tag_uri(v)` | `URL` or string | `rtag_uri(text)` | `URL` |
+| 33 | `tag_base64url_text(text)` | text that is base64url already | `rtag_base64url_text(text)` | `Uint8Array` |
+| 34 | `tag_base64_text(text)` | text that is base64 already | `rtag_base64_text(text)` | `Uint8Array` |
 | 37 | `tag_uuid(text)` | UUID, as text | `rtag_uuid(bytes)` | the text, in lowercase |
 | 63 | `tag_cbor_seq(u8)` | any number of encoded items, as a `Uint8Array` or `ArrayBuffer` | `rtag_cbor_seq(bytes)` | array of the items, decoded |
 | 64 to 86 | `tag_typed_array(v)` | typed array | `rtag_typed_array(bytes, n)` | typed array |
@@ -83,7 +88,7 @@ rtag_typed_array(r_bytes(c), n)   // Float32Array [1.5]
 | `tval` | what it stands for, by the decoder of its number; without one, `['tag', n, content]` |
 | `body` | the content, as it was read |
 
-They have the decoders in the table above, but not those of [24 and 63](#embedded-cbor),
+They have the decoders in the table above, but not those of [21, 22, 23, 33 and 34](#base64-and-base16), [24 and 63](#embedded-cbor),
 [37](#uuids), [100 and 1004](#dates-without-a-time), and 55799:
 
 ```js
@@ -109,7 +114,8 @@ To choose the tags, make a [reader](./reading_atoms.md#parts-of-any-shape) whose
 from `by_tag`. It takes any number of tables, each an array of pairs of a tag number and a decoder;
 the last wins for a tag that is in several. `lut_basic` is for dates with a time, bignums,
 URLs, sets and maps with text keys, and `lut_typed_array` for typed arrays; `as_tag_common` is
-`by_tag` of both, as `r_any` has. `lut_date` is for dates without a time:
+`by_tag` of both, as `r_any` has. `lut_date` is for dates without a time, and `lut_byte_encodings` for
+base64url, base64 and base16:
 
 ```js
 import { cbor_cursor, r_any_std } from 'cbor-atoms/decoder_core.js'
@@ -149,7 +155,8 @@ The decoders, and so `tval`, throw for content they cannot convert:
 | `TypeError` | content of the wrong type, such as text where bytes should be; or not a URL |
 | `RangeError` | the value is not valid; or the decoder is not for that tag number |
 
-`rtag_cbor` and `rtag_cbor_seq` also throw `SyntaxError`, as `decode` does.
+`rtag_cbor` and `rtag_cbor_seq` also throw `SyntaxError`, as `decode` does. So do
+[`rtag_base64url_text` and `rtag_base64_text`](#base64-and-base16), for text that they cannot read.
 
 The chunks that `r_any_basic` gives for a [string in chunks](./reading_atoms.md#strings-in-chunks)
 are an array, and so the wrong type, except for [tag 258](#sets), which takes any array. Make your
@@ -335,6 +342,51 @@ writes one as a string: use `tag_uuid` where you know that it is one.
 
 `rtag_uuid` is not in `lut_basic`, so `decode` leaves the tag as it is. Add it to a reader of your
 own: `by_tag(lut_basic, [[37, rtag_uuid]])`.
+
+## Base64 and base16
+
+Bytes have no form of their own in JSON, so they are written there as text. These tags of
+[RFC 8949][] are about that, in two ways:
+
+- Tags 21, 22 and 23 are for bytes, and say which text a converter to JSON should make of them:
+  base64url, base64, or base16, which is hex. The CBOR has the bytes themselves, which is smaller.
+- Tags 33 and 34 are for text that is base64url or base64 already.
+
+```js
+import { flat_bytes } from 'cbor-atoms/encoder_core.js'
+import { decode_with, r_any, by_tag, lut_basic, lut_byte_encodings } from 'cbor-atoms/decoder.js'
+import { tag_base64url, tag_base64url_text } from 'cbor-atoms/tags.js'
+
+const r_mine = r_any.with({ tag: by_tag(lut_basic, lut_byte_encodings) })
+
+let u8 = flat_bytes(tag_base64url(Uint8Array.of(1, 2)))   // d5 42 01 02
+decode_with(r_mine, u8).tval                              // 'AQI'
+
+u8 = flat_bytes(tag_base64url_text('AQI'))                // d8 21 63 41 51 49
+decode_with(r_mine, u8).tval                              // Uint8Array [1, 2]
+```
+
+The decoders are not in `lut_basic`, so `decode` leaves these tags as they are: add
+`lut_byte_encodings`, as here.
+
+Tags 21, 22 and 23 may be around any item, and are then for all the byte strings in it, except those
+in another of these tags. To write that, use the header of the tag: `[tag(21), array(list, bytes)]`,
+with `tag`, `array` and `bytes` of `encoder_core.js`. But the decoders only take a byte string: they
+don't look inside arrays or maps, so `tval` throws `TypeError` for those. Use the `body` of the `Tag`
+instead.
+
+To have `encode` write every `Uint8Array` with one of these tags, add `[Uint8Array, tag_base64url]`
+to your `obj_types`.
+
+`tag_base64url`, `tag_base64` and `tag_base16` throw `TypeError` for a string. Those for text,
+`tag_base64url_text` and `tag_base64_text`, write a string unchecked, as `tag_uri` does. There is no
+tag for text that is hex.
+
+`rtag_base64url_text` and `rtag_base64_text` read what `Uint8Array.fromBase64` does. That includes some
+text that RFC 8949 calls invalid: with spaces or line breaks, with padding bits that are not 0, base64
+without its padding, and base64url with padding. So different texts may give the same bytes: the
+`body` of the `Tag` has the exact text. They throw `SyntaxError` for the wrong alphabet, a last block of
+one character, and padding of the wrong length.
 
 ## Typed arrays
 

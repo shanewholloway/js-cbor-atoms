@@ -6,12 +6,13 @@ import { cbor_cursor, r_tag, r_end, r_any_std } from '../../src/decoder.js'
 import {
   by_tag, lut_basic, lut_date, lut_typed_array,
   tag_date_epoch, rtag_date_epoch, tag_date_str, rtag_date_str, tag_cbor_seq, rtag_cbor_seq, tag_set, rtag_set, rtag_text_map, tag_uuid, rtag_uuid,
+  lut_byte_encodings, tag_base64url, rtag_base64url, tag_base64, rtag_base64, tag_base16, rtag_base16, tag_base64url_text, rtag_base64url_text, tag_base64_text, rtag_base64_text,
   tag_dt_str, rtag_dt_str, tag_dt_epoch, rtag_dt_epoch, tag_bignum, rtag_bignum,
   tag_cbor, rtag_cbor, tag_uri, rtag_uri, tag_typed_array, rtag_typed_array,
 } from '../../src/tags.js'
 import { prop, any_bigint, be_bytes, date, decoded, js_value, U64_MAX } from './arbitraries.js'
 
-const add = by_tag(lut_basic, lut_date, lut_typed_array, [[24, rtag_cbor], [37, rtag_uuid], [63, rtag_cbor_seq]]), at_once = z => add(z).tval
+const add = by_tag(lut_basic, lut_date, lut_byte_encodings, lut_typed_array, [[24, rtag_cbor], [37, rtag_uuid], [63, rtag_cbor_seq]]), at_once = z => add(z).tval
 const r_values = r_any_std.with({ tag: at_once })
 /** Both ways to read a tag: by the table, and by hand. */
 function both(atom, rtag) {
@@ -30,6 +31,33 @@ const TYPED = [
   ...(globalThis.Float16Array ? [[Float16Array, 80, 84]] : []),
 ]
 const text_value = fc.string({ unit: 'binary' })
+// base64 by hand, from the bits; and hex
+const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
+const B64URL = B64.replace('+/', '-_')
+const base64_of = u8 => {
+  const bits = Array.from(u8, b => b.toString(2).padStart(8, '0')).join('')
+  const s = (bits.match(/.{1,6}/g) ?? []).map(z => B64[parseInt(z.padEnd(6, '0'), 2)]).join('')
+  return s.padEnd(Math.ceil(s.length / 4) * 4, '=')
+}
+const base64url_of = u8 => base64_of(u8).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '')
+const base16_of = u8 => Array.from(u8, b => b.toString(16).padStart(2, '0')).join('').toUpperCase()
+// RFC 8949 §3.4.5.3, by its rules: the last block, the alphabet, the padding bits, and padding
+const is_base64 = (s, alphabet, padded) => {
+  const z = padded ? s.replace(/={1,2}$/, '') : s, rest = z.length % 4
+  return rest !== 1 && [...z].every(c => alphabet.includes(c))
+    && (!rest || alphabet.indexOf(z.at(-1)) % (rest === 2 ? 16 : 4) === 0)
+    && s.length - z.length === (padded && rest ? 4 - rest : 0)
+}
+// what `fromBase64` reads: also with spaces, any padding bits, and with all of the padding or none
+const is_loose_base64 = (s, alphabet) => {
+  const [, z, end] = /^([^=]*)(.*)$/.exec(s.replace(/[ \n]/g, '')), rest = z.length % 4
+  return rest !== 1 && [...z].every(c => alphabet.includes(c))
+    && (!end || (rest > 0 && end === '='.repeat(4 - rest)))
+}
+const nearly_base64 = fc.oneof(
+  fc.string({ unit: fc.constantFrom(...'AQgwZ019+/-_= \n'), maxLength: 9 }),
+  fc.tuple(fc.uint8Array({ maxLength: 9 }), fc.constantFrom('', '=', '==', ' ', 'A', 'Q'), fc.boolean())
+    .map(([u8, end, url]) => (url ? base64url_of(u8) : base64_of(u8)) + end))
 const pad2 = n => String(n).padStart(2, '0')
 
 export const pairs = {
@@ -46,6 +74,14 @@ export const pairs = {
   }),
   'tag 24: any item': prop(js_value, x => {
     for (const v of both(tag_cbor(encode(x)), rtag_cbor)) assert.expect(v, decoded(x))
+  }),
+  'tags 21, 22 and 23: any bytes': prop(fc.uint8Array({ maxLength: 64 }), u8 => {
+    for (const [tag_x, rtag_x, want] of [[tag_base64url, rtag_base64url, base64url_of(u8)], [tag_base64, rtag_base64, base64_of(u8)], [tag_base16, rtag_base16, base16_of(u8)]])
+      for (const v of both(tag_x(u8), rtag_x)) assert.equal(v, want)
+  }),
+  'tags 33 and 34: any bytes, as text': prop(fc.uint8Array({ maxLength: 64 }), u8 => {
+    for (const v of both(tag_base64url_text(base64url_of(u8)), rtag_base64url_text)) assert.expect(v, u8)
+    for (const v of both(tag_base64_text(base64_of(u8)), rtag_base64_text)) assert.expect(v, u8)
   }),
   'tag 37: any UUID, in either case': prop(fc.uuid(), fc.boolean(), (s, upper) => {
     for (const v of both(tag_uuid(upper ? s.toUpperCase() : s), rtag_uuid)) assert.equal(v, s)
@@ -88,6 +124,14 @@ export const pairs = {
 }
 
 export const reading = {
+  'tags 33 and 34: valid text comes back the same, and only what is not base64 throws': prop(nearly_base64, s => {
+    for (const [rtag_x, to_text, alphabet, padded] of [[rtag_base64url_text, base64url_of, B64URL, false], [rtag_base64_text, base64_of, B64, true]]) {
+      if (!is_loose_base64(s, alphabet))
+        assert.throws(() => rtag_x(s), SyntaxError, `${JSON.stringify(s)} should throw SyntaxError`)
+      else if (is_base64(s, alphabet, padded)) assert.equal(to_text(rtag_x(s)), s)
+      else assert.equal(rtag_x(s).length, Math.floor(s.replace(/[ \n=]/g, '').length * 3 / 4))
+    }
+  }),
   'rtag_typed_array: as DataView reads the elements, in either order, at any offset': prop(
     fc.constantFrom(...TYPED), fc.boolean(), fc.uint8Array({ maxLength: 64 }), fc.nat({ max: 9 }), (type, le, raw, offset) => {
       const [T, be_tag, le_tag] = type, size = T.BYTES_PER_ELEMENT

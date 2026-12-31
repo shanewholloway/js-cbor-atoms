@@ -45,7 +45,7 @@ flat_bytes(map([[1, 'a'], [2, 'b']], int, text))   // a2 01 61 61 02 61 62
 | `cbor-atoms/decoder.js` | `decode` and `iter_decode` for any document, with tags for dates, URLs, typed arrays, large BigInts, sets and objects that convert to those; and all of `decoder_core.js` and `tags.js` |
 | `cbor-atoms/decoder_core.js` | atoms for reading data of a known shape, parts of any shape, and whole documents with a reader you choose |
 | `cbor-atoms/decoder_streams.js` | `iter_docs` decodes the documents in a [stream](./docs/decoding.md#streams) of bytes; `iter_atoms` regroups it into whole atoms |
-| `cbor-atoms/tags.js` | the encoder and the decoder of each [common tag](./docs/tags.md): dates, bignums, embedded CBOR, URLs, UUIDs, sets, maps with text keys, typed arrays |
+| `cbor-atoms/tags.js` | the encoder and the decoder of each [common tag](./docs/tags.md): dates, bignums, embedded CBOR, URLs, UUIDs, base64, sets, maps with text keys, typed arrays |
 | `cbor-atoms/cose/tag_18_COSE_Sign1.js` | create and verify [signed messages](./docs/cose.md), with cryptography that you supply |
 | `cbor-atoms/cose/tag_17_COSE_Mac0.js` | the same, for messages with a MAC |
 | `cbor-atoms/cose/cose_key.js` | convert [COSE keys](./docs/cose.md#keys) to and from JWK, for WebCrypto |
@@ -72,8 +72,8 @@ are included.
 
 Or later. Node.js, Deno and Bun are tested at these versions. Browser versions are
 the first with every built-in the library uses; the newest are
-`fromHex` and `toHex` of `Uint8Array`, for BigInts beyond 64 bits and UUIDs, its `fromBase64` and `toBase64`, for
-COSE keys, and `getFloat16` and `setFloat16` of `DataView`, for 16-bit floats.
+`fromHex` and `toHex` of `Uint8Array`, for BigInts beyond 64 bits, UUIDs and tag 23, its `fromBase64` and `toBase64`, for
+COSE keys and the tags of base64, and `getFloat16` and `setFloat16` of `DataView`, for 16-bit floats.
 
 Only dates without a time, tags 100 and 1004, need more: `Temporal`, which Chrome has from 144, Firefox
 from 139 and Safari from 27.3.
@@ -85,7 +85,7 @@ from 139 and Safari from 27.3.
 - [Decoding](./docs/decoding.md): decode documents, sequences and streams
 - [Reading atoms](./docs/reading_atoms.md): read your own data structure, item by item,
   or choose what decoding builds
-- [Tags](./docs/tags.md): write and read dates, bignums, URLs, UUIDs, sets, maps with text keys, typed arrays and embedded CBOR
+- [Tags](./docs/tags.md): write and read dates, bignums, URLs, UUIDs, base64, sets, maps with text keys, typed arrays and embedded CBOR
 - [COSE](./docs/cose.md): signed messages, messages with a MAC, encrypted messages, tokens, and keys
 - [Diagnostics](./docs/diagnostics.md): print CBOR for people to read, in a terminal or browser
 

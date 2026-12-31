@@ -459,6 +459,115 @@ const rtag_uuid = v => 16 === _need_bytes(v).length
 
 
 //////////////////////////////////////////////////////
+// Tags 21, 22 and 23: bytes, expected as text later (RFC 8949 §3.4.5.2)
+
+/**
+ * Tag 21: bytes that a converter to JSON should write as base64url, without padding. They are
+ * written as bytes, not copied, as with `bytes`.
+ *
+ *     tag_base64url(Uint8Array.of(1, 2))    // d5 42 01 02
+ *
+ * The tag may also be around another item, for all the byte strings in it: write that as
+ * `[tag(21), array(list, bytes)]`. For text that is base64url already, see `tag_base64url_text`.
+ * @param {Uint8Array | ArrayBuffer | DataView} v
+ * @returns {CBOR_Atom}
+ * @throws {TypeError} for anything else, also for a string
+ */
+const tag_base64url = v => [0xd5, bytes(v)]
+
+/**
+ * Tag 22: as `tag_base64url`, but expected as base64, with padding. For text that is base64
+ * already, see `tag_base64_text`.
+ * @param {Uint8Array | ArrayBuffer | DataView} v
+ * @returns {CBOR_Atom}
+ * @throws {TypeError} for anything else, also for a string
+ */
+const tag_base64 = v => [0xd6, bytes(v)]
+
+/**
+ * Tag 23: as `tag_base64url`, but expected as base16, which is uppercase hex. There is no tag
+ * for text that is hex already.
+ * @param {Uint8Array | ArrayBuffer | DataView} v
+ * @returns {CBOR_Atom}
+ * @throws {TypeError} for anything else, also for a string
+ */
+const tag_base16 = v => [0xd7, bytes(v)]
+
+const _b64url = /** @type {const} */ ({alphabet: 'base64url', omitPadding: true})
+
+/**
+ * Text that tag 21 expects for its content: base64url, without padding. Only for a byte
+ * string: around another item the tag is for the byte strings in it, but this does not look
+ * for those. Not in `lut_basic`, but in `lut_byte_encodings`. Requires
+ * `Uint8Array.prototype.toBase64`.
+ * @param {Uint8Array} v
+ * @returns {string}
+ * @throws {TypeError} when `v` is not a Uint8Array, such as an array or map of them
+ */
+const rtag_base64url = v => _need_bytes(v).toBase64(_b64url)
+
+/**
+ * Text that tag 22 expects for its content: base64, with padding. Otherwise as `rtag_base64url`.
+ * @param {Uint8Array} v
+ * @returns {string}
+ * @throws {TypeError} when `v` is not a Uint8Array, such as an array or map of them
+ */
+const rtag_base64 = v => _need_bytes(v).toBase64()
+
+/**
+ * Text that tag 23 expects for its content: hex, in uppercase. Otherwise as `rtag_base64url`,
+ * but requires `Uint8Array.prototype.toHex`.
+ * @param {Uint8Array} v
+ * @returns {string}
+ * @throws {TypeError} when `v` is not a Uint8Array, such as an array or map of them
+ */
+const rtag_base16 = v => _need_bytes(v).toHex().toUpperCase()
+
+
+//////////////////////////////////////////////////////
+// Tags 33 and 34: text that is base64url or base64 (RFC 8949 §3.4.5.3)
+
+/**
+ * Tag 33: text that is base64url already, without padding. Written as-is, unchecked. To write
+ * bytes, `tag_base64url` is smaller.
+ * @param {string} v
+ * @returns {CBOR_Atom}
+ */
+const tag_base64url_text = v => [0xd8, 33, text(v)]
+
+/**
+ * Bytes from the content of tag 33: base64url, as `Uint8Array.fromBase64` reads it, which this
+ * requires. That accepts some text that RFC 8949 calls invalid: with spaces or line breaks, with
+ * padding, or with padding bits that are not 0. So different texts may give the same bytes. Not
+ * in `lut_basic`, but in `lut_byte_encodings`.
+ * @param {string} v
+ * @returns {Uint8Array}
+ * @throws {TypeError} when `v` is not a string
+ * @throws {SyntaxError} for characters outside the alphabet, a last block of 1 character, and
+ *   padding of the wrong length
+ */
+const rtag_base64url_text = v => U8.fromBase64(v, _b64url)
+
+/**
+ * Tag 34: text that is base64 already, with padding. Written as-is, unchecked. To write bytes,
+ * `tag_base64` is smaller.
+ * @param {string} v
+ * @returns {CBOR_Atom}
+ */
+const tag_base64_text = v => [0xd8, 34, text(v)]
+
+/**
+ * Bytes from the content of tag 34: base64, otherwise as `rtag_base64url_text`. Here it is
+ * missing padding that is accepted, though not valid.
+ * @param {string} v
+ * @returns {Uint8Array}
+ * @throws {TypeError} when `v` is not a string
+ * @throws {SyntaxError} as `rtag_base64url_text`
+ */
+const rtag_base64_text = v => U8.fromBase64(v)
+
+
+//////////////////////////////////////////////////////
 // Tags 64..87: typed arrays (RFC 8746)
 
 /**
@@ -526,7 +635,8 @@ function rtag_typed_array(u8buf, n) {
 /**
  * Decoders of the small tags, for `by_tag`: dates with a time, bignums, URIs, sets and maps
  * with text keys. Not `rtag_cbor`, for tag 24, `rtag_uuid`, for 37, nor `rtag_cbor_seq`, for
- * 63: add them as `[[24, rtag_cbor]]`. Nor `lut_date`, which needs `Temporal`.
+ * 63: add them as `[[24, rtag_cbor]]`. Nor `lut_date`, which needs `Temporal`, nor
+ * `lut_byte_encodings`.
  * @type {CBOR_TagTable}
  */
 const lut_basic = [
@@ -546,6 +656,20 @@ const lut_basic = [
 const lut_date = [
   [100, rtag_date_epoch],
   [1004, rtag_date_str],
+]
+
+/**
+ * Decoders of base64url, base64 and base16, for `by_tag`: 21, 22 and 23 give text, and 33 and
+ * 34 bytes. Apart from `lut_basic`, and not in `as_tag_common`, so `decode` leaves these tags
+ * as they are.
+ * @type {CBOR_TagTable}
+ */
+const lut_byte_encodings = [
+  [21, rtag_base64url],
+  [22, rtag_base64],
+  [23, rtag_base16],
+  [33, rtag_base64url_text],
+  [34, rtag_base64_text],
 ]
 
 /**
@@ -627,7 +751,10 @@ const as_tag_common = /* @__PURE__ */ by_tag(lut_basic, lut_typed_array)
 export {
   bigtag,
 
-  lut_basic, lut_date, lut_typed_array,
+  lut_basic, lut_date,
+  lut_byte_encodings,
+  lut_typed_array,
+
   Tag, tag_any, by_tag, as_tag_common,
 
   tag_dt_str, rtag_dt_str,
@@ -642,5 +769,10 @@ export {
   tag_self_describe, rtag_self_describe,
   tag_uri, rtag_uri,
   tag_uuid, rtag_uuid,
+  tag_base64url, rtag_base64url,
+  tag_base64, rtag_base64,
+  tag_base16, rtag_base16,
+  tag_base64url_text, rtag_base64url_text,
+  tag_base64_text, rtag_base64_text,
   tag_typed_array, rtag_typed_array,
 }
