@@ -19,7 +19,7 @@ let u8 = encode({a: [1, true]})   // d9 01 13 a1 61 61 82 01 f5
 decode(u8)                        // {a: [1, true]}
 ```
 
-Plain objects, dates, URLs, typed arrays and large BigInts are written with a
+Plain objects, sets, dates, URLs and typed arrays are written with a
 [tag](./docs/tags.md), and come back as what they were. Maps without a tag decode to `Map`. A tag
 that `decode` does not know, or whose content is bad, [stays a `Tag`](./docs/decoding.md#tags).
 
@@ -39,9 +39,9 @@ flat_bytes(map([[1, 'a'], [2, 'b']], int, text))   // a2 01 61 61 02 61 62
 | import | for |
 |---|---|
 | `cbor-atoms` | `encode` and `decode`, and the modules below, except COSE, as `encoder`, `decoder`, `decoder_streams`, `tags` and `diag` |
-| `cbor-atoms/encoder.js` | `encode` for any value, with dates, URLs, typed arrays and large BigInts |
-| `cbor-atoms/encoder_core.js` | atoms, and a smaller `encode` without specific tags, but that of plain objects |
-| `cbor-atoms/decoder.js` | `decode` and `iter_decode` for any document, with tags for dates, URLs, typed arrays, large BigInts, sets, maps and objects converted to those; and all of `decoder_core.js` and `tags.js` |
+| `cbor-atoms/encoder.js` | `encode` for any value, with sets, dates, URLs and typed arrays |
+| `cbor-atoms/encoder_core.js` | atoms, and a smaller `encode` without specific tags |
+| `cbor-atoms/decoder.js` | `decode` and `iter_decode` for any document, with tags for dates, URLs, typed arrays, sets, maps and objects converted to those; and all of `decoder_core.js`, and the decoders of those tags |
 | `cbor-atoms/decoder_core.js` | atoms for reading data of a known shape, parts of any shape, and whole documents with a reader you choose |
 | `cbor-atoms/decoder_streams.js` | `iter_docs` decodes the documents in a [stream](./docs/decoding.md#streams) of bytes; `iter_atoms` regroups it into whole atoms |
 | `cbor-atoms/tags.js` | the encoder and the decoder of each [common tag](./docs/tags.md): dates, bignums, embedded CBOR, URLs, UUIDs, base64, sets, maps, maps with text keys, typed arrays |

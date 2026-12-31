@@ -5,7 +5,8 @@ import * as assert from '../assert.js'
 import { slow } from '../harness.js'
 import { cat, from_hex, hex_bytes, utf8_text, array, map, tag, bytes_, map_, array_, DUPS_INSIDE, deep_around } from '../cbor.js'
 import { encode, flat_bytes, bytes, int } from '../../src/encoder_core.js'
-import { decode_with, r_any, r_any_std, by_tag, lut_basic, Tag } from '../../src/decoder.js'
+import { decode, decode_with, r_any, r_any_std, by_tag, lut_basic, Tag } from '../../src/decoder.js'
+import { rtag_bignum } from '../../src/tags.js'
 import { tag_cose_mac0, rtag_cose_mac0, cose_mac0, cose_verify_mac0 } from '../../src/cose/tag_17_COSE_Mac0.js'
 import { tag_cose_sign1, rtag_cose_sign1, cose_sign1, cose_verify1 } from '../../src/cose/tag_18_COSE_Sign1.js'
 
@@ -129,10 +130,10 @@ export const headers_given = for_each(({ n, context, create, verify }) => ({
     assert.equal((await verify(alg, KEY, changed('B'))).unprotected.get(5), 'CBBB')
   },
   async 'values that are not simple need fn'() {
-    const alg = fake(), opts = { protected: [['o', new Map([['a', [1, true]]])]], unprotected: [[33, [KID, KID]]] }
+    const alg = fake(), opts = { protected: [['o', { a: [1, true] }]], unprotected: [[33, [KID, KID]]] }
     await rejects(create(alg, KEY, PAYLOAD, opts), 'TypeError')
     const res = await verify(alg, KEY, await create(alg, KEY, PAYLOAD, { ...opts, fn: encode.enc }))
-    assert.expect(res.protected.get('o'), new Map([['a', [1, true]]]))
+    assert.expect(res.protected.get('o'), new Map([['a', [1, true]]])) // no tag for the object
     assert.expect(res.unprotected.get(33), [KID, KID])
   },
   async 'what verifying refuses is not created, and nothing is signed'() {
@@ -426,6 +427,12 @@ export const converters = for_each(kind => ({
       assert.bytes(kind.tag_x(kind.rtag(decode_with(r_any_std, u8).body)), assert.hex(u8))
     }
   },
+  'a duplicate label in tag 275, which decode leaves as it is, is refused'() {
+    for (const content of ['81a209010902', 'a1a20901090201', 'a20901' + '0902']) {
+      const unprot = map(99, tag(275, from_hex(content)))
+      assert.equal(assert.throws(() => kind.rtag(decode(message(kind, { unprot })).body), RangeError).message, 'cose: duplicate label')
+    }
+  },
   'duplicate labels throw RangeError from every reader, however deep'() {
     for (const r of [r_any, r_any_std]) for (const unprot of [map(4, 1, 4, 2), ...DUPS_INSIDE.map(v => map(15, v))]) {
       const z = decode_with(r, message(kind, { unprot })), err = assert.throws(() => kind.rtag(z.body), RangeError)
@@ -435,17 +442,18 @@ export const converters = for_each(kind => ({
     }
   },
   'a label that is a bignum of up to 54 bits throws TypeError, but not a large integer'() {
+    const r_bignums = r_any.with({ tag: by_tag(lut_basic, [[2, rtag_bignum], [3, rtag_bignum]]) })
     const range = ['c24101', 'c24104', 'c240', 'c34103', 'c2471fffffffffffff', 'c3471fffffffffffff']
-    for (const r of [r_any, r_any_std]) {
+    for (const r of [r_any, r_any_std, r_bignums]) {
       for (const h of range) for (const more of [[], [4, 1]])
         assert.throws(() => kind.rtag(decode_with(r, message(kind, { unprot: map(...more, from_hex(h), 1) })).body), TypeError, h)
       const unprot = map(from_hex('1b0020000000000000'), 1, from_hex('3b0020000000000000'), 2, from_hex('3b001fffffffffffff'), 3, from_hex('1b001fffffffffffff'), 4)
       assert.equal([...kind.rtag(decode_with(r, message(kind, { unprot })).body).unprotected.keys()].join(), '9007199254740992,-9007199254740993,-9007199254740992,9007199254740991')
     }
-    // a larger bignum is the same as that integer after `decode`, but a tag from r_any_std
+    // a larger bignum is the same as that integer from a reader that converts it, but else a tag
     const u8 = message(kind, { unprot: map(from_hex('c24720000000000000'), 1) })
-    assert.equal([...kind.rtag(decode_with(r_any, u8).body).unprotected.keys()].join(), '9007199254740992')
-    assert.throws(() => kind.rtag(decode_with(r_any_std, u8).body), TypeError)
+    assert.equal([...kind.rtag(decode_with(r_bignums, u8).body).unprotected.keys()].join(), '9007199254740992')
+    for (const r of [r_any, r_any_std]) assert.throws(() => kind.rtag(decode_with(r, u8).body), TypeError)
   },
   'a value that contains itself is taken as it is'() {
     const loop = [new Map()], good = decode_with(r_any_std, message(kind)).body
@@ -465,6 +473,7 @@ export const converters = for_each(kind => ({
       ...[undefined, false, 0, 'a', [PAYLOAD]].map(x => [good[0], good[1], x, good[3]]),
     ]) assert.throws(() => kind.rtag(v), TypeError, `${assert.show(v)} should throw TypeError`)
     assert.throws(() => kind.rtag(good.with(1, { 4: 1 })), TypeError)
+    assert.throws(() => kind.rtag(good.with(1, decode_with(r_any_std, from_hex('81e5')))), TypeError) // a simple value is no pair
   },
   'tag_cose_* takes other header values with an encoder, and else throws'() {
     const parts = { protected_bytes: from_hex('a10120'), unprotected: new Map([[33, [KID, KID]]]), unverified: PAYLOAD, [kind.field]: KEY }

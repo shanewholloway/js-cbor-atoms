@@ -20,10 +20,11 @@ decode(Uint8Array.of(0x82, 1, 2))              // [1, 2]
 | text string | string |
 | array | array |
 | map | `Map`, with an [`as_obj()`](#maps-as-objects), and [`dups`](#duplicate-keys) when a key is repeated |
-| [common tag](./tags.md) | what it stands for: a `Date`, `URL`, large `BigInt`, `Set`, `Map`, object or typed array |
+| [common tag](./tags.md) | what it stands for: a `Date`, `URL`, `Set`, `Map`, object or typed array |
+| bignum, tag 2 or 3 | [`Tag`](#tags), unless you [add its decoder](./tags.md#bignums) |
 | other tag, [directly nested](./tags.md#nested-tags), or bad content | [`Tag`](#tags), with its number as `tag`, and its content as `body` |
 | false, true, null, undefined | the same |
-| unassigned simple value | `['simple', n]` |
+| unassigned simple value | [`Simple`](#simple-values), with its number as `simple` |
 
 ## Tags
 
@@ -82,9 +83,24 @@ input's bytes, or reuse its buffer, while you use what was decoded from it. Call
 without keeping the whole input in memory. If you need its `buffer`, use its
 `byteOffset` and `byteLength` too.
 
+## Simple values
+
+A simple value is a number, 0 to 255, that stands for a value of its own. Only false, true, null and
+undefined have a meaning. Any other is a `Simple`, with that number, and `encode` writes it again:
+
+```js
+import { encode } from 'cbor-atoms/encoder_core.js'
+import { decode, Simple } from 'cbor-atoms/decoder.js'
+
+let v = decode(Uint8Array.of(0xe5))
+v instanceof Simple   // true
+v.simple              // 5
+encode(v)             // e5
+```
+
 ## Maps as objects
 
-`encode` writes a plain object in [tag 275](./tags.md#maps-with-text-keys), so it comes back as one. A
+`encode` of `encoder.js` writes a plain object in [tag 275](./tags.md#maps-with-text-keys), so it comes back as one. A
 map without a tag always decodes to a `Map`, at every level. Its `as_obj()` gives an object. That
 converts only this map, and leaves the maps inside it:
 
@@ -286,7 +302,7 @@ for await (let [is_cbor, u8] of iter_atoms(source))
 - Bad content of a tag is not refused: see [Tags](#tags).
 - Duplicate map keys are not refused: see [Duplicate keys](#duplicate-keys).
 - Limit the size of input that you don't trust. The keys of a map can be chosen so that a `Map` is slow
-  to build, bignums most of all in V8, the engine of Node.js and Chrome: 1 MB of them took 22 seconds.
+  to build, bignums most of all, if you [convert them](./tags.md#bignums), in V8, the engine of Node.js and Chrome: 1 MB of them took 22 seconds.
 
 To see what is in a document, also a malformed one, print it with
 [`diag`](./diagnostics.md).

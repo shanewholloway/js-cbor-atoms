@@ -3,11 +3,11 @@ import vectors from '../vectors/appendix_a.json' with {type: 'json'}
 import * as assert from '../assert.js'
 import { expect } from '../assert.js'
 import { from_hex } from '../cbor.js'
-import { encode, flat_bytes, map } from '../../src/encoder_core.js'
+import { encode, flat_bytes, map, tag } from '../../src/encoder_core.js'
 import { encode_tagged as encode_tags } from '../../src/encoder.js'
 import decode_map, {
   decode, decode_with, iter_decode, iter_decode_with, cbor_cursor, r_any, r_any_std,
-  r_head, r_int, r_text, r_array, r_map, r_pairs, r_skip, as_map, as_obj, Tag, bigtag,
+  r_head, r_int, r_text, r_array, r_map, r_pairs, r_skip, as_map, as_obj, Tag, Simple,
 } from '../../src/decoder.js'
 
 // Read every document with the iterator
@@ -38,15 +38,15 @@ const rejects = (...hexes) => Object.fromEntries(hexes.map(h => [h, () => {
 const VALUES = {
   '1bffffffffffffffff': 2n ** 64n - 1n,
   '3bffffffffffffffff': -(2n ** 64n),
-  'c249010000000000000000': 2n ** 64n,
-  'c349010000000000000000': -1n - 2n ** 64n,
+  'c249010000000000000000': new Tag(2, U8(1, 0, 0, 0, 0, 0, 0, 0, 0)),
+  'c349010000000000000000': new Tag(3, U8(1, 0, 0, 0, 0, 0, 0, 0, 0)),
   'f97c00': Infinity, 'fa7f800000': Infinity, 'fb7ff0000000000000': Infinity,
   'f9fc00': -Infinity, 'faff800000': -Infinity, 'fbfff0000000000000': -Infinity,
   'f97e00': NaN, 'fa7fc00000': NaN, 'fb7ff8000000000000': NaN,
   'f98000': -0, // the upstream JSON drops the sign
   'f7': undefined,
-  'f0': ['simple', 16],
-  'f8ff': ['simple', 255],
+  'f0': new Simple(16),
+  'f8ff': new Simple(255),
   'c074323031332d30332d32315432303a30343a30305a': new Date('2013-03-21T20:04:00Z'),
   'c11a514b67b0': new Date(1363896240000),
   'c1fb41d452d9ec200000': new Date(1363896240500),
@@ -121,7 +121,7 @@ export const tags_and_specials = cases({
   'da0001000000': new Tag(65536, 0),
   'db000000000000000600': new Tag(6, 0), 'db000000000000000105': new Date(5000),
   'dbffffffffffffffff00': new Tag(2n ** 64n - 1n, 0),
-  'e0': ['simple', 0], 'f3': ['simple', 19], 'f820': ['simple', 32],
+  'e0': new Simple(0), 'f3': new Simple(19), 'f820': new Simple(32),
 })
 
 
@@ -304,13 +304,13 @@ export const underflow = {
 const one = res => r_any_std.with(res)
 
 const BAD_TAGS = {
-  'c06662616e616e61': RangeError, 'c001': RangeError, // 'banana', and an integer, as a date
-  'c16161': TypeError, 'c1f97e00': RangeError, 'c26161': TypeError,
+  'c06662616e616e61': RangeError, 'c001': TypeError, // 'banana', and an integer, as a date
+  'c16161': TypeError, 'c1f97e00': RangeError,
   'd8206161': TypeError, 'd8411a05f5e100': TypeError, 'd84143010203': RangeError,
 }
 export const tags = {
   'common tags are converted by decode, iter_decode and r_any'() {
-    const v = [new Date(1500), new URL('http://a.example/'), 2n ** 70n, -(2n ** 70n), Float32Array.of(1.5), Uint8Array.of(1)]
+    const v = [new Date(1500), new URL('http://a.example/'), 2n ** 60n, new Set([1]), Float32Array.of(1.5), Uint8Array.of(1)]
     const u8 = encode_tags(v)
     for (const got of [decode(u8), decode_with(r_any, u8), ...iter_decode(u8)]) expect(got, v)
     expect(decode(encode_tags({ a: { b: new Date(0) } })), { a: { b: new Date(0) } })
@@ -346,7 +346,7 @@ export const tags = {
       'a201020103', 'a2616101616102', 'bfff', 'c100', 'c0f6', 'd82061' + '61', 'd9010280', 'd90103a0', 'd90113a0', 'd90113a10102', 'c1fb7ff8000000000000', 'c600',
       'e0', 'f820', 'f4', 'f6', 'f7', 'f97c00', 'f97e00', 'fb7fefffffffffffff']
     for (const n of [...Array(300).keys(), 1004, 55799, 2n ** 64n - 1n]) for (const item of items) {
-      const u8 = flat_bytes(bigtag(n), from_hex(item))
+      const u8 = flat_bytes(tag(n), from_hex(item))
       const v = decode(u8)
       if (v instanceof Tag) assert.equal(v.tag, n)
     }

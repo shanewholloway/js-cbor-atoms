@@ -86,7 +86,7 @@ function _unique(z) {
  * are checked as `cwt_claims` does, but not whether the values make sense.
  * @param {CWT_NewClaims} claims `others` must not have the labels of claims with a name, 1 to 7
  * @param {(v: any) => CBOR_Atom} [fn] encoder for the values of `others`; the default is only for
- *   bytes, text and integers. For any value, use `encode.enc`
+ *   bytes, text and integers. For any value, use `encode.enc` of encoder_core.js
  * @returns {Uint8Array}
  * @throws {TypeError} for a claim or label of the wrong type, undefined included
  * @throws {RangeError} without `exp`, unless it is null; for a time that is not finite, a name

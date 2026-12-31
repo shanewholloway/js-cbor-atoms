@@ -4,10 +4,11 @@
 import * as assert from '../assert.js'
 import { cat, from_hex, hex_bytes, utf8_text, array, map, tag, DUPS_INSIDE } from '../cbor.js'
 import { flat_bytes, bytes, int } from '../../src/encoder_core.js'
-import { decode_with, r_any, r_any_std, as_obj } from '../../src/decoder.js'
+import { decode_with, r_any, r_any_std, as_obj, by_tag, lut_basic, lut_typed_array } from '../../src/decoder.js'
+import { rtag_bignum } from '../../src/tags.js'
 import { jwk_from_cose_key, jwks_from_cose_key_set, cose_key_from_jwk } from '../../src/cose/cose_key.js'
 
-const READERS = { r_any, r_any_std }
+const READERS = { r_any, r_any_std, r_bignums: r_any.with({ tag: by_tag(lut_basic, lut_typed_array, [[2, rtag_bignum], [3, rtag_bignum]]) }) }
 
 /** `size` bytes that start at `n`, so that each field has others, none starting with zero. */
 const fill = (n, size) => Uint8Array.from({ length: size }, (_, i) => (n + i * 7) % 255 + 1)
@@ -179,7 +180,7 @@ export const secrets = {
       }
     }
   },
-  // a label is an integer, not a bignum: `decode` gives -4n for one, which is not the label -4
+  // a label is an integer, not a bignum: a reader that converts it gives -4n for one, which is not the label -4
   'under a label that is a bignum, is not a key'() {
     const { cose, jwk } = pub('P-256'), k = cat(bytes(fill(9, 32)))
     const entries = [...cose].flat().map(value), secret = (...label) => map(...entries, cat(...label), k)
@@ -342,6 +343,14 @@ export const types_and_curves = {
 }
 
 export const maps = {
+  'a key in tag 275 is refused, but not the set that it is in'() {
+    const { cose, jwk } = pub('P-256'), entries = array(...[...cose].map(([k, v]) => array(value(k), value(v))))
+    for (const [name, r] of Object.entries(READERS)) for (const content of [encoded(cose), entries, map(encoded(cose), 1), array(encoded(cose))]) {
+      const u8 = tag(275, content)
+      refused(() => jwk_from_cose_key(decode_with(r, u8)), 'TypeError')
+      assert.expect(jwks_from_cose_key_set(decode_with(r, array(u8, encoded(cose)))).map(z => z.jwk), [jwk], name)
+    }
+  },
   'duplicate labels, when the reader keeps them'() {
     const { cose } = pub('P-256')
     for (const [k, v] of [...cose, [2, KID], [99, 1], ['x', 1]]) {

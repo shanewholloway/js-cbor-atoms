@@ -56,7 +56,7 @@ const _enc_structure = (prot, aad) => flat_bytes(h_arr3, text('Encrypt0'), bytes
  * With `ciphertext` null, it is detached. Nothing is checked but the types.
  * @param {{protected_bytes: COSE_Bytes, unprotected: COSE_Headers | [any, any][], ciphertext: COSE_Bytes | null}} z
  * @param {(v: any) => CBOR_Atom} [fn] encoder for the values of `unprotected`; the default is
- *   only for bytes, text and integers. For any value, use `encode.enc`
+ *   only for bytes, text and integers. For any value, use `encode.enc` of encoder_core.js
  * @returns {CBOR_Atom}
  * @throws {TypeError} for a part of the wrong type, and a header value that `fn` does not support
  * @throws {RangeError} for duplicate labels

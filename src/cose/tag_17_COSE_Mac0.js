@@ -20,7 +20,7 @@ import { cose_atoms, cose_parts, cose_create, cose_check } from './cose_common.j
  * `unverified` null, the content is detached. Nothing is checked but the types.
  * @param {{protected_bytes: COSE_Bytes, unprotected: COSE_Headers | [any, any][], unverified: COSE_Bytes | null, mac: COSE_Bytes}} z
  * @param {(v: any) => CBOR_Atom} [fn] encoder for the values of `unprotected`; the default is
- *   only for bytes, text and integers. For any value, use `encode.enc`
+ *   only for bytes, text and integers. For any value, use `encode.enc` of encoder_core.js
  * @returns {CBOR_Atom}
  * @throws {TypeError} for a part of the wrong type, and a header value that `fn` does not support
  * @throws {RangeError} for duplicate labels

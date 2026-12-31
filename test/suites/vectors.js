@@ -11,7 +11,7 @@ import {
   v_bytes0, v_text0, h_arr0, h_map0,
   inf, pos_inf, neg_inf, nan,
 } from '../../src/encoder_core.js'
-import { tag_bignum } from '../../src/encoder.js'
+import { tag_bignum } from '../../src/tags.js'
 import {
   cat, from_hex, hex_bytes, utf8_text, array, map, tag, raw_simple,
   bytes_, text_, array_, map_,

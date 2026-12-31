@@ -187,7 +187,7 @@ const hex_of = (u8, max=Infinity, sep='') =>
 function show({ kind, v }, max=Infinity) {
   if ('text' === kind) return JSON.stringify(v.length > max ? v.slice(0, max) + '…' : v)
   if ('bytes' === kind) return `h'${hex_of(v, max)}'`
-  if ('simple' === kind) return `simple(${v[1]})`
+  if ('simple' === kind) return `simple(${v.simple})`
   return Object.is(v, -0) ? '-0' : String(v)
 }
 

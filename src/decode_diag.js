@@ -296,7 +296,7 @@ function _item(u8, i, opts) {
         put('number', _float(v))
       }
       else if (3 === m) put('text', _safe(JSON.stringify(v)))
-      else if (7 === m) put('literal', `simple(${v[1]})`)
+      else if (7 === m) put('literal', `simple(${v.simple})`)
       else put(LITERAL === m ? 'literal' : 'number', `${v}`)
       put('encoding', enc)
     }

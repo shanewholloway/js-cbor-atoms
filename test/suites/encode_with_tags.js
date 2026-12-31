@@ -6,11 +6,12 @@ import { skip } from '../harness.js'
 import * as lean from '../../src/encoder_core.js'
 import * as tagged from '../../src/encoder.js'
 import {
-  encode, bind_encoder, by_typenames, tag_bignum, bigtag, flat_bytes, int, text, v_null,
-  tag_date_str, tag_date_epoch, tag_cbor_seq, tag_set, tag_map, tag_text_map, tag_uuid,
-  tag_base64url, tag_base64, tag_base16, tag_base64url_text, tag_base64_text, array, bytes, tag,
-  tag_dt_str, tag_dt_epoch, tag_cbor, tag_uri, tag_self_describe, tag_typed_array,
+  encode, bind_encoder, by_typenames, flat_bytes, int, text, v_null,
+  tag_set, tag_map, tag_text_map, array, bytes, tag,
+  tag_dt_str, tag_dt_epoch, tag_uri, tag_typed_array,
 } from '../../src/encoder.js'
+import { tag_bignum, tag_date_str, tag_date_epoch, tag_cbor_seq, tag_uuid, tag_base64url, tag_base64, tag_base16, tag_base64url_text, tag_base64_text, tag_cbor, tag_self_describe } from '../../src/tags.js'
+import { decode, decode_with, r_any_std } from '../../src/decoder.js'
 
 // [label, () => value, expected hex] -> { 'label -> hex': test }
 const table = rows => Object.fromEntries(rows.map(([label, value, hex]) =>
@@ -34,8 +35,13 @@ export const superset = {
     assert.equal(tagged.encode_tagged, encode)
     assert.equal(tagged.default, encode)
   },
-  'encoder_core.js exports no specific tags but 275, for plain objects': () =>
-    assert.equal(Object.keys(lean).filter(k => /^tag_|^big(num|tag)$/.test(k)).join(), 'tag_text_map'),
+  'encoder_core.js exports no specific tags, only tag_any': () =>
+    assert.equal(Object.keys(lean).filter(k => /^tag_|^big(num|tag)$/.test(k)).join(), 'tag_any'),
+  'encode of encoder_core.js writes no tag that r_any_std would give as a Tag'() {
+    const v = { a: { b: [Object.create(null)] } }
+    assert.expect(decode_with(r_any_std, lean.encode(v)), new Map([['a', new Map([['b', [new Map()]]])]]))
+    assert.expect(decode(encode(v)), { a: { b: [{}] } })
+  },
   'by_typenames has only typeof kinds, and obj_types'() {
     const kinds = ['boolean', 'number', 'bigint', 'string', 'object', 'function', 'symbol', 'undefined']
     for (const m of [lean, tagged]) {
@@ -129,17 +135,19 @@ export const tag_helpers = {
     for (const v of [new DataView(new ArrayBuffer(1)), new ArrayBuffer(1), [1], null, undefined])
       assert.throws(() => tag_typed_array(v), TypeError)
   },
-  'bigtag(1n) and bigtag(2n**64n-1n)'() {
-    assert.bytes(bigtag(1n), 'c1')
-    assert.bytes(bigtag(2n ** 64n - 1n), 'dbffffffffffffffff')
+  'tag(1n) and tag(2n**64n-1n)'() {
+    assert.bytes(tag(1n), 'c1')
+    assert.bytes(tag(2n ** 64n - 1n), 'dbffffffffffffffff')
   },
-  'bigtag gives the same for a number as for a BigInt'() {
+  'tag gives the same for a number as for a BigInt'() {
     for (const n of [0, 23, 24, 0xff, 0x100, 0xffff, 0x10000, 0xffffffff, 2 ** 32, Number.MAX_SAFE_INTEGER])
-      assert.bytes(bigtag(n), assert.hex(flat_bytes(bigtag(BigInt(n)))))
+      assert.bytes(tag(n), assert.hex(flat_bytes(tag(BigInt(n)))))
   },
-  'bigtag(2n**64n) throws RangeError': () => {
-    for (const n of [2n ** 64n, 2 ** 64]) assert.throws(() => bigtag(n), RangeError)
+  'tag of a number that is no tag number throws RangeError': () => {
+    for (const n of [2n ** 64n, 2 ** 64, -1, -1n, -(2n ** 64n), -0.5, 0.5, 1.5, 65536.5, 2 ** 32 + 0.5, NaN, Infinity, -Infinity])
+      assert.throws(() => tag(n), RangeError, String(n))
   },
+  'tag(-0) is 0': () => assert.bytes(tag(-0), 'c0'),
 }
 
 // tag_bignum(): preferred serialization -- major type 0/1 when the value fits a
@@ -164,11 +172,19 @@ export const bignum_encoding = Object.fromEntries([
 //////////////////////////////////////////////////////
 // encode()
 
-export const bigints = table([
-  ['2n**64n (tag 2)', () => 2n ** 64n, 'c249010000000000000000'],
-  ['-(2n**64n)-1n (tag 3)', () => -(2n ** 64n) - 1n, 'c349010000000000000000'],
-  ['[Object(2n**64n)] (boxed, nested)', () => [Object(2n ** 64n)], '81c249010000000000000000'],
-])
+export const bigints = {
+  'beyond 64 bits throws RangeError, as from encoder_core.js'() {
+    for (const enc of [encode, lean.encode])
+      for (const v of [2n ** 64n, -(2n ** 64n) - 1n, [Object(2n ** 64n)]]) assert.throws(() => enc(v), RangeError)
+  },
+  'any size, with tag_bignum for bigint'() {
+    for (const m of [tagged, lean]) {
+      const enc = m.bind_encoder({ __proto__: m.by_typenames, bigint: tag_bignum })
+      for (const [v, hex] of [[2n ** 64n, 'c249010000000000000000'], [-(2n ** 64n) - 1n, 'c349010000000000000000'],
+        [[Object(2n ** 64n)], '81c249010000000000000000'], [2n ** 64n - 1n, '1bffffffffffffffff']]) assert.bytes(enc(v), hex)
+    }
+  },
+}
 
 // Tag 0: RFC 3339 string via Date#toISOString (millisecond precision, UTC)
 export const dates = table([
@@ -252,8 +268,8 @@ export const proto_overrides = {
     assert.throws(() => epoch_dates(cyc), TypeError)
   },
   'overriding another kind keeps the tags': () =>
-    assert.bytes(bind_encoder({ __proto__: by_typenames, number: () => v_null })([1, Int8Array.of(1), 2n ** 64n]),
-      '83f6d8484101c249010000000000000000'),
+    assert.bytes(bind_encoder({ __proto__: by_typenames, number: () => v_null })([1, Int8Array.of(1), 2n]),
+      '83f6d848410102'),
   'obj_types extends the tagged types'() {
     const encode = bind_encoder({
       __proto__: by_typenames, obj_types: [...tagged.obj_types, [Date, tag_dt_epoch]],

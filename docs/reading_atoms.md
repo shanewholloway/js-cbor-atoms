@@ -199,7 +199,7 @@ then builds atoms, without an error, and `bytes` throws `TypeError`. Write `text
 and `bytes: as_bytes`.
 
 These may return anything but a function. Other items are always read as the values that
-`decode` gives, such as `['simple', n]` for an unassigned simple value.
+`decode` gives, such as a [`Simple`](./decoding.md#simple-values) for an unassigned simple value.
 
 `open` is for watching, not building. `z` is the array that the content will be added to, still
 empty; for a map, that is of `[key, value]` pairs. `i1` is where the header ends, and `m` the major type:

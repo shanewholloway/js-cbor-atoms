@@ -4,7 +4,7 @@ import * as assert from '../assert.js'
 import { slow } from '../harness.js'
 import { cat, from_hex, hex_bytes, utf8_text, array, map, tag, map_, text_, DUPS_INSIDE, deep_around } from '../cbor.js'
 import { encode } from '../../src/encoder.js'
-import { flat_bytes, int, f16, f64, bytes } from '../../src/encoder_core.js'
+import { encode as core_encode, flat_bytes, int, f16, f64, bytes } from '../../src/encoder_core.js'
 import { decode, Tag } from '../../src/decoder.js'
 import { cwt_payload, cwt_claims, tag_cwt, untag_cwt } from '../../src/cose/tag_61_CWT.js'
 
@@ -47,6 +47,7 @@ export const payload = {
     refused(() => cwt_payload({ exp: 1, others }), 'TypeError')
     assert.bytes(cwt_payload({ exp: 1, others }, encode.enc), assert.hex(map(4, 1, 8, map(t('a'), array(0xf5)))))
     assert.bytes(cwt_payload({ exp: 1, others: [[8, { a: [true] }]] }, encode.enc), 'a2040108d90113a1616181f5') // an object has tag 275
+    assert.bytes(cwt_payload({ exp: 1, others: [[8, { a: [true] }]] }, core_encode.enc), 'a2040108a1616181f5')
   },
   'exp is required, unless it is null'() {
     const message = 'exp is missing: use null for a token that never expires'

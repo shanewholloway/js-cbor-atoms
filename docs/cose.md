@@ -107,7 +107,7 @@ To create, `options` may have:
 [registry of COSE headers][headers]:
 
 ```js
-import { encode } from 'cbor-atoms/encoder.js'
+import { encode } from 'cbor-atoms/encoder_core.js'
 
 let u8 = await cose_sign1(Ed25519, privateKey, payload, {
   protected: [[3, 'application/cbor'], ['use', new Map([['test', true]])]], // 3 is the content type
@@ -117,10 +117,11 @@ let u8 = await cose_sign1(Ed25519, privateKey, payload, {
 let headers = (await cose_verify1(Ed25519, publicKey, u8)).protected   // Map {1 => -19, 3 => ..}
 ```
 
-`encode.enc` writes a plain object in [tag 275](./encoding.md#plain-objects). Where the other side
-expects a map, give a `Map`, or use an encoder that
-[writes objects without the tag](./encoding.md#plain-objects). But not one with `[Map, tag_map]`, which
-writes a `Map` in [tag 259](./tags.md#maps-with-keys-of-any-type).
+Use `encode` of `encoder_core.js`, as here: it writes maps, plain objects and sets without a tag, as the
+other side expects them. That of `encoder.js`, also the one of the package root, writes a plain object in
+[tag 275](./encoding.md#plain-objects), and a `Set` in [tag 258](./tags.md#sets). If you need its other
+tags, give a `Map` and an array instead. And don't use an encoder with `[Map, tag_map]`, which writes a
+`Map` in [tag 259](./tags.md#maps-with-keys-of-any-type).
 
 Put everything that matters in `protected`. A label may be there only once, in one of the two.
 
@@ -166,9 +167,9 @@ With `by_tag`, what it throws is the `error` of a [`Tag`](./tags.md#bad-content)
 another tag, such as 61, the parts are the `body` of the `Tag` of that one.
 
 As `r_any` and `decode` convert tags, a byte string that was in tag 64, or a map in tag 259, is accepted
-here, and by `jwk_from_cose_key`; so is a label that was a bignum, tag 2 or 3, of 2^53 or more, or below
--2^53. Smaller ones throw `TypeError`. `cose_verify1` and the others that read the message themselves refuse
-those.
+here, and by `jwk_from_cose_key`. A label that is a bignum, tag 2 or 3, throws `TypeError`, unless your
+reader [converts those](./tags.md#bignums) and it is of 2^53 or more, or below -2^53. `cose_verify1`
+and the others that read the message themselves refuse those.
 
 `tag_cose_sign1` is the reverse: it writes such parts as atoms, with `protected_bytes` as they are. It
 supports header values that are bytes, text or integers; for others, pass an encoder such as
@@ -397,14 +398,14 @@ In a token these claims have a number, 1 to 7, and only those numbers count: one
 need an encoder as the second argument:
 
 ```js
-import { encode } from 'cbor-atoms/encoder.js'
+import { encode } from 'cbor-atoms/encoder_core.js'
 
 cwt_payload({ iss: 'me', exp, others: [[9, 'read write'], ['my-app/roles', ['admin']]] }, encode.enc)
 ```
 
-For a claim that is a map, give a `Map`: `encode.enc` writes a plain object in
-tag 275. Or use an encoder that [writes objects without the tag](./encoding.md#plain-objects). One with
-`[Map, tag_map]` would write a `Map` in [tag 259](./tags.md#maps-with-keys-of-any-type).
+A claim that is a map may be a `Map` or a plain object, with `encode` of `encoder_core.js`, as here. That
+of `encoder.js` writes a plain object in [tag 275](./encoding.md#plain-objects): for that one, give a `Map`.
+And one with `[Map, tag_map]` would write a `Map` in [tag 259](./tags.md#maps-with-keys-of-any-type).
 
 `cwt_payload` throws for a name that it does not know, for a wrong type, and for a claim that is there
 but undefined.

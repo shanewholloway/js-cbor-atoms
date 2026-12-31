@@ -37,6 +37,7 @@ export const DUPS_INSIDE = [
   map(tag(259, twice), 0), map(tag(258, array(twice)), 0), map(tag(275, map(utf8_text('a'), twice)), 0),
   tag(258, array(tag(275, map(utf8_text('a'), tag(259, map(0, array(tag(258, array(twice))))))))),
   tag(259, map(tag(258, array(tag(275, map(utf8_text('dups'), twice)))), 0)), tag(275, map(1, twice)), tag(258, twice),
+  tag(275, array(twice)), tag(275, map(twice, 1)), // which would be lost as the name of a property
   map(0, twice, 1, 0), array(map(), map(1, 1), tag(6, map(1, array(map(2, twice))))),
 ]
 /**

@@ -4,6 +4,7 @@ import * as assert from '../assert.js'
 import { atom_bytes, hex } from '../assert.js'
 import * as lean from '../../src/encoder_core.js'
 import * as cbor from '../../src/encoder.js' // includes all of encoder_core.js
+import { tag_bignum, tag_cbor } from '../../src/tags.js'
 import {
   prop, header, be_bytes, half, u64, safe_int, any_bigint, text, utf16, date,
   js_value, U64_MAX,
@@ -21,8 +22,8 @@ export const headers = {
     (m, n) => is_bytes(cbor.mval(m << 5, n), header(m, n))),
   'mbig: shortest header for every major type': prop(
     fc.nat({ max: 7 }), u64, (m, n) => is_bytes(cbor.mbig(m << 5, n), header(m, n))),
-  'tag and bigtag': prop(u64, n => {
-    is_bytes(cbor.bigtag(n), header(6, n))
+  'tag: of a BigInt or a number': prop(u64, n => {
+    is_bytes(cbor.tag(n), header(6, n))
     if (n <= Number.MAX_SAFE_INTEGER) is_bytes(cbor.tag(Number(n)), header(6, n))
   }),
   'simple: a header, or RangeError when not well-formed': prop(
@@ -39,7 +40,7 @@ export const integers = {
     const want = int_bytes(BigInt(n))
     is_bytes(cbor.int(n), want)
     is_bytes(cbor.bigint(BigInt(n)), want)
-    is_bytes(cbor.tag_bignum(BigInt(n)), want)
+    is_bytes(tag_bignum(BigInt(n)), want)
   }),
   'bigint: 64-bit arguments, else RangeError': prop(any_bigint, n => {
     if (n <= U64_MAX && n >= -1n - U64_MAX) is_bytes(cbor.bigint(n), int_bytes(n))
@@ -47,9 +48,9 @@ export const integers = {
   }),
   'tag_bignum: an integer when it fits, else a minimal tag 2 or 3': prop(any_bigint, n => {
     const arg = n < 0n ? -1n - n : n
-    if (arg <= U64_MAX) return is_bytes(cbor.tag_bignum(n), int_bytes(n))
+    if (arg <= U64_MAX) return is_bytes(tag_bignum(n), int_bytes(n))
     const mag = be_bytes(arg)
-    is_bytes(cbor.tag_bignum(n), [n < 0n ? 0xc3 : 0xc2, ...header(2, mag.length), ...mag])
+    is_bytes(tag_bignum(n), [n < 0n ? 0xc3 : 0xc2, ...header(2, mag.length), ...mag])
   }),
 }
 
@@ -137,22 +138,29 @@ export const tags = {
     is_bytes(cbor.tag_dt_epoch(d), atom_bytes(cbor.tag_dt_epoch(d.getTime() / 1000)))),
   'tag_cbor: byte string of exactly the item': prop(js_value, v => {
     const item = encode(v)
-    is_bytes(cbor.tag_cbor(item), [0xd8, 24, ...header(2, item.length), ...item])
+    is_bytes(tag_cbor(item), [0xd8, 24, ...header(2, item.length), ...item])
   }),
 }
 
-// Whether encoding `v` takes a tag: a Date or large BigInt, at any depth
+// Whether encoding `v` needs a tag: for a Date, at any depth
 const needs_tag = v =>
-  typeof v === 'bigint' ? v > U64_MAX || v < -1n - U64_MAX
-  : v === null || typeof v !== 'object' || v instanceof Uint8Array ? false
+  v === null || typeof v !== 'object' || v instanceof Uint8Array ? false
   : v instanceof Date ? true
   : (v instanceof Map ? [...v].flat() : v instanceof Set ? [...v] : Object.values(v)).some(needs_tag)
 
+// encoder.js, but without tags for what does not need one
+const encode_untagged = cbor.bind_encoder({ __proto__: cbor.by_typenames, obj_types: [...cbor.obj_types, [Object, cbor.untagged], [Set, cbor.array]] })
+
 export const modules = {
-  'encoder_core.js writes the same bytes, or throws when a tag is needed': prop(js_value, v => {
-    if (!needs_tag(v)) return is_bytes(lean.encode(v), encode(v))
+  'encoder_core.js writes the same bytes, but no tags, or throws when one is needed': prop(js_value, v => {
+    if (!needs_tag(v)) return is_bytes(lean.encode(v), encode_untagged(v))
     const err = assert.throws(() => lean.encode(v))
-    assert.ok(err instanceof TypeError || err instanceof RangeError, `unexpected ${err}`)
+    assert.ok(err instanceof TypeError, `unexpected ${err}`)
+  }),
+  'encode of both: a BigInt as bigint, so RangeError beyond 64 bits': prop(any_bigint, n => {
+    for (const enc of [encode, lean.encode])
+      if (n <= U64_MAX && n >= -1n - U64_MAX) is_bytes(enc([n]), [0x81, ...int_bytes(n)])
+      else assert.throws(() => enc([n]), RangeError)
   }),
 }
 
@@ -192,7 +200,8 @@ export const containers = {
     fc.array(js_value, { maxLength: 40 }), fc.array(fc.tuple(js_value, js_value)), (items, entries) => {
       const m = new Map(entries), item = v => enc(v)
       is_bytes(cbor.array(items, item), encode(items))
-      is_bytes(cbor.array(new Set(items), item), encode(new Set(items)))
+      is_bytes(cbor.tag_set(new Set(items), item), encode(new Set(items)))
+      is_bytes(cbor.array(new Set(items), item), encode([...new Set(items)]))
       is_bytes(cbor.map(m, item), encode(m))
       is_bytes(cbor.map(m, item, item), encode(m))
     }),

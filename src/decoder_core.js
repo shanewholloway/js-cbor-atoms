@@ -1,4 +1,6 @@
-import { _dv, _type_error, _utf8dec, _cbor_err, _skip, I, as_bytes } from './codec_common.js'
+import {
+  _dv, _type_error, _utf8dec, _cbor_err, _skip, I, as_bytes, as_obj, CBORMap, Tag, Simple,
+} from './codec_common.js'
 
 // Reading atoms: the reverse of the atoms in encoder_core.js, for data whose shape you
 // know. Each reads one thing and moves the cursor past it: `r_int` reads what `int`
@@ -366,7 +368,7 @@ const r_raw = c => {
  *   chunks of a string. The result is used whatever it is, null and undefined included, but must
  *   not be a function, which is not checked: it would be taken for an item that is still open.
  *   Other items are always read as the same values: an array as an array, a map as a `CBORMap`,
- *   and an unassigned simple value as `['simple', n]`.
+ *   and an unassigned simple value as a `Simple`.
  *
  *   `text` and `bytes` are given the chunks of a string of indefinite length. When one is
  *   null or missing, such a string is a SyntaxError. They are not used for strings of
@@ -387,42 +389,6 @@ const r_raw = c => {
  *   The `res` of `r_next`: as `CBOR_AnyResults`, but `tag` is required.
  */
 
-/**
- * Object from a Map, or from the pairs of one, by `Object.fromEntries`. Keys become property
- * names, so 1 and '1' collide, and integer-like keys move to the front. Maps inside it stay maps.
- * @type {(z: Iterable<[any, any]>) => {[k: string]: any}}
- */
-const as_obj = z => Object.fromEntries(z)
-
-
-/**
- * The Map that every reader gives for a map: with an `as_obj()`, and `dups` when a key was
- * repeated. `as_map` makes one too.
- * @template K, V
- * @extends {Map<K, V>}
- */
-class CBORMap extends Map {
-  /** @param {[K, V][]} [pairs] */
-  constructor(pairs) {
-    super(pairs)
-    if (/** @type {any} */ (pairs)?.length > this.size)
-      /**
-       * All pairs as they were read, in order, only there when a key is repeated: the map has
-       * the last value of each. Not updated when the map is changed. `map` writes them again.
-       *
-       * Keys are repeated when a Map takes them for the same, as 1 and 1.0. Those that are
-       * objects, such as arrays, byte strings and tags, never are.
-       * @type {[K, V][] | undefined}
-       */
-      this.dups = pairs
-  }
-
-  /**
-   * An object with the entries of this map, as the function `as_obj`: maps inside it stay maps.
-   * @returns {{[k: string]: V}}
-   */
-  as_obj() { return as_obj(this) }
-}
 
 /**
  * Map from pairs, as readers give for a map: with an `as_obj()`, and `dups` when a key is
@@ -451,73 +417,6 @@ const as_text = z => z.join('')
  * @type {(z: Uint8Array[]) => Blob}
  */
 const as_blob = z => new Blob(/** @type {any} */ (z))
-
-/**
- * A tag that was not converted, as every reader makes for one: its number, `tag`, and its content,
- * `body`. `v instanceof Tag` tells it from other values. `r_any_std` gives all tags so;
- * `r_any` and `decode` only those without a decoder, those directly around another tag, and those
- * whose content is bad, which then have an `error`. `tag_decode()` converts one by hand.
- *
- * `encode` of encoder.js writes one again, by `tag_any`, from its `tag` and `body`.
- */
-class Tag {
-  /**
-   * @param {number | bigint} tag a bigint when above 2**53 - 1
-   * @param {any} body
-   */
-  constructor(tag,body) {
-    this.tag = tag
-    this.body = body
-    if (0) {// only declares it: it is not there without an error
-      /**
-       * What the decoder of the tag threw for its content, only there when it did.
-       * @type {any}
-       */
-      this.error = 0
-    }
-  }
-
-  /** @type {((body: any, tag: number | bigint) => any) | undefined} */
-  #f; // the decoder of this tag, from by_tag
-
-  /**
-   * Converts the content by hand, with the decoder that `by_tag` had for this tag: for a tag directly
-   * around another, whose `body` is then what that one gave. Only this tag, on each call, and nothing is
-   * kept. Bad content throws again. Without a decoder, also after `new Tag` or from `r_any_std`, gives
-   * this Tag itself: use its `body`.
-   *
-   *     decode(Uint8Array.of(0xd9, 1, 3, 0xd9, 1, 3, 0xa0)).tag_decode()    // Map, from 259 around 259
-   *
-   * @returns {any}
-   * @throws whatever the decoder throws
-   */
-  tag_decode() {
-    let tag_decode = this.#f
-    return tag_decode ? tag_decode(this.body, this.tag) : this
-  }
-
-  /**
-   * What the function that `by_tag` of tags.js makes gives for this tag, with its tables as one Map;
-   * use that. Notes the decoder for `tag_decode()`, then converts, unless `nested`.
-   * @param {ReadonlyMap<number | bigint, (body: any, tag: number | bigint) => any>} lut
-   * @param {CBOR_TagError | null} [tag_error]
-   * @param {boolean} [nested]
-   * @returns {any}
-   */
-  by_tag(lut, tag_error, nested) {
-    let {tag, body}=this, tag_decode = this.#f = lut.get(tag)
-    // nested: else a decoder that takes its own result could be called for each of many tags, on all of it
-    if (!nested && tag_decode)
-      try {
-        return tag_decode(body, tag)
-      } catch (err) {
-        if (tag_error)
-          return tag_error(err, this)
-        this.error = err
-      }
-    return this
-  }
-}
 
 /**
  * Reads one header, with the body of a string: a single item, or the start of a tag,
@@ -558,7 +457,7 @@ function r_next(c, res) {
   if (m < 2) return m ? -1-n : n
   if (7 === m) return n > 19 && n < 24
     ? [false, true, null][n-20] // 23, undefined, is past the end
-    : ['simple', n]
+    : new Simple(n)
 
   const arg=n
   let /** @type {any} */ z = m<6 ? []
@@ -641,7 +540,7 @@ function rdr_with(res) {
 
 /**
  * Any one item, with maps as a `CBORMap`, a Map with an `as_obj()`, tags as a `Tag`, not converted,
- * and unassigned simple values as `['simple', n]`. The chunks of a string of indefinite length
+ * and unassigned simple values as a `Simple`. The chunks of a string of indefinite length
  * are joined. The last of any duplicate keys wins, and the `dups` of the map then has all pairs.
  *
  *     r_map(c, r_text, r_any_std)
@@ -773,7 +672,7 @@ export {
   r_skip, r_raw,
   r_next,
 
-  CBORMap, Tag,
+  CBORMap, Tag, Simple,
 
   as_map, as_obj, as_text, as_bytes, as_blob,
   rdr_with, r_any_std,

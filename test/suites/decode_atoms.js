@@ -10,7 +10,7 @@ import { encode_tagged } from '../../src/encoder.js'
 import {
   cbor_cursor, r_end, r_peek, r_head, rh_arr, rh_map, r_tag, r_int, r_bytes, r_text, r_bool, r_float,
   r_array, r_map, r_pairs, r_skip, r_raw,
-  r_next, rdr_with, r_any_std, Tag, scan, cbor_explain,
+  r_next, rdr_with, r_any_std, Tag, Simple, scan, cbor_explain,
 } from '../../src/decoder_core.js'
 
 // Read one item, which must be all of the input
@@ -129,7 +129,7 @@ export const r_any_ = {
     const fn = one({ tag: z => `tag ${z.tag} ${z.body}` })
     const z = read(fn, encode_tagged(new Map([['a', [new Map([['b', [new Date(0)]]])]]])))
     assert.equal(z.get('a')[0].get('b')[0], 'tag 0 1970-01-01T00:00:00.000Z')
-    assert.equal(read(fn, tag(7), tag(8), 0xe0), 'tag 7 tag 8 simple,0')
+    assert.equal(read(fn, tag(7), tag(8), 0xf5), 'tag 7 tag 8 true')
   },
   'null and undefined results are used'() {
     for (const v of [null, undefined]) {
@@ -139,16 +139,16 @@ export const r_any_ = {
       assert.equal(read(one({ tag: f }), h_arr2, tag(7), 1, 2).join(), ',2')
     }
   },
-  'simple values are always a tuple'() {
+  'simple values are always a Simple'() {
     const res = { simple: () => 'replaced' }
     const scanned = c => { const [e] = scan(one(res), c.u8); c.i = e.i1; return e.v }
     for (const fn of [r_std, one(res), one(res).step, scanned])
       for (const [n, ...b] of [[0, 0xe0], [19, 0xf3], [32, 0xf8, 32], [255, 0xf8, 255]])
-        assert.equal(JSON.stringify(read(fn, b)), JSON.stringify(['simple', n]))
+        assert.expect(read(fn, b), new Simple(n))
   },
   'results not replaced are the defaults'() {
     const z = read(one({ text: z => z.length }), tag(7), h_map1, text('a'), 0xe0)
-    assert.expect(z, new Tag(7, new Map([['a', ['simple', 0]]])))
+    assert.expect(z, new Tag(7, new Map([['a', new Simple(0)]])))
     for (const fn of [one(), one({}), r_std])
       assert.equal(JSON.stringify(read(fn, 0x7f, text('a'), 0xff)), '"a"')
   },

@@ -3,8 +3,8 @@ import vectors from '../vectors/appendix_a.json' with {type: 'json'}
 import * as assert from '../assert.js'
 import { slow } from '../harness.js'
 import { from_hex, cat, tag, array, hex_bytes } from '../cbor.js'
-import { encode } from '../../src/encoder_core.js'
-import { tag_cbor } from '../../src/encoder.js'
+import { encode } from '../../src/encoder.js'
+import { tag_cbor } from '../../src/tags.js'
 import {
   diag, diag_ansi, diag_console, diag_log, iter_diag, diag_tags,
 } from '../../src/decode_diag.js'

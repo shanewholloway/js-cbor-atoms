@@ -1,16 +1,21 @@
 // decode(encode(v)), against the `decoded` oracle for what JavaScript types
-// become: objects are Maps in tag 275, Sets are arrays, small BigInts are numbers...
+// become: objects are Maps in tag 275, Sets are arrays in 258, small BigInts are numbers...
 import * as fc from 'fast-check'
 import { expect, equal, hex } from '../assert.js'
-import { encode, bind_encoder, by_typenames, obj_types, tag, map, array, bytes, tag_map, tag_text_map, text as cbor_text, tag_self_describe, tag_cbor, flat_bytes, ind_bytes, ind_text } from '../../src/encoder.js'
-import { decode as decode_tags, decode_with, r_any_std, r_ind_bytes, r_ind_text, Tag } from '../../src/decoder.js'
+import { encode, bind_encoder, by_typenames, obj_types, tag, map, array, bytes, tag_map, tag_text_map, text as cbor_text, flat_bytes, ind_bytes, ind_text } from '../../src/encoder.js'
+import { rtag_bignum, tag_bignum, tag_self_describe, tag_cbor } from '../../src/tags.js'
+import { decode as decode_tags, decode_with, by_tag, lut_basic, lut_typed_array, r_any_std, r_ind_bytes, r_ind_text, Tag } from '../../src/decoder.js'
+import { encode as core_encode } from '../../src/encoder_core.js'
 import { prop, header, decoded, js_value, wire, text } from './arbitraries.js'
 
 // with tags as they are
 const decode = u8 => decode_with(r_any_std, u8)
 const r_chunks = r_any_std.with({text: z => z, bytes: z => z}) // strings of indefinite length as arrays of chunks
 
-/** Lists of what `encode` writes with a tag, and byte strings. */
+/** `encode` and `decode` with BigInts of any size. */
+const encode_all = bind_encoder({ __proto__: by_typenames, bigint: tag_bignum })
+const decode_all = u8 => decode_tags(u8, { tag: by_tag(lut_basic, lut_typed_array, [[2, rtag_bignum], [3, rtag_bignum]]) })
+/** Lists of what `encode_all` writes with a tag, and byte strings. */
 const tagged = fc.array(fc.oneof(
   fc.date({ min: new Date(-62167219200000), max: new Date(253402300799999), noInvalidDate: true }), fc.bigInt({ min: 2n ** 65n }), fc.bigInt({ max: -(2n ** 65n) }),
   fc.float32Array(), fc.int16Array(), fc.bigInt64Array(), fc.uint8Array()))
@@ -21,7 +26,8 @@ const encode_maps = bind_encoder({ __proto__: by_typenames, obj_types: [...obj_t
 
 export const values = {
   'any JavaScript value': prop(js_value, v => expect(decode(encode(v)), decoded(v))),
-  'dates, big integers and typed arrays come back': prop(tagged, z => expect(decode_tags(encode(z)), z)),
+  'dates, big integers and typed arrays come back': prop(tagged, z =>
+    expect(decode_all(encode_all(z)), z)),
   'JSON values are the same': prop(json, v => expect(decode_tags(encode(v)), v)),
   'tag_self_describe and tag_cbor keep the item': prop(js_value, v => {
     expect(decode(flat_bytes(tag_self_describe(encode.enc(v)))), new Tag(55799, decoded(v)))
@@ -70,8 +76,9 @@ export const reencoding = {
     equal(hex(encode_marked(decode(u8))), hex(Uint8Array.from(item(MARK))))
   }),
   'values in place of tags are written again as they were, as are the tags': prop(tagged, z => {
-    const u8 = encode(z)
+    const u8 = encode_all(z)
     for (const fn of [decode, decode_tags]) equal(hex(encode(fn(u8))), hex(u8))
+    equal(hex(encode_all(decode_all(u8))), hex(u8))
   }),
   'objects are written again as they were': prop(json, v => {
     const u8 = encode(v)
@@ -88,6 +95,12 @@ export const reencoding = {
   'a decoded value encodes and decodes to the same value': prop(wire, ({ bytes }) => {
     const v = decode_with(r_chunks, Uint8Array.from(bytes))
     expect(decode(encode(v)), decoded(v))
+  }),
+  'the core modules by themselves: whatever r_any_std gives is written again, as by encoder.js': prop(wire, ({ bytes }) => {
+    const v = decode(Uint8Array.from(bytes)), u8 = core_encode(v)
+    expect(decode(u8), decoded(v))
+    equal(hex(u8), hex(encode(v)))
+    equal(hex(core_encode(decode(u8))), hex(u8))
   }),
   'encoding is stable after one pass': prop(js_value, v => {
     const once = encode(decode(encode(v)))

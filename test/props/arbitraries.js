@@ -1,8 +1,8 @@
 // Generators and oracles for the property-based tests. Not a suite.
-// The oracles never call the library, so a bug can't hide in both sides. `Tag` only holds what
-// it is given.
+// The oracles never call the library, so a bug can't hide in both sides. `Tag` and `Simple` only
+// hold what they are given.
 import * as fc from 'fast-check'
-import { Tag } from '../../src/decoder_core.js'
+import { Tag, Simple } from '../../src/decoder_core.js'
 
 const utf8 = new TextEncoder()
 
@@ -93,9 +93,10 @@ export function decoded(v, to_map = entries => new Map(entries)) {
     return n <= U64_MAX ? wire_int(v) : new Tag(v < 0n ? 3 : 2, Uint8Array.from(be_bytes(n)))
   }
   if (typeof v === 'function' || typeof v === 'symbol') return undefined
-  if (v === null || typeof v !== 'object' || v instanceof Uint8Array) return v
+  if (v === null || typeof v !== 'object' || v instanceof Uint8Array || v instanceof Simple) return v
   if (v instanceof Date) return new Tag(0, v.toISOString())
-  if (Array.isArray(v) || v instanceof Set) return Array.from(v, again)
+  if (Array.isArray(v)) return Array.from(v, again)
+  if (v instanceof Set) return new Tag(258, Array.from(v, again))
   if (v instanceof Tag) return new Tag(wire_int(BigInt(v.tag)), again(v.body)) // its body is no plain object
   const z = to_map((v instanceof Map ? [...v] : Object.entries(v)).map(e => e.map(again)))
   return v instanceof Map ? z : new Tag(275, z) // only text keys
@@ -116,9 +117,12 @@ export const safe_int = fc.oneof(
   fc.integer({ min: -(2 ** 33), max: 2 ** 33 }),
   fc.maxSafeInteger())
 
+/** BigInts of either sign in the 64-bit argument range, as `encode` takes. */
+const int64 = fc.oneof(u64, u64.map(n => -1n - n))
+
 /** BigInts on both sides of the 64-bit argument range. */
 export const any_bigint = fc.oneof(
-  u64, u64.map(n => -1n - n),
+  int64,
   fc.bigInt({ min: -(2n ** 65n), max: 2n ** 65n }),
   fc.bigInt({ min: -(2n ** 200n), max: 2n ** 200n }))
 
@@ -151,7 +155,7 @@ export const js_value = fc.letrec(tie => ({
     fc.array(fc.tuple(tie('value'), tie('value')), { maxLength: 6 }).map(z => new Map(z)),
     fc.dictionary(text, tie('value'), { maxKeys: 6 })),
   leaf: fc.oneof(
-    safe_int, fc.double(), fc.float(), any_bigint, text, fc.uint8Array(), date,
+    safe_int, fc.double(), fc.float(), int64, text, fc.uint8Array(), date,
     fc.constantFrom(true, false, null, undefined, () => 1, Symbol('s'))),
 })).value
 
@@ -202,7 +206,7 @@ export const wire = fc.letrec(tie => ({
     fc.constantFrom([0xf4, false], [0xf5, true], [0xf6, null], [0xf7, undefined])
       .map(([b, value]) => ({ bytes: [b], value })),
     fc.oneof(fc.integer({ min: 0, max: 19 }), fc.integer({ min: 32, max: 255 }))
-      .map(n => ({ bytes: header(7, n), value: ['simple', n] })),
+      .map(n => ({ bytes: header(7, n), value: new Simple(n) })),
     raw_float(2, 0xf9, dv => half(dv.getUint16(0))),
     raw_float(4, 0xfa, dv => dv.getFloat32(0)),
     raw_float(8, 0xfb, dv => dv.getFloat64(0))),

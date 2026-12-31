@@ -76,7 +76,7 @@ import { cbor_cursor, r_peek, r_tag, r_end, decode_with, r_any_std, Tag } from '
  *   `protected` and `unprotected` are headers to write, by label, but not `alg`, which is
  *   always written from the algorithm. ONLY THE `protected` ONES ARE AUTHENTICATED: anyone can
  *   change the others on the way; and neither is secret. `fn` encodes their values, by default
- *   only bytes, text and integers; for any value, use `encode.enc`. `kid` is a hint for which
+ *   only bytes, text and integers; for any value, use `encode.enc` of encoder_core.js. `kid` is a hint for which
  *   key to use, written as an unprotected header.
  */
 /**
@@ -147,7 +147,7 @@ const _no_dups = z => has_dups(z) ? _refuse('duplicate label') : z
 /**
  * Header map, whose labels must be integers or text, RFC 9052 §1.5. Readers give an integer as a
  * bigint only beyond 54 bits: a smaller one was a bignum, and is not the same label as the number. A
- * larger bignum can't be told from an integer after `decode`, so it is accepted as one.
+ * larger bignum can't be told from an integer once a reader converted it, so it is accepted as one.
  * @type {(z: any) => COSE_Headers}
  */
 function _headers(z) {

@@ -1,6 +1,6 @@
-import { U8, _type_error, _is_plain } from './codec_common.js'
-import { mval, mbig, int, float, bytes, text, array, map, tag_text_map, untagged } from './encoder_core.js'
-import { decode_with, iter_decode_with, Tag, r_any_std, as_obj } from './decoder_core.js'
+import { U8, _type_error, Tag, as_obj } from './codec_common.js'
+import { mval, mbig, int, float, bytes, text, array, map } from './encoder_core.js'
+import { decode_with, iter_decode_with, r_any_std } from './decoder_core.js'
 
 /** @import { CBOR_Atom, CBOR_Entries } from './encoder_core.js' */
 /** @import { CBOR_TagError } from './decoder_core.js' */
@@ -13,8 +13,9 @@ import { decode_with, iter_decode_with, Tag, r_any_std, as_obj } from './decoder
 //     r_tag(c, 32); rtag_uri(r_text(c))
 //     r_any_std.with({tag: by_tag([[0, rtag_dt_str], [32, rtag_uri]])})(c)
 //
-// The decoders throw for bad content: mostly RangeError for a value that is not valid, and
-// TypeError for the wrong type. None converts content of another type first, as an array to text.
+// The decoders throw for bad content: TypeError for the wrong type, and RangeError for a value
+// that is not valid, but where their own comments say otherwise. None converts
+// content of another type first, as an array to text.
 //
 // Each is standalone, with no shared state, so bundlers drop the ones you don't import.
 // This must not import encoder.js nor decoder.js, which both import this.
@@ -29,10 +30,6 @@ import { decode_with, iter_decode_with, Tag, r_any_std, as_obj } from './decoder
  *   Decoders by tag number, as pairs. Tag numbers above 2**53 - 1 must be a bigint, and
  *   others a number.
  */
-/**
- * @typedef {{readonly tag: number | bigint, body: any, error?: any}} CBOR_Tag
- *   What `tag_any` needs of a `Tag`: the tag number, and its content. Its `error` is not used.
- */
 
 /** @type {() => never} */
 const _range_error = () => { throw new RangeError }
@@ -42,19 +39,6 @@ const _need_bytes = v => v instanceof U8 ? v : _type_error()
 
 /** @type {(v: unknown) => string} */
 const _need_text = v => 'string' === typeof v ? v : _type_error()
-
-
-//////////////////////////////////////////////////////
-// Any tag
-
-/**
- * Tag header (major type 6) for any tag number, 0 .. 2n**64n-1n, as a BigInt or a number.
- * For numbers only, `tag` of encoder_core.js is smaller.
- * Follow it with exactly one data item, the tag content.
- * @type {(n: number | bigint) => CBOR_Atom}
- * @throws {RangeError} beyond the 64-bit argument range
- */
-const bigtag = n => mbig(0xc0, n)
 
 
 //////////////////////////////////////////////////////
@@ -88,11 +72,12 @@ const _rfc3339 = /^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d{1,3})\d*)?(Z|[+-](?:
  * 60 throws, though it is valid in RFC 3339. To keep any of these, use the string itself.
  * @param {string} v
  * @returns {Date}
+ * @throws {TypeError} when `v` is not a string
  * @throws {RangeError} for any other string, a day or time that does not exist, and a
- *   leap second; and for content that is not text
+ *   leap second
  */
 function rtag_dt_str(v) {
-  let [, s, ms='', zone] = 'string' === typeof v && _rfc3339.exec(v) || _range_error()
+  let [, s, ms='', zone] = _rfc3339.exec(_need_text(v)) || _range_error()
   // toISOString throws RangeError for an invalid Date; but engines take February 30 as March 2
   if (s !== new Date(s+'Z').toISOString().slice(0, 19)) _range_error()
   return new Date(`${s}.${ms.padEnd(3, '0')}${zone}`)
@@ -222,6 +207,9 @@ const rtag_date_str = v => /^\d{4}-\d\d-\d\d$/.test(_need_text(v))
  *     tag_bignum(5n)         // 05
  *     tag_bignum(2n**64n)    // c2 49 01 00 00 00 00 00 00 00 00
  *
+ * `encode` throws for those beyond 64 bits. To have it write them so, add the encoder:
+ * `bind_encoder({__proto__: by_typenames, bigint: tag_bignum})`.
+ *
  * The content of the tag is the big-endian bytes, without leading zeros, of the value for
  * tag 2, and of -1n - value for tag 3. The tagged form requires `Uint8Array.fromHex`.
  * @param {bigint} v
@@ -246,7 +234,8 @@ function tag_bignum(v) {
 
 /**
  * BigInt from the content of tag 2 or 3: big-endian bytes. Leading zeros are valid, and so
- * are empty bytes, as 0. Always a BigInt, also when small. Integers that `tag_bignum`
+ * are empty bytes, as 0. Always a BigInt, also when small. Not in `lut_basic`: add it, by
+ * `by_tag(lut_basic, [[2, rtag_bignum], [3, rtag_bignum]])`. Integers that `tag_bignum`
  * writes without a tag do not come here: `r_any` gives those as number or BigInt.
  * Requires `Uint8Array.prototype.toHex`.
  * @param {Uint8Array} v
@@ -335,8 +324,8 @@ const rtag_cbor_seq = v => [...iter_decode_with(r_any_std, _need_bytes(v))]
  *
  *     tag_set(new Set([1, 2]), int)    // d9 01 02 82 01 02
  *
- * `encode` writes a Set as an array, without the tag. To have it, add to `obj_types`:
- * `[Set, tag_set]`.
+ * `encode` of encoder.js writes a Set with it, by `[Set, tag_set]` in its `obj_types`. For an array
+ * without the tag, add `[Set, array]`, or use `encode` of encoder_core.js.
  * @template T
  * @param {ReadonlySet<T>} v
  * @param {(v: T) => CBOR_Atom} fn item encoder
@@ -348,9 +337,6 @@ const tag_set = (v, fn) => [0xd9, 1, 2, array(v, fn)]
  * Set from the content of tag 258, an array. Items that JavaScript can't tell apart, such as
  * duplicates, or 1 and 1.0, are merged silently, as duplicate keys of a map are; but objects,
  * such as arrays and byte strings, are compared by identity, so never merged.
- *
- * An unassigned simple value, which readers give as an array, is not valid either, but is taken
- * for one.
  * @template T
  * @param {readonly T[]} v
  * @returns {Set<T>}
@@ -394,7 +380,24 @@ const rtag_map = v => v instanceof Map ? v : _type_error()
 //////////////////////////////////////////////////////
 // Tag 275: maps with only text keys
 
-// The encoder, `tag_text_map`, is in encoder_core.js, for its `encode`
+/**
+ * Tag 275: map with only text keys, each value encoded by `fn`, as for `map`. It tells a
+ * decoder up front that the map can be an object. Keys are not checked, but converted by
+ * `text`: 1 becomes '1', even if '1' is a key too, which is not valid.
+ *
+ *     tag_text_map({a: 1}, int)    // d9 01 13 a1 61 61 01
+ *
+ * `encode` of encoder.js writes plain objects with it, by `[Object, tag_text_map]` in its
+ * `obj_types`, but a Map as a map, without the tag. When all of yours have only text keys, add
+ * `[Map, tag_text_map]`; for keys of any type, see `tag_map`. For plain objects without the tag, add
+ * `[Object, untagged]`, or use `encode` of encoder_core.js.
+ * @template V
+ * @param {CBOR_Entries<any, V>} v the entries, as for `map`
+ * @param {(v: V) => CBOR_Atom} fn value encoder
+ * @returns {CBOR_Atom}
+ * @throws {TypeError} when `v` is not an object, or a key is a symbol, or has lone surrogates
+ */
+const tag_text_map = (v, fn) => [0xd9, 1, 19, map(v, text, fn)]
 
 /**
  * Object from the content of tag 275, a Map, as readers give. As `as_obj`, so integer-like keys
@@ -661,16 +664,15 @@ function rtag_typed_array(u8buf, n) {
 // All together
 
 /**
- * Decoders of the small tags, for `by_tag`: dates with a time, bignums, URIs, sets, maps, and
- * maps with text keys. Not `rtag_cbor`, for tag 24, `rtag_uuid`, for 37, nor `rtag_cbor_seq`,
- * for 63: add them as `[[24, rtag_cbor]]`. Nor `lut_date`, which needs `Temporal`, nor
+ * Decoders of the small tags, for `by_tag`: dates with a time, URIs, sets, maps, and maps
+ * with text keys. Not `rtag_bignum`, for tags 2 and 3, `rtag_cbor`, for 24, `rtag_uuid`, for 37, nor
+ * `rtag_cbor_seq`, for 63: add them as `[[24, rtag_cbor]]`. Nor `lut_date`, which needs `Temporal`, nor
  * `lut_byte_encodings`.
  * @type {CBOR_TagTable}
  */
 const lut_basic = [
   [0, rtag_dt_str],
   [1, rtag_dt_epoch],
-  [2, rtag_bignum], [3, rtag_bignum],
   [32, rtag_uri],
   [258, rtag_set],
   [259, rtag_map],
@@ -712,24 +714,6 @@ const lut_typed_array = /* @__PURE__ */ [
 ].map(n => [n, rtag_typed_array])
 
 /**
- * Any `Tag`, written again: its number, and its `body`, encoded by `fn`. Bad content is kept, and
- * the `error` not written. What `encode` of encoder.js uses.
- *
- *     encode(decode(u8, {tag: z => z}))    // with all the tags of `u8`
- *
- * The content is written by `untagged`, without a tag of its own. So encoders of your own for a Map,
- * array or Uint8Array are not used for `body` itself, only for what is inside it. And when `body` was
- * converted from tag 259, directly inside this one, that tag is lost. But a plain object is written by
- * `fn`, as it was in tag 275 when it was read; unless this is tag 275 itself.
- *
- * @param {CBOR_Tag} v
- * @param {(v: any) => CBOR_Atom} fn encoder of the content, as for `untagged`
- * @returns {CBOR_Atom}
- */
-const tag_any = (v, fn) => [bigtag(v.tag),
-  275 != v.tag && _is_plain(v.body) ? fn(v.body) : untagged(v.body, fn)] // `!=`, for 275n too
-
-/**
  * Makes a function for `tag` of a `CBOR_AnyReader`, or of the `res` of `r_next` and `scan`, that
  * converts a `Tag` by the decoder in the tables given, the last of which wins for a tag that is in
  * several. A tag in none stays a `Tag`. So does one directly around another tag, which
@@ -759,13 +743,11 @@ const by_tag = (...tables) => {
 const as_tag_common = /* @__PURE__ */ by_tag(lut_basic, lut_typed_array)
 
 export {
-  bigtag,
-
   lut_basic, lut_date,
   lut_byte_encodings,
   lut_typed_array,
 
-  Tag, tag_any, by_tag, as_tag_common,
+  Tag, by_tag, as_tag_common,
 
   tag_dt_str, rtag_dt_str,
   tag_dt_epoch, rtag_dt_epoch,

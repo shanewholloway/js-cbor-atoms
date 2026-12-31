@@ -5,7 +5,8 @@ import { slow } from '../harness.js'
 import { expect, hex } from '../assert.js'
 import { cat, from_hex } from '../cbor.js'
 import { flat_bytes, tag_typed_array } from '../../src/encoder.js'
-import { cbor_cursor, iter_decode_with, decode, r_any, r_any_std, rtag_cbor, cbor_explain, Tag } from '../../src/decoder.js'
+import { cbor_cursor, iter_decode_with, decode, r_any, r_any_std, cbor_explain, Tag } from '../../src/decoder.js'
+import { rtag_cbor } from '../../src/tags.js'
 import { iter_docs } from '../../src/decoder_streams.js'
 
 const U8 = (...b) => Uint8Array.from(b)

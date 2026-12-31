@@ -66,12 +66,13 @@ export const unused_imports = Object.fromEntries(
 const ENCODER = {
   U8: 40, AB: 40, DV: 40, bool: 60, neg_zero: 75, inf: 75, pos_inf: 80, neg_inf: 75, nan: 75,
   f16: 130, f32: 135, f64: 135, float: 280,
-  mval: 285, tag: 305, int: 320, h_arr: 325, h_map: 325, simple: 370,
-  array: 365, array_list: 420, map: 480, map_list: 550, tag_text_map: 650, untagged: 1150, text: 425, bytes: 500, as_bytes: 425, flat_bytes: 460,
+  mval: 285, tag: 415, int: 320, h_arr: 325, h_map: 325, simple: 370,
+  array: 365, array_list: 420, map: 480, map_list: 550, untagged: 1150, text: 425, bytes: 500, as_bytes: 425, flat_bytes: 460,
   ind_bytes: 750, ind_text: 670,
   mbig: 390, bigint: 430, number: 660,
-  obj: 900, obj_types: 890, by_typenames: 2000,
-  bind_encoder: 840, encode: 2700, default: 2700,
+  Tag: 285, Simple: 65, tag_any: 1320,
+  obj: 900, obj_types: 1800, by_typenames: 2720,
+  bind_encoder: 840, encode: 3300, default: 3300,
 }
 const DECODER = {
   cbor_cursor: 135, r_end: 80, r_peek: 50,
@@ -79,42 +80,47 @@ const DECODER = {
   r_int: 400, r_bytes: 510, r_text: 570, r_ind_bytes: 745, r_ind_text: 805, r_bool: 275, r_float: 435,
   r_array: 470, r_map: 590, r_pairs: 495, r_skip: 460, r_raw: 520,
   r_next: 1840, rdr_with: 2040, r_any_std: 2430, decode_with: 260, iter_decode_with: 215,
-  CBORMap: 170, Tag: 285, as_map: 185, as_obj: 65, as_text: 60, as_blob: 60, as_bytes: 425,
+  CBORMap: 170, Tag: 285, Simple: 65, as_map: 185, as_obj: 65, as_text: 60, as_blob: 60, as_bytes: 425,
   scan: 580, cbor_explain: 550,
 }
+// the common tags are exported by encoder.js and decoder.js too
 const TAG_ENCODER = {
   tag_self_describe: 55, tag_uri: 455, tag_cbor: 510, tag_dt_str: 540,
   tag_date_str: 660, tag_date_epoch: 485, tag_cbor_seq: 510, tag_set: 430, tag_map: 515, tag_text_map: 650, tag_uuid: 710,
   tag_base64url: 535, tag_base64: 535, tag_base16: 535, tag_base64url_text: 455, tag_base64_text: 455,
-  tag_dt_epoch: 715, tag_typed_array: 735, tag_any: 1320, bigtag: 415, tag_bignum: 625,
+  tag_dt_epoch: 715, tag_typed_array: 735, tag_bignum: 625,
 }
-const TAGS = {
-  ...TAG_ENCODER,
-  Tag: 285, by_tag: 210, as_tag_common: 1760, rtag_dt_str: 390, rtag_dt_epoch: 255, rtag_bignum: 230, rtag_cbor: 2710,
+const TAG_DECODER = {
+  Tag: 285, by_tag: 210, as_tag_common: 1640, rtag_dt_str: 360, rtag_dt_epoch: 255, rtag_bignum: 230, rtag_cbor: 2710,
   rtag_uri: 120, rtag_typed_array: 675, rtag_date_str: 205, rtag_date_epoch: 225, rtag_cbor_seq: 2665, rtag_set: 100, rtag_map: 90, rtag_text_map: 215, rtag_uuid: 240,
   rtag_base64url: 180, rtag_base64: 135, rtag_base16: 150, rtag_base64url_text: 120, rtag_base64_text: 70,
-  lut_basic: 890, lut_date: 375, lut_byte_encodings: 355, lut_typed_array: 900, rtag_self_describe: 40,
+  lut_basic: 850, lut_date: 375, lut_byte_encodings: 355, lut_typed_array: 900, rtag_self_describe: 40,
 }
+const TAGS = { ...TAG_ENCODER, ...TAG_DECODER }
+const pick = (o, ...names) => Object.fromEntries(names.map(k => [k, o[k]]))
+const COMMON_ENCODER = pick(TAG_ENCODER, 'tag_dt_str', 'tag_dt_epoch', 'tag_uri', 'tag_set', 'tag_map', 'tag_text_map', 'tag_typed_array')
+const COMMON_DECODER = pick(TAG_DECODER, 'rtag_dt_str', 'rtag_dt_epoch', 'rtag_uri', 'rtag_set', 'rtag_map', 'rtag_text_map', 'rtag_typed_array',
+  'lut_basic', 'lut_typed_array', 'by_tag', 'as_tag_common', 'Tag')
 const BUDGETS = {
   encoder_core: ENCODER,
   encoder: {
     ...ENCODER,
-    ...TAG_ENCODER,
-    obj_types: 2215, by_typenames: 3340,
-    encode: 3890, encode_tagged: 3890, default: 3890,
+    ...COMMON_ENCODER,
+    obj_types: 2450, by_typenames: 3500,
+    encode: 4090, encode_tagged: 4090, default: 4090,
   },
   decoder_core: DECODER,
   decoder_streams: { iter_atoms: 1035, iter_docs: 1115 },
   decoder: { ...DECODER, 
     decode_with: 260, iter_decode_with: 215, r_any: 4020, decode: 4260, iter_decode: 4220, default: 4260,
-    ...TAGS },
+    ...COMMON_DECODER },
   tags: TAGS,
-  tag_16_COSE_Encrypt0: { tag_cose_encrypt0: 1375, rtag_cose_encrypt0: 1370, cose_encrypt0: 2700, cose_decrypt0: 5080 },
-  tag_17_COSE_Mac0: { tag_cose_mac0: 1280, rtag_cose_mac0: 1375, cose_mac0: 2290, cose_verify_mac0: 4780 },
-  tag_18_COSE_Sign1: { tag_cose_sign1: 1280, rtag_cose_sign1: 1380, cose_sign1: 2290, cose_verify1: 4785 },
+  tag_16_COSE_Encrypt0: { tag_cose_encrypt0: 1400, rtag_cose_encrypt0: 1370, cose_encrypt0: 2700, cose_decrypt0: 5080 },
+  tag_17_COSE_Mac0: { tag_cose_mac0: 1400, rtag_cose_mac0: 1375, cose_mac0: 2290, cose_verify_mac0: 4780 },
+  tag_18_COSE_Sign1: { tag_cose_sign1: 1400, rtag_cose_sign1: 1380, cose_sign1: 2290, cose_verify1: 4785 },
   tag_61_CWT: { cwt_payload: 2640, cwt_claims: 4100, tag_cwt: 50, untag_cwt: 735 },
   cose_key: { jwk_from_cose_key: 3130, jwks_from_cose_key_set: 3330, cose_key_from_jwk: 3550 },
-  decode_diag: { iter_diag: 6750, diag: 6810, diag_ansi: 6970, diag_console: 7190, diag_log: 7600, diag_tags: 1580 },
+  decode_diag: { iter_diag: 6800, diag: 6860, diag_ansi: 7010, diag_console: 7230, diag_log: 7650, diag_tags: 1580 },
 }
 const CONSTANT_BUDGET = 35 // p1, v_true, h_brk...
 
@@ -143,12 +149,13 @@ export const budgets = Object.fromEntries(Object.entries(MODULES).map(([module, 
 const ENCODES = ['by_typenames', 'encode', 'encode_tagged', 'default']
 // feature -> [text in the bundle, the only encoder.js exports with it]
 const FEATURES = {
-  'UTF-8 encoding': ['TextEncoder', ['text', 'ind_text', 'tag_dt_str', 'tag_date_str', 'tag_uri', 'tag_base64url_text', 'tag_base64_text', 'tag_text_map', 'untagged', 'tag_any', 'obj', 'obj_types', ...ENCODES]],
+  'UTF-8 encoding': ['TextEncoder', ['text', 'ind_text', 'tag_dt_str', 'tag_uri', 'tag_text_map', 'untagged', 'tag_any', 'obj', 'obj_types', ...ENCODES]],
+  'simple values of decode': ['.simple)', ['obj_types', ...ENCODES]],
   'typed array tags': ['BigUint64Array', ['tag_typed_array', 'obj_types', ...ENCODES]],
   'date strings': ['toISOString', ['tag_dt_str', 'obj_types', ...ENCODES]],
   'epoch dates': ['getTime', ['tag_dt_epoch']],
-  'dates without a time': ['Temporal', ['tag_date_str', 'tag_date_epoch']],
-  'bignums and UUIDs': ['fromHex', ['tag_bignum', 'tag_uuid', ...ENCODES]],
+  'dates without a time': ['Temporal', []],
+  'bignums and UUIDs': ['fromHex', []],
   'half floats': ['setFloat16', ['f16']],
   'encoding by typeof': ['symbol:', ENCODES],
   'object traversal': ['Object.entries', ['map', 'map_list', 'tag_map', 'tag_text_map', 'untagged', 'tag_any', 'obj', 'obj_types', ...ENCODES]],
@@ -156,8 +163,8 @@ const FEATURES = {
 // the same, for tags.js: encoders, then decoders, which are never in one another; but
 // `Temporal` is in both
 const TAG_FEATURES = {
-  'UTF-8 encoding': ['TextEncoder', ['tag_dt_str', 'tag_date_str', 'tag_uri', 'tag_base64url_text', 'tag_base64_text', 'tag_text_map', 'tag_any']],
-  'object traversal': ['Object.entries', ['tag_map', 'tag_text_map', 'tag_any']],
+  'UTF-8 encoding': ['TextEncoder', ['tag_dt_str', 'tag_date_str', 'tag_uri', 'tag_base64url_text', 'tag_base64_text', 'tag_text_map']],
+  'object traversal': ['Object.entries', ['tag_map', 'tag_text_map']],
   'epoch dates': ['getTime', ['tag_dt_epoch']],
   'dates without a time': ['Temporal', ['tag_date_str', 'tag_date_epoch', 'rtag_date_str', 'rtag_date_epoch', 'lut_date']],
   'bignums and UUIDs': ['fromHex', ['tag_bignum', 'tag_uuid']],
@@ -166,7 +173,7 @@ const TAG_FEATURES = {
 const RTAG_FEATURES = {
   'reading date strings': ['padEnd', ['rtag_dt_str', 'lut_basic', 'as_tag_common']],
   'reading epoch dates': ['Math.round', ['rtag_dt_epoch', 'lut_basic', 'as_tag_common']],
-  'reading bignums, UUIDs and base16': ['toHex', ['rtag_bignum', 'rtag_uuid', 'rtag_base16', 'lut_byte_encodings', 'lut_basic', 'as_tag_common']],
+  'reading bignums, UUIDs and base16': ['toHex', ['rtag_bignum', 'rtag_uuid', 'rtag_base16', 'lut_byte_encodings']],
   'giving base64': ['toBase64', ['rtag_base64url', 'rtag_base64', 'lut_byte_encodings']],
   'reading base64': ['fromBase64', ['rtag_base64url_text', 'rtag_base64_text', 'lut_byte_encodings']],
   'reading sets': ['new Set(', ['rtag_set', 'lut_basic', 'as_tag_common']],
@@ -230,13 +237,17 @@ const exports_with = async (module, text) => {
 
 export const features = {
   ...Object.fromEntries(Object.entries(FEATURES).map(([feature, [text, names]]) =>
-    [`${feature}: only in ${names.join(', ')}`, async () =>
+    [`${feature}: ${names.length ? `only in ${names.join(', ')}` : 'never'}`, async () =>
       assert.equal(await exports_with('encoder', text), [...names].sort().join())])),
   ...Object.fromEntries(Object.entries({ ...TAG_FEATURES, ...RTAG_FEATURES }).map(([feature, [text, names]]) =>
     [`tags.js, ${feature}: only in ${names.join(', ')}`, async () =>
       assert.equal(await exports_with('tags', text), [...names].sort().join())])),
   async 'decode never needs Temporal'() {
-    assert.equal(await exports_with('decoder', 'Temporal'), await exports_with('tags', 'Temporal'))
+    assert.equal(await exports_with('decoder', 'Temporal'), '')
+  },
+  async 'decoder.js never includes what writes tags'() {
+    for (const text of ['TextEncoder', 'Object.entries', 'getTime', 'fromHex', 'BigUint64Array:'])
+      assert.equal(await exports_with('decoder', text), '', text)
   },
   async 'encoder.js never includes what reads tags'() {
     for (const [text] of Object.values(RTAG_FEATURES))
@@ -311,7 +322,7 @@ export const comparisons = {
         assert.equal(await size_of('encoder', name), await size_of('encoder_core', name), name)
   },
   async 'tag encoders cost the same from encoder.js and tags.js'() {
-    for (const name of Object.keys(TAG_ENCODER))
+    for (const name of Object.keys(COMMON_ENCODER))
       assert.equal(await size_of('encoder', name), await size_of('tags', name), name)
   },
   async 'reading atoms cost the same from either decoder'() {
@@ -349,7 +360,7 @@ export const still_works = {
   async 'encode, from both encoders'() {
     for (const module of ['encoder_core', 'encoder']) {
       const [encode] = run(await bundle_of(module, 'encode'))
-      assert.bytes(encode(VALUE), assert.hex(encoder_core.encode(VALUE)), module)
+      assert.bytes(encode(VALUE), assert.hex(MODULES[module].encode(VALUE)), module)
     }
   },
   // `this` of a plain call is then the global object, which has an `open` in browsers
@@ -366,11 +377,11 @@ export const still_works = {
       import { cbor_cursor, r_any_std } from './src/decoder_core.js'
       import { by_tag, lut_basic, lut_typed_array } from './src/tags.js'
       globalThis.x = [u8 => r_any_std.with({ tag: by_tag(lut_basic, lut_typed_array) })(cbor_cursor(u8))]`))
-    const [date, url, big, floats] = read(encoder.encode(
-      [new Date(1500), new URL('http://a.example/'), -(2n ** 70n), Float32Array.of(1.5, -2)]))
+    const [date, url, set, floats] = read(encoder.encode(
+      [new Date(1500), new URL('http://a.example/'), new Set([1]), Float32Array.of(1.5, -2)]))
     assert.equal(+date, 1500)
     assert.equal(url.href, 'http://a.example/')
-    assert.equal(big, -(2n ** 70n))
+    assert.ok(set instanceof Set && set.has(1))
     assert.equal(floats.join(), '1.5,-2')
   },
   async 'COSE messages, from separate bundles'() {
@@ -411,7 +422,7 @@ export const still_works = {
     assert.equal(diag(u8), decode_diag.diag(u8))
   },
   async 'decode'() {
-    const u8 = encoder_core.encode(VALUE)
+    const u8 = encoder.encode(VALUE)
     const [decode_map] = run(await bundle_of('decoder', 'default'))
     assert.expect(decode_map(u8), decoder.default(u8))
     const [decode_with, r_any] = run(await bundle_of('decoder', 'decode_with', 'r_any'))
