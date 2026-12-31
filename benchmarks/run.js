@@ -4,9 +4,9 @@ import { spawnSync, execFileSync } from 'node:child_process'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
 import os from 'node:os'
-import { LIBS, QUICK, without_paths } from './libs/index.js'
+import { BUILT_IN, LIBS, QUICK, without_paths } from './libs/index.js'
 import { SETS, QUICK_SETS } from './data.js'
-import { report } from './report.js'
+import { report, size_failures } from './report.js'
 
 const RUNTIMES = {
   node: ['node'],
@@ -50,9 +50,13 @@ const version_of = lib => JSON.parse(readFileSync(new URL(`./node_modules/${lib}
 const {dependencies} = JSON.parse(readFileSync(new URL('./package.json', import.meta.url)))
 
 // Only the sizes need bun: without it, the rest goes on
-let sizes = {}
-try { sizes = run(['bun'], 'size.js', libs.filter(name => !['json', 'json-bytes'].includes(name))) }
-catch (err) { sizes = {error: err.message}; console.error(err.message); process.exitCode = 1 }
+let sizes = {}, code = {}
+try { ({sizes, code} = run(['bun'], 'size.js', [`--data=${sets}`, ...libs.filter(name => !BUILT_IN.includes(name))])) }
+catch (err) { sizes = {error: err.message}; console.error(without_paths(err.message)); process.exitCode = 1 }
+for (let [name, error] of size_failures(sizes, code)) {
+  console.error(`size of ${name}: ${error}`)
+  process.exitCode = 1
+}
 
 const results = {
   date: new Date().toISOString(), quick: opt.quick,
@@ -62,7 +66,7 @@ const results = {
     ...Object.fromEntries(Object.keys(dependencies).map(name => [name, version_of(name)])),
   },
   libs, sets, runtimes: {},
-  sizes,
+  sizes, code,
 }
 
 for (let runtime of runtimes) {

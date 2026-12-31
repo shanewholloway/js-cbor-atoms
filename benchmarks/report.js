@@ -2,7 +2,7 @@
 // The graphs are HTML and CSS only, without a script, and the page needs nothing from elsewhere.
 import { readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { LIBS, without_paths } from './libs/index.js'
+import { BUILT_IN, LIBS, without_paths } from './libs/index.js'
 import { ABOUT } from './data.js'
 
 /** The line that says what is wrong, of an error with its stack. */
@@ -44,11 +44,14 @@ function bars(names, cells, base) {
   })
 }
 
-/** Rows of a name and its bars; `columns` is `[title, cells of all names, base]` for each graph. */
+/**
+ * Rows of a name and its bars; `columns` is `[kind, title, cells of all names, base]` for each graph.
+ * The kind is `time`, `code` or `output`, and sets the colors.
+ */
 function graph(names, columns) {
-  let drawn = columns.map(([, cells, base]) => bars(names, cells, base))
-  return `<div class="graph" style="--n:${columns.length}"><div></div>${columns.map(([title]) => `<div class="head">${title}</div>`).join('')}
-${names.map((name, i) => `<div class="name${ours(name) ? ' ours' : ''}">${esc(name)}</div>${drawn.map(cells => `<div class="cell${ours(name) ? ' ours' : ''}">${cells[i]}</div>`).join('')}`).join('\n')}
+  let drawn = columns.map(([, , cells, base]) => bars(names, cells, base))
+  return `<div class="graph" style="--n:${columns.length}"><div></div>${columns.map(([, title]) => `<div class="head">${title}</div>`).join('')}
+${names.map((name, i) => `<div class="name${ours(name) ? ' ours' : ''}">${esc(name)}</div>${drawn.map((cells, c) => `<div class="cell ${columns[c][0]}${ours(name) ? ' ours' : ''}">${cells[i]}</div>`).join('')}`).join('\n')}
 </div>\n`
 }
 
@@ -60,19 +63,30 @@ const details = (title, html) => `<details><summary>${title}</summary>\n${html}<
 
 const list = items => items.length ? `<ul>${items.map(s => `<li>${s}</li>`).join('\n')}</ul>\n` : ''
 
-function set_section(set, libs, rows) {
+/** Sizes that size.js gives for code, and the one with a graph for each data set. */
+const KINDS = ['minified', 'brotli', 'zstd'], KIND = 'brotli'
+
+/** Why sizes failed, as `[name, error]`, each reason of a library once. */
+export const size_failures = (sizes, code = {}) => Object.entries(sizes).flatMap(([name, both]) =>
+  [...new Set([both, ...Object.values(code[name] ?? {})].flatMap(size => size.error ?? []))].map(error => [name, error]))
+
+function set_section(set, libs, rows, code) {
   const time = (name, direction) => rows[name].times?.[`${direction}:${set}`]
   const json = direction => rows.json?.times?.[`${direction}:${set}`]?.ms
   const ratio = (name, direction) => json(direction) ? (time(name, direction).ms / json(direction)).toFixed(1) + 'x' : ''
   const said = (name, direction) => rows[name].sets?.[set]?.[direction]
-  const bytes = name => said(name, 'encode')?.startsWith('ok') ? rows[name].sets[set].bytes : undefined
+  const right = (name, direction) => said(name, direction)?.startsWith('ok')
+  const bytes = name => right(name, 'encode') ? rows[name].sets[set].bytes : undefined
+  /** Sizes of the code, only for what is right; undefined also in results from before these were measured. */
+  const code_of = (name, direction) => right(name, direction)
+    ? code?.[name]?.[`${direction}:${set}`] ?? code?.[name]?.[direction] : undefined
 
   let shown = libs.filter(name => said(name, 'encode') || said(name, 'decode'))
   if (!shown.length) return ''
 
-  let columns = ['encode', 'decode'].map(direction => {
+  let columns = ['encode', 'decode'].flatMap(direction => {
     let base = json(direction), fn = 'encode' === direction ? 'JSON.stringify' : 'JSON.parse'
-    return [`<b>${direction}</b> ${base ? `x JSON; <code>${fn}</code> takes ${ms(base)} ms` : 'ms; not compared to JSON'}`,
+    let times = ['time', `<b>${direction}</b> ${base ? `x JSON; <code>${fn}</code> takes ${ms(base)} ms` : 'ms; not compared to JSON'}`,
       shown.map(name => {
         let t = time(name, direction)
         if (!t) return {none: said(name, direction)?.match(/^\w+/)[0].replace(/^ok$/, 'failed')}
@@ -82,10 +96,15 @@ function set_section(set, libs, rows) {
           `slowest round: ${ms(Math.max(...t.rounds))} ms, +${apart(t).toFixed(0)}%`,
         ]}
       }), base]
+    return shown.some(name => code_of(name, direction)) ? [times, ['code', `<b>${direction} code</b> bytes, ${KIND}`, shown.map(name => {
+      let n = code_of(name, direction)
+      if (!n) return {none: right(name, direction) && BUILT_IN.includes(name) ? '0' : ''}
+      return n[KIND] ? {v: n[KIND], label: count(n[KIND]), tip: [`${name}, ${direction} code`, ...KINDS.map(kind => `${count(n[kind])} bytes, ${kind}`)]} : {none: 'failed'}
+    })]] : [times]
   })
-  if (shown.some(name => bytes(name))) columns.push(['<b>size</b> bytes written', shown.map(name => {
+  if (shown.some(name => bytes(name))) columns.push(['output', '<b>output</b> bytes written', shown.map(name => {
     let n = bytes(name)
-    return n ? {v: n, label: count(n), tip: [name, `${count(n)} bytes`]} : {}
+    return n ? {v: n, label: count(n), tip: [name, `${count(n)} bytes written`]} : {}
   }), bytes('json')])
 
   let notes = shown.flatMap(name => [['encode', 'writes'], ['decode', 'gives']].flatMap(([direction, verb]) => {
@@ -93,24 +112,27 @@ function set_section(set, libs, rows) {
     return !why || 'ok' === why ? [] : why.startsWith('ok: ') ? `${esc(name)} ${verb} ${esc(why.slice(4))}`
       : why.startsWith('ok') ? [] : `${esc(name)}, ${direction}, not timed: ${esc(why)}`
   }))
+  let coded = shown.some(name => code_of(name, 'encode') || code_of(name, 'decode'))
+  const head = direction => [`${direction} ms`, 'x JSON', 'rounds', ...coded ? KINDS.map(kind => `${direction} code, ${kind}`) : []]
   const cells = (name, direction) => {
-    let t = time(name, direction)
-    return t ? [ms(t.ms), ratio(name, direction), `+${apart(t).toFixed(0)}%`] : ['', '', '']
+    let t = time(name, direction), n = code_of(name, direction)
+    return [...t ? [ms(t.ms), ratio(name, direction), `+${apart(t).toFixed(0)}%`] : ['', '', ''],
+      ...coded ? KINDS.map(kind => n?.[kind] ?? (n?.error ? 'failed' : right(name, direction) && BUILT_IN.includes(name) ? 0 : '')) : []]
   }
   return `<section><h3>${esc(set)}</h3><p>${rich(upper(ABOUT[set]))}.</p>
-${graph(shown, columns)}${list(notes)}${details('Numbers', table(
-    ['', 'encode ms', 'x JSON', 'rounds', 'decode ms', 'x JSON', 'rounds', 'bytes'],
+${graph(shown, columns)}${list(notes)}${details('Numbers', table(['', ...head('encode'), ...head('decode'), 'output'],
     shown.map(name => [name, ...cells(name, 'encode'), ...cells(name, 'decode'), bytes(name)])))}</section>\n`
 }
 
-function size_section(sizes) {
-  let doc = `<h2>Size</h2><p>Of <code>encode</code> plus <code>decode</code>, bundled by Bun for browsers, in bytes, with its stand-ins for <code>Buffer</code> and streams where a library needs them. Of atoms-by-hand, those for <code>records</code>; atoms-keys-unchecked has only that <code>decode</code>; atoms-untagged has only <code>encode</code>.</p>\n`
+function size_section(sizes, code) {
+  let doc = `<h2>Size</h2><p>Of the code of <code>encode</code> and <code>decode</code> together, bundled by Bun for browsers, in bytes, with its stand-ins for <code>Buffer</code> and streams where a library needs them. Of atoms-by-hand, those for <code>records</code>; atoms-keys-unchecked has only that <code>decode</code>; atoms-untagged has only <code>encode</code>.</p>\n`
   if (sizes.error) return doc + `<p><b>failed</b>: ${esc(first_error(sizes.error))}</p>\n`
   let names = Object.keys(sizes)
-  return !names.length ? '' : doc + `<section>${graph(names, ['minified', 'brotli'].map(kind => [`<b>${kind}</b> bytes`, names.map(name => {
+  let kinds = KINDS.filter(kind => names.every(name => sizes[name].error || sizes[name][kind])) // older results have no zstd
+  return !names.length ? '' : doc + `<section>${graph(names, kinds.map(kind => ['code', `<b>${kind}</b> bytes`, names.map(name => {
     let n = sizes[name][kind]
     return n ? {v: n, label: count(n), tip: [name, `${count(n)} bytes, ${kind}`]} : {none: 'failed'}
-  })]))}</section>\n`
+  })]))}${list(size_failures(sizes, code).map(([name, error]) => `<b>${esc(name)} failed</b>: ${esc(first_error(error))}`))}</section>\n`
 }
 
 function support_section(runtime, libs, rows) {
@@ -129,7 +151,10 @@ ${Object.keys(rows[names[0]].supports).map(f => `<tr><th>${esc(f)}</th>${names.m
 const STYLE = `
 :root { color-scheme: light dark; --page: light-dark(#f9f9f9, #0b0b0b); --surface: light-dark(#fff, #191919);
   --ink: light-dark(#191919, #efefef); --soft: light-dark(#666, #9c9c9c); --line: light-dark(#e7e7e7, #303030);
-  --axis: light-dark(#c2c2c2, #474747); --ours: light-dark(#257de0, #338ced); --other: light-dark(#a3a3a3, #757575) }
+  --axis: light-dark(#c2c2c2, #474747); --ours: light-dark(#257de0, #338ced); --other: light-dark(#98b8e0, #405e81) }
+/* Each kind of graph has a hue; above, that of times. The pale ones have at least 2:1 to --surface */
+.code { --ours: light-dark(#f47230, #e76624); --other: light-dark(#dfaa93, #7f503c) }
+.output { --ours: light-dark(#00b894, #00a888); --other: light-dark(#9abdb1, #3b6357) }
 body { font: 15px/1.45 system-ui, sans-serif; color: var(--ink); background: var(--page); max-width: 1200px; margin: 0 auto; padding: 24px 16px 64px }
 h1, h2, h3 { line-height: 1.2; margin: 0 } h2 { margin-top: 40px } p { margin: 8px 0 }
 ul { padding-left: 20px; margin: 8px 0 } section ul, section > p, details, .meta { color: var(--soft); font-size: 13px }
@@ -152,17 +177,17 @@ li { overflow-wrap: anywhere } summary { cursor: pointer }
   background: var(--surface); border: 1px solid var(--axis); border-radius: 6px; box-shadow: 0 2px 8px #0003 }
 .cell:hover i { filter: brightness(.85) } .cell:hover .tip { display: block } .cell:last-child .tip { left: auto; right: 0 }
 .key { display: flex; flex-wrap: wrap; gap: 4px 20px; font-size: 13px; margin: 12px 0 }
-.key i { display: inline-block; width: 14px; height: 10px; border-radius: 0 3px 3px 0; margin-right: 6px; background: var(--other) } .key i.ours { background: var(--ours) }
+.key i { display: inline-block; width: 14px; height: 10px; border-radius: 0 3px 3px 0; margin: 0 6px; background: var(--other) } .key i.ours { background: var(--ours) }
 .key u { display: inline-block; width: 18px; height: 2px; background: var(--ink); margin-right: 6px; vertical-align: middle }
 .key s { display: inline-block; height: 14px; border-left: 1.5px dashed var(--soft); margin-right: 8px; vertical-align: middle }
 .wide { overflow-x: auto } table { border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; color: var(--ink) }
-td, th { padding: 3px 10px; border-bottom: 1px solid var(--line); text-align: right } tr > th:first-child { text-align: left; font-weight: 400 }
+td, th { padding: 3px 10px; border-bottom: 1px solid var(--line); text-align: right } tr > th:first-child { text-align: left; font-weight: 400; white-space: nowrap }
 .support td { text-align: center } .support th span { writing-mode: vertical-rl; font-weight: 400 }
 .support .wr { background: color-mix(in srgb, var(--ours) 40%, transparent) } .support .w, .support .r { background: color-mix(in srgb, var(--ours) 15%, transparent) }
-@media (max-width: 700px) { .graph { column-gap: 10px; font-size: 11px } }
+@media (max-width: 700px) { section { overflow-x: auto } .graph { column-gap: 10px; font-size: 11px; min-width: 640px } }
 `
 
-export function report({date, quick, machine, versions, libs, sets, runtimes, sizes}) {
+export function report({date, quick, machine, versions, libs, sets, runtimes, sizes, code}) {
   let rounds = quick ? 'two' : 'three', doc = `<!DOCTYPE html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
 <title>cbor-atoms benchmarks</title><style>${STYLE}</style>
@@ -170,21 +195,25 @@ export function report({date, quick, machine, versions, libs, sets, runtimes, si
 <p>${date.slice(0, 10)}, ${quick ? 'in <b>quick</b> mode, so only rough' : 'in full mode'}. ${esc(machine.cpu)}; ${esc(machine.os)}; ` +
 `${machine.cpus ? `only on CPUs ${esc(machine.cpus)}; ` : ''}load average ${machine.load.toFixed(1)} at the start.</p>
 <p class="meta">${Object.entries(versions).map(([name, v]) => esc(`${name} ${v}`)).join(', ')}. Written by <code>run.js</code>: see README.md for how to read this.</p>
-<div class="key"><span><i class="ours"></i>cbor-atoms</span><span><i></i>others</span><span><s></s>JSON</span>
+<div class="key">${[['time', 'time'], ['code', 'size of code'], ['output', 'size of output']].map(([kind, title]) =>
+  `<span class="${kind}"><b>${title}</b> <i class="ours"></i>cbor-atoms <i></i>others</span>`).join('\n')}
+<span><s></s>JSON</span>
 <span><u></u>from the fastest to the slowest of ${rounds} rounds</span></div>
 <p>Shorter is better. Bars are the median time of one call for the whole data set, in the fastest round. When the line of one bar
 reaches the end of another, the two may well be the same. Each graph has a scale of its own; a bar with a break is longer than it could show.
 Point at a bar for more.</p>
+<p><b>Code</b> is what a bundler keeps of a library to encode, or to decode, that data set, minified and compressed with brotli.
+JSON is built in, so 0. <b>Output</b> is what <code>encode</code> writes.</p>
 ${details('What each row is', list(libs.map(name => `<code>${esc(name)}</code>: ${rich(LIBS[name])}`)))}`
 
   for (let [runtime, {version, libs: rows}] of Object.entries(runtimes)) {
     let native = Object.entries(rows).filter(([, r]) => r.native).map(([name]) => name)
     doc += `<h2>${esc(runtime)} ${esc(version ?? '')}</h2><p>Native code: ${esc(native.join(', ') || 'none')}.</p>\n`
     for (let [name, {error}] of Object.entries(rows)) if (error) doc += `<p><b>${esc(name)} failed</b>: ${esc(first_error(error))}</p>\n`
-    for (let set of sets) doc += set_section(set, libs, rows)
+    for (let set of sets) doc += set_section(set, libs, rows, code)
   }
   let [runtime, {libs: rows}] = Object.entries(runtimes)[0]
-  return without_paths(doc + size_section(sizes) + support_section(runtime, libs, rows) + '</html>\n')
+  return without_paths(doc + size_section(sizes, code) + support_section(runtime, libs, rows) + '</html>\n')
 }
 
 if (import.meta.main) {

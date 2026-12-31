@@ -7,18 +7,18 @@ import {
 } from '../../src/encoder.js'
 import {
   cbor_cursor, r_end, rh_arr, rh_map, r_tag, r_array, r_map, r_int, r_float, r_text, r_bytes, r_bool, r_skip, r_peek,
-  rtag_dt_str, rtag_uri, r_any,
+  rtag_dt_str, rtag_uri, rtag_typed_array,
 } from '../../src/decoder.js'
 
-export const both = (enc, rdr) => ({
-  encode: v => encode_with(enc, v),
-  decode: u8 => {
-    let c = cbor_cursor(u8), v = rdr(c)
-    r_end(c)
-    return v
-  },
-})
-export const list_of = (enc, rdr) => /* @__PURE__ */ both((c, z) => w_array(c, z, enc), c => r_array(c, rdr))
+// One pair of exports for each data set, as separate functions: in an object, a bundler would keep both, with all they use
+const encode_as = enc => v => encode_with(enc, v)
+export const decode_as = rdr => u8 => {
+  let c = cbor_cursor(u8), v = rdr(c)
+  r_end(c)
+  return v
+}
+const encode_list = enc => encode_as((c, z) => w_array(c, z, enc))
+export const decode_list = rdr => decode_as(c => r_array(c, rdr))
 
 const w_text_or_int = (c, v) => 'string' === typeof v ? w_text(c, v) : w_int(c, v)
 const w_record = (c, v) => {
@@ -34,10 +34,10 @@ const w_record = (c, v) => {
   w_text(c, 'none'); w_null(c)
 }
 const r_text_or_int = c => 3 === r_peek(c) ? r_text(c) : r_int(c)
-/** The readers of what has keys, with `key(c, name)` to read each key. */
-export const r_keyed = key => {
+/** The reader of a record, with `key(c, name)` to read each key. */
+export const r_record_by = key => {
   const r_pos = c => (rh_map(c, 2), {x: (key(c, 'x'), r_int(c)), y: (key(c, 'y'), r_int(c))})
-  const r_record = c => (rh_map(c, 7), {
+  return c => (rh_map(c, 7), {
     id: (key(c, 'id'), r_int(c)),
     name: (key(c, 'name'), r_text(c)),
     ok: (key(c, 'ok'), r_bool(c)),
@@ -46,12 +46,16 @@ export const r_keyed = key => {
     pos: (key(c, 'pos'), r_pos(c)),
     none: (key(c, 'none'), r_skip(c), null),
   })
+}
+/** The same, of the nested arrays and objects. */
+export const r_nest_by = key => {
   const r_nest = c => 5 === r_peek(c)
     ? (rh_map(c, 2), {n: (key(c, 'n'), r_int(c)), v: (key(c, 'v'), r_nest(c))})
     : rh_arr(c) ? [r_int(c), r_nest(c)] : []
-  return {r_record, r_nest}
+  return r_nest
 }
-const {r_record, r_nest} = /* @__PURE__ */ r_keyed((c, name) => { if (name !== r_text(c)) throw new TypeError() })
+const r_key = (c, name) => { if (name !== r_text(c)) throw new TypeError() }
+const r_record = /* @__PURE__ */ r_record_by(r_key)
 
 const w_nest = (c, v) => {
   if (!Array.isArray(v)) {
@@ -64,19 +68,38 @@ const w_nest = (c, v) => {
   } else wh_arr(c, 0)
 }
 
-export const small = /* @__PURE__ */ both(w_record, r_record)
-export const records = /* @__PURE__ */ list_of(w_record, r_record)
-export const ints = /* @__PURE__ */ list_of(w_int, r_int)
-export const floats = /* @__PURE__ */ list_of(w_float, r_float)
-export const text_short = /* @__PURE__ */ list_of(w_text, r_text)
-export const text_long = text_short
-export const bytes_ = /* @__PURE__ */ list_of(w_bytes, r_bytes)
-export { bytes_ as bytes }
-export const nested = /* @__PURE__ */ list_of(w_nest, r_nest)
-export const dates = /* @__PURE__ */ list_of(tag_dt_str, c => (r_tag(c, 0), rtag_dt_str(r_text(c))))
-export const tags = /* @__PURE__ */ list_of(
-  (c, [url, f32, u16]) => { wh_arr(c, 3); tag_uri(c, url); tag_typed_array(c, f32); tag_typed_array(c, u16) },
-  c => (rh_arr(c, 3), [(r_tag(c, 32), rtag_uri(r_text(c))), r_any(c), r_any(c)]))
-export const int_maps = /* @__PURE__ */ list_of(
-  (c, v) => w_map(c, v, w_int, (c, x) => 'string' === typeof x ? w_text(c, x) : 'number' === typeof x ? w_int(c, x) : w_bool(c, x)),
+export const encode_small = /* @__PURE__ */ encode_as(w_record)
+export const decode_small = /* @__PURE__ */ decode_as(r_record)
+
+export const encode_records = /* @__PURE__ */ encode_list(w_record)
+export const decode_records = /* @__PURE__ */ decode_list(r_record)
+
+export const encode_ints = /* @__PURE__ */ encode_list(w_int)
+export const decode_ints = /* @__PURE__ */ decode_list(r_int)
+
+export const encode_floats = /* @__PURE__ */ encode_list(w_float)
+export const decode_floats = /* @__PURE__ */ decode_list(r_float)
+
+export const encode_text_short = /* @__PURE__ */ encode_list(w_text)
+export const decode_text_short = /* @__PURE__ */ decode_list(r_text)
+export { encode_text_short as encode_text_long, decode_text_short as decode_text_long }
+
+export const encode_bytes = /* @__PURE__ */ encode_list(w_bytes)
+export const decode_bytes = /* @__PURE__ */ decode_list(r_bytes)
+
+export const encode_nested = /* @__PURE__ */ encode_list(w_nest)
+export const decode_nested = /* @__PURE__ */ decode_list(/* @__PURE__ */ r_nest_by(r_key))
+
+export const encode_dates = /* @__PURE__ */ encode_list(tag_dt_str)
+export const decode_dates = /* @__PURE__ */ decode_list(c => (r_tag(c, 0), rtag_dt_str(r_text(c))))
+
+export const encode_tags = /* @__PURE__ */ encode_list(
+  (c, [url, f32, u16]) => { wh_arr(c, 3); tag_uri(c, url); tag_typed_array(c, f32); tag_typed_array(c, u16) })
+const r_typed_array = c => { let n = r_tag(c); return rtag_typed_array(r_bytes(c), n) } // `n` has its type
+export const decode_tags = /* @__PURE__ */ decode_list(
+  c => (rh_arr(c, 3), [(r_tag(c, 32), rtag_uri(r_text(c))), r_typed_array(c), r_typed_array(c)]))
+
+export const encode_int_maps = /* @__PURE__ */ encode_list(
+  (c, v) => w_map(c, v, w_int, (c, x) => 'string' === typeof x ? w_text(c, x) : 'number' === typeof x ? w_int(c, x) : w_bool(c, x)))
+export const decode_int_maps = /* @__PURE__ */ decode_list(
   c => r_map(c, r_int, (c, k) => 2 === k ? r_text(c) : -1 === k ? r_bool(c) : r_int(c)))

@@ -5,9 +5,9 @@
 // - `only`: 'decode', if its `encode` is there only to make its input
 // - `keeps_tags`: `decode` is right to give our `Tag` for a tag
 // - `native`: whether native code is in use
-// - an export named as a data set, `{encode, decode}`, to replace both for that one
+// - `encode_` or `decode_` with the name of a data set: replaces `encode` or `decode` for that one
 //   (atoms-by-hand has only these)
-// Only `encode`, `decode` and what they use end up in the bundle that size.js measures.
+// size.js bundles each of these functions alone, so nothing else here should have side effects.
 
 import { homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
@@ -38,6 +38,23 @@ export const ENV = {
   'cbor-x-js': {CBOR_NATIVE_ACCELERATION_DISABLED: 'true'},
 }
 
+/** Built into the runtime, so without code of their own to measure. */
+export const BUILT_IN = ['json', 'json-bytes']
+
+const cbor_x = {decode: ['decode', 'cbor-x/decode']} // cbor-x/encode has the decoder too
+/**
+ * For size.js, `[export, module]` for one direction alone, where a library has a module for that: only
+ * those which hold the same code as the row uses. `encode` of cbor2/encoder, for one, writes no Dates.
+ */
+export const APART = {
+  'cbor-x': cbor_x,
+  'cbor-x-js': cbor_x,
+  'json-pack': {
+    encode: ['CborEncoder', '@jsonjoy.com/json-pack/lib/cbor/CborEncoder.js'],
+    decode: ['CborDecoder', '@jsonjoy.com/json-pack/lib/cbor/CborDecoder.js'],
+  },
+}
+
 /** What a quick run compares, unless told otherwise. */
 export const QUICK = ['atoms', 'atoms-core', 'atoms-275', 'atoms-by-hand', 'cbor-x', 'json-pack', 'json']
 
@@ -50,5 +67,8 @@ export const load = name => {
   return import(`./${name}.js`)
 }
 
+/** The name of the library's export for a direction and data set, or undefined where it has none. */
+export const export_for = (lib, direction, set) => [`${direction}_${set}`, direction].find(name => lib[name])
+
 /** The library's `encode` and `decode` for a data set. */
-export const codec = (lib, set) => lib[set] ?? lib
+export const codec = (lib, set) => ({encode: lib[export_for(lib, 'encode', set)], decode: lib[export_for(lib, 'decode', set)]})

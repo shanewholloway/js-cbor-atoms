@@ -1,7 +1,7 @@
 # Benchmarks
 
 Compares this checkout of cbor-atoms with other CBOR libraries, and with `JSON`. They are here to show
-where our own time goes, so that we can improve it, before anything else.
+where our own time goes, so that we can improve it, before anything else, and how much code that takes.
 
 The folder has its own `package.json` and lockfile. The library and its tests need nothing from here.
 
@@ -68,7 +68,18 @@ such as `Array.prototype.flat`, are not listed, and count as time of their calle
   2.0x takes twice as long. Where JSON can't hold the data, the label is in ms.
 - Each graph has a scale of its own, so compare lengths only within one. A bar with a break in it is longer
   than it is drawn, so that it doesn't flatten the others: go by its label.
-- Point at a bar for its time and rounds, or open **Numbers** for all of them.
+- **encode code** and **decode code** are what a bundler keeps to go from that data set to bytes, or back, with
+  as little of the other direction as the bundler can: minified, and compressed with brotli. It is the same in each
+  graph for a library whose one `encode` takes any value, but not for `atoms-by-hand`, which has only the atoms that
+  the data needs.
+- `json` and `json-bytes` have 0 for code, as `JSON` is built in. A library has no code shown for what it gets wrong,
+  or throws for: code that can't do the work would look small. Where measuring a size failed, it says so, and the reason
+  is under **Size**.
+- Compressed sizes vary by a few bytes, as the minifier picks different names. `encode_text_short` and
+  `encode_text_long` of `atoms-by-hand` are the same function, but have 700 and 697 with brotli.
+- **output** is the number of bytes that `encode` writes.
+- Point at a bar for more: rounds for a time, and the size minified and with zstd for code. Or open **Numbers** for
+  all of them.
 - `json` works on strings, which is what most code uses. `json-bytes` also converts to and from UTF-8, as
   CBOR libraries have to, so it is the fairer comparison.
 - There are three rounds, or two in quick mode, each in a new process, and the fastest counts, as other
@@ -101,19 +112,30 @@ in a process of its own, never two at once. Results are kept in a global, so tha
 - A process runs all data sets of a library in turn, so its code is optimized for the mix of them.
 - What a library writes is read back by our own reader to check it, and so is what we write. The tests of
   the library check that one against RFC 8949.
-- Sizes are of what a bundler keeps for `encode` and `decode`. For `cbor`, that includes `Buffer` and
-  streams, which node has built in.
+- Sizes are of bundles for browsers. For `cbor`, that includes stand-ins for `Buffer` and streams, which node has
+  built in. For `cbor-x`, it leaves out the native code, so it is the same as `cbor-x-js`.
+- Bundled like that, `cbor` silently cuts off what it encodes for `records`, `text_long` and `bytes`: 32,785 bytes instead
+  of 207,655 for `bytes`, when run in node with Bun's stand-ins for streams and `Buffer`. Its size is shown anyway, as
+  the check runs the version for node, which is right.
+- `cbor-atoms`, `cborg` and `json-pack` are the only ones that a bundler splits well by direction. For `cbor`, `cbor-codec`,
+  `cbor-js` and `cbor2`, it keeps nearly all for either one, and for `cbor-x` when encoding, as its `Encoder` extends its
+  `Decoder`. `cbor-x-records` uses one `Encoder` for both.
+- For one direction of `cbor-x` and `json-pack`, the code is that of their own module for it, as `APART` in
+  [libs/index.js](./libs/index.js) says. `cbor2` has such modules too, but these do less than what is timed: they leave out
+  dates, maps, and other tags. For plain data, they would be smaller.
+- What the caller adds is not counted, such as making an `ArrayBuffer` for cbor-js. The code of `atoms-by-hand` does
+  include its writers and readers for the shape of the data, which others leave to whoever checks what they decode.
 
 ## Files
 
 | file | for |
 |---|---|
-| `libs/*.js` | one row each: its `encode` and `decode` |
+| `libs/*.js` | one row each: its `encode` and `decode`, or one of these for each data set, as `encode_ints` |
 | `data.js` | the data sets, from fixed seeds |
 | `common.js` | the bytes that all decode, and the reader of what they write |
 | `check.js` | whether one library gets the data sets right, and what else it supports |
 | `bench.js` | times one library |
-| `size.js` | sizes of bundles, by Bun |
+| `size.js` | sizes of bundles, by Bun, for each direction and for both; the rest runs without it |
 | `run.js` | runs all of these, and writes the results |
 | `report.js` | the graphs, as HTML |
 | `compare.js` | what changed between two runs |
