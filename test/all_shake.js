@@ -20,6 +20,7 @@ import * as tag_61_CWT from '../src/cose/tag_61_CWT.js'
 import * as cose_key from '../src/cose/cose_key.js'
 import * as decode_diag from '../src/decode_diag.js'
 import { readdir, readFile } from 'node:fs/promises'
+import { minify } from 'terser'
 
 const MODULES = { encoder_core, encoder, encoder_streams, decoder_core, decoder_streams, decoder, tags, tag_16_COSE_Encrypt0, tag_17_COSE_Mac0, tag_18_COSE_Sign1, tag_61_CWT, cose_key, decode_diag }
 
@@ -59,6 +60,18 @@ export const unused_imports = Object.fromEntries(
     `${module}.js leaves nothing behind`, async () =>
       assert.equal(await bundle(`import * as unused from '${path_of(module)}'`), ''),
   ]))
+
+
+//////////////////////////////////////////////////////
+// Other minifiers
+
+// Terser refuses some valid code, such as an arrow function without parentheses
+// around its parameter, in some places after a line break.
+const src = new URL('../src/', import.meta.url)
+const files = (await readdir(src, {recursive: true})).filter(f => f.endsWith('.js')).sort()
+export const terser_parses = Object.fromEntries(files.map(f => [
+  f, async () => { await minify(await readFile(new URL(f, src), 'utf8'), {module: true}) },
+]))
 
 
 //////////////////////////////////////////////////////

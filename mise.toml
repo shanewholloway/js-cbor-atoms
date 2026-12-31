@@ -71,7 +71,7 @@ depends = ["vectors"]
 run = "bun test --parallel ./scripts/test-node/*.mjs"
 
 [tasks.deps]
-description = "Install devDependencies (fast-check, for the property tests)"
+description = "Install devDependencies (fast-check, for the property tests; terser, for test:shake)"
 run = "pnpm install --frozen-lockfile"
 sources = ["package.json", "pnpm-lock.yaml"]
 outputs = ["node_modules/.modules.yaml"]
@@ -97,6 +97,7 @@ run = "bun scripts/test-props.mjs"
 
 [tasks."test:shake"]
 description = "Check what tree-shaking leaves of pointed imports, and its size (bun)"
+depends = ["deps"]
 run = "bun scripts/test-shake.mjs"
 
 [tasks."test:types"]

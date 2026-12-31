@@ -82,7 +82,8 @@ to check that importing one atom does not bring in the rest:
 - importing a module without using it leaves nothing at all;
 - every export has a byte budget, when imported on its own;
 - features such as typed array tags are only in the exports that need them;
-- the bundles still work.
+- the bundles still work;
+- terser can minify every module, as it refuses some valid code.
 
 When the first fails, a new top-level expression looks like it has side effects;
 mark it with `/* @__PURE__ */`. A new export needs a budget in `BUDGETS`.

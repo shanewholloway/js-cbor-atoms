@@ -495,7 +495,7 @@ function r_next(c, res) {
     // CBOR Map
     5 === m ? k => /** @param {any} v */ v => (z.push([k, v]), next())
     // CBOR Array, the content of a tag, or the chunks of a string
-    : v => (z.push(v), next())
+    : (v) => (z.push(v), next()) // terser cannot parse this without the parentheses
 
   // whether another item or pair follows: if definite, consume one from the count;
   // else look for the break, and move past it when found
