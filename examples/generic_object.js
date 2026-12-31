@@ -3,11 +3,14 @@
 // data chooses the name, so only the types on a list are ever built.
 //
 //     node examples/generic_object.js  # or: deno run, bun
-import { array, bind_encoder, by_typenames, flat_bytes, obj_types, tag } from 'cbor-atoms/encoder.js'
+import { bind_encoder, by_typenames, encode_with, obj_types, w_array, w_tag } from 'cbor-atoms/encoder.js'
 import { by_tag_common, decode_with, r_any } from 'cbor-atoms/decoder.js'
 
 /** Tag 27 around the name of a type, and arguments, each encoded by `fn`. */
-export const tag_object = (name, args, fn) => [tag(27), array([name, ...args], fn)]
+export const tag_object = (c, name, args, fn) => {
+  w_tag(c, 27)
+  w_array(c, [name, ...args], fn)
+}
 
 /**
  * Decoder for tag 27, of the types in `known`: a Map from each name to a function that checks
@@ -37,10 +40,10 @@ export const encode = bind_encoder({
   __proto__: by_typenames,
   obj_types: [
     ...obj_types,
-    [Point, (o, fn) => tag_object('example/Point', [o.x, o.y], fn)],
-    [Line, (o, fn) => tag_object('example/Line', [o.from, o.to], fn)],
+    [Point, (c, o, fn) => tag_object(c, 'example/Point', [o.x, o.y], fn)],
+    [Line, (c, o, fn) => tag_object(c, 'example/Line', [o.from, o.to], fn)],
   ],
-})
+}, encode_with)
 
 // Reading: the list of types. The arguments may be anything, so check them all
 
@@ -74,7 +77,7 @@ if (import.meta.main) {
 
   // written by someone else, who can put anything in it
   let refused = (what, name, ...args) => {
-    let u8 = flat_bytes(tag_object(name, args, encode.enc))
+    let u8 = encode_with(c => tag_object(c, name, args, encode.enc))
     try { decode(u8) }
     catch (err) { return console.log(what.padEnd(11), `${err.name}: ${err.message}`) }
     throw new Error(`${what}: was accepted`)

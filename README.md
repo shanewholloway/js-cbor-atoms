@@ -26,21 +26,27 @@ that `decode` does not know, or whose content is bad, [stays a `Tag`](./docs/dec
 ## Atoms
 
 When you know the shape of your data, compose just the pieces it needs. Each atom
-encodes one thing, `flat_bytes` joins them into bytes, and a bundler drops the rest:
+writes one thing at a cursor, `encode_with` gives the bytes, and a bundler drops the rest:
 
 ```js
-import { flat_bytes, map, int, text } from 'cbor-atoms/encoder_core.js'
+import { encode_with, wh_map, w_int, w_text } from 'cbor-atoms/encoder_core.js'
 
-flat_bytes(map([[1, 'a'], [2, 'b']], int, text))   // a2 01 61 61 02 61 62
+const w_point = (c, {x, y}) => {
+  wh_map(c, 2)
+  w_text(c, 'x'); w_int(c, x)
+  w_text(c, 'y'); w_int(c, y)
+}
+encode_with(w_point, {x: 1, y: 2})   // a2 61 78 01 61 79 02
 ```
 
 ## Modules
 
 | import | for |
 |---|---|
-| `cbor-atoms` | `encode` and `decode`, and the modules below, except COSE, as `encoder`, `decoder`, `decoder_streams`, `tags` and `diag` |
+| `cbor-atoms` | `encode` and `decode`, and the modules below, except COSE, as `encoder`, `encoder_streams`, `decoder`, `decoder_streams`, `tags` and `diag` |
 | `cbor-atoms/encoder.js` | `encode` for any value, with sets, dates, URLs and typed arrays |
 | `cbor-atoms/encoder_core.js` | atoms, and a smaller `encode` without specific tags |
+| `cbor-atoms/encoder_streams.js` | `aiter_encode_items` encodes items as chunks for a [stream](./docs/encoding.md#streams); `encode_rope` gives the chunks of one value |
 | `cbor-atoms/decoder.js` | `decode` and `iter_decode` for any document, with tags for dates, URLs, typed arrays, sets, maps and objects converted to those; and all of `decoder_core.js`, and the decoders of those tags |
 | `cbor-atoms/decoder_core.js` | atoms for reading data of a known shape, parts of any shape, and whole documents with a reader you choose |
 | `cbor-atoms/decoder_streams.js` | `iter_docs` decodes the documents in a [stream](./docs/decoding.md#streams) of bytes; `iter_atoms` regroups it into whole atoms |
@@ -52,7 +58,7 @@ flat_bytes(map([[1, 'a'], [2, 'b']], int, text))   // a2 01 61 61 02 61 62
 | `cbor-atoms/cose/tag_61_CWT.js` | write and check the claims of [CBOR Web Tokens](./docs/cose.md#tokens) |
 | `cbor-atoms/decode_diag.js` | `diag`: CBOR as readable [diagnostic notation](./docs/diagnostics.md), with optional colors |
 
-Bundlers keep only what you use, also from `cbor-atoms`: `encoder.int` costs the same as `int` from
+Bundlers keep only what you use, also from `cbor-atoms`: `encoder.w_int` costs the same as `w_int` from
 its own module.
 
 Sizes are listed in [Module Size](./docs/compressed.md). TypeScript declarations

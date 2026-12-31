@@ -1,6 +1,6 @@
-import { cose_atoms, cose_parts, cose_create, cose_check } from './cose_common.js'
+import { w_cose_parts, cose_parts, cose_create, cose_check } from './cose_common.js'
 
-/** @import { CBOR_Atom } from '../encoder_core.js' */
+/** @import { CBOR_WCursor, CBOR_Writer } from '../encoder_core.js' */
 /** @import { COSE_Bytes, COSE_Headers, COSE_SignOptions, COSE_Unverified, COSE_VerifyOptions, COSE_Verified } from './cose_common.js' */
 
 // Tag 18: COSE_Sign1, RFC 9052 §4.2. One signer, and anyone with the public
@@ -18,14 +18,14 @@ import { cose_atoms, cose_parts, cose_create, cose_check } from './cose_common.j
  * Tag 18 from parts that are already signed, such as those that `rtag_cose_sign1` gives.
  * `protected_bytes` must be the encoded headers that were signed: they are written as they are. With
  * `unverified` null, the content is detached. Nothing is checked but the types.
+ * @param {CBOR_WCursor} c
  * @param {{protected_bytes: COSE_Bytes, unprotected: COSE_Headers | [any, any][], unverified: COSE_Bytes | null, signature: COSE_Bytes}} z
- * @param {(v: any) => CBOR_Atom} [fn] encoder for the values of `unprotected`; the default is
+ * @param {CBOR_Writer} [fn] writer for the values of `unprotected`; the default is
  *   only for bytes, text and integers. For any value, use `encode.enc` of encoder_core.js
- * @returns {CBOR_Atom}
  * @throws {TypeError} for a part of the wrong type, and a header value that `fn` does not support
  * @throws {RangeError} for duplicate labels
  */
-const tag_cose_sign1 = (z, fn) => cose_atoms(18, z, fn, z.unverified, z.signature)
+const tag_cose_sign1 = (c, z, fn) => w_cose_parts(c, 18, z, fn, z.unverified, z.signature)
 
 /**
  * The parts of the content of tag 18, WITHOUT CHECKING THE SIGNATURE: anyone could have made

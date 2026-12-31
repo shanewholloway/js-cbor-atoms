@@ -44,7 +44,7 @@ async function * iter_atoms(source) {
 
   for await (let u8 of source) {
     if (!(u8 instanceof U8)) _type_error()
-    // joined here, not by `as_bytes`, which would add a third to a bundle of this alone
+    // joined here, not by `as_bytes`, which would add an eighth to a bundle of this alone
     z = new U8(end = held.length + u8.length)
     z.set(held); z.set(u8, held.length)
 

@@ -1,10 +1,11 @@
 // encode(): JavaScript values -> CBOR bytes, as a JSON.stringify stand-in.
 // Expected bytes come from RFC 8949 (Appendix A where a vector exists), not
 // from the implementation. Values that need tags are in encode_with_tags.js.
+import { w } from '../cbor.js'
 import * as assert from '../assert.js'
 import * as atoms from '../../src/encoder_core.js'
 import * as tagged from '../../src/encoder.js'
-import { encode, bind_encoder, obj, by_typenames, obj_types } from '../../src/encoder_core.js'
+import { encode, bind_encoder, encode_with, w_obj, by_typenames, obj_types } from '../../src/encoder_core.js'
 
 // Both modules must write the same bytes for everything encoder_core.js supports, but that it
 // has no specific tags: 258 around Sets and 275 around plain objects are only of encoder.js
@@ -191,10 +192,10 @@ export const needs_tags_overrides = {
   'a Date can be supported by overriding object'() {
     const encode = bind_encoder({
       __proto__: by_typenames,
-      object(o, fn) {
-        return o instanceof Date ? [atoms.tag(1), fn(o.getTime() / 1000)] : super.object(o, fn)
+      object(c, o, fn) {
+        if (o instanceof Date) { atoms.w_tag(c, 1); fn(c, o.getTime() / 1000) } else super.object(c, o, fn)
       },
-    })
+    }, encode_with)
     assert.bytes(encode([new Date(1000)]), '81c101')
   },
 }
@@ -321,50 +322,49 @@ export const no_hooks = table([
 
 // bind_encoder: encoders by typeof kind, normally inheriting by_typenames.
 class Point { constructor(x) { this.x = x } }
-const point = (o, fn) => [atoms.tag(102), fn(o.x)]
+const point = (c, o, fn) => { atoms.w_tag(c, 102); fn(c, o.x) }
 const with_super = {
   __proto__: by_typenames,
-  object(o, fn) { return o instanceof Point ? point(o, fn) : super.object(o, fn) },
+  object(c, o, fn) { o instanceof Point ? point(c, o, fn) : super.object(c, o, fn) },
 }
 const PROTOS = {
   'super.object': with_super,
   'obj(o, fn)': {
     __proto__: by_typenames,
-    object(o, fn) { return o instanceof Point ? point(o, fn) : obj(o, fn) },
+    object(c, o, fn) { o instanceof Point ? point(c, o, fn) : w_obj(c, o, fn) },
   },
   'obj_types': { __proto__: by_typenames, obj_types: [...obj_types, [Point, point]] },
-  'inherited from other overrides': { __proto__: with_super, boolean: () => atoms.v_null },
+  'inherited from other overrides': { __proto__: with_super, boolean: atoms.w_null },
 }
-const null_numbers = { __proto__: by_typenames, number: () => atoms.v_null }
-const encode_with = (value, proto) => bind_encoder(proto)(value)
+const null_numbers = { __proto__: by_typenames, number: atoms.w_null }
+const encode_by = (value, proto) => bind_encoder(proto, encode_with)(value)
 export const proto_overrides = {
   ...Object.fromEntries(Object.entries(PROTOS).flatMap(([name, proto]) => [
     [`${name}: applies to nested values`, () =>
-      assert.bytes(encode_with({ a: [new Point(1)] }, proto), 'a1616181d86601')],
+      assert.bytes(encode_by({ a: [new Point(1)] }, proto), 'a1616181d86601')],
     [`${name}: keeps cycle detection`, () => {
       const cyc = []; cyc.push(cyc)
-      assert.throws(() => encode_with(cyc, proto), TypeError)
+      assert.throws(() => encode_by(cyc, proto), TypeError)
     }],
   ])),
   'overrides combine through the prototype chain': () =>
-    assert.bytes(encode_with([new Point(1), true], PROTOS['inherited from other overrides']), '82d86601f6'),
-  'encode.enc gives the atoms of the same encoder'() {
-    const nulls = bind_encoder(null_numbers)
-    assert.ok(Array.isArray(nulls.enc([1])), 'expected atoms')
-    assert.bytes(nulls.enc([1]), '81f6')
+    assert.bytes(encode_by([new Point(1), true], PROTOS['inherited from other overrides']), '82d86601f6'),
+  'encode.enc is a writer, of the same encoder'() {
+    const nulls = bind_encoder(null_numbers, encode_with)
+    assert.bytes(w(nulls.enc, [1]), '81f6')
     assert.bytes(nulls([1]), '81f6')
-    assert.bytes(encode.enc([1]), '8101')
+    assert.bytes(w(encode.enc, [1]), '8101')
   },
   'encoders are independent of each other and of encode'() {
-    const nulls = bind_encoder(null_numbers), same = bind_encoder(by_typenames)
+    const nulls = bind_encoder(null_numbers, encode_with), same = bind_encoder(by_typenames, encode_with)
     assert.bytes(nulls(1), 'f6')
     assert.bytes(same(1), '01')
     assert.bytes(encode(1), '01')
   },
   'encoders can be nested, and used again after a cycle throws'() {
     const outer = bind_encoder({
-      __proto__: by_typenames, obj_types: [...obj_types, [Point, o => atoms.bytes(outer([o.x]))]],
-    })
+      __proto__: by_typenames, obj_types: [...obj_types, [Point, (c, o) => atoms.w_bytes(c, outer([o.x]))]],
+    }, encode_with)
     const cyc = []; cyc.push(cyc)
     assert.bytes(outer([new Point(1), 2]), '8242810102')
     assert.throws(() => outer(cyc), TypeError)
@@ -374,36 +374,36 @@ export const proto_overrides = {
   'encode takes only a value, so it can be a callback': () =>
     assert.bytes([[1], [2]].map(encode), '81018102'),
   'without by_typenames, only the defined kinds are supported'() {
-    const proto = { object: obj, obj_types, number: atoms.int }
-    assert.bytes(encode_with([1, null], proto), '8201f6')
-    assert.throws(() => encode_with([1, 'a'], proto), TypeError)
+    const proto = { object: w_obj, obj_types, number: atoms.w_int }
+    assert.bytes(encode_by([1, null], proto), '8201f6')
+    assert.throws(() => encode_by([1, 'a'], proto), TypeError)
   },
   'without obj_types, obj supports only plain objects, without a tag'() {
-    const proto = { object: obj, number: atoms.int }
-    assert.bytes(encode_with({ a: { b: 1 } }, proto), 'a16161a1616201')
-    assert.throws(() => encode_with([1], proto), TypeError)
+    const proto = { object: w_obj, number: atoms.w_int }
+    assert.bytes(encode_by({ a: { b: 1 } }, proto), 'a16161a1616201')
+    assert.throws(() => encode_by([1], proto), TypeError)
   },
   'the nearest class in obj_types wins, and 0 is unsupported'() {
     class Point2 extends Point {}
     const using = (...more) => ({ __proto__: by_typenames, obj_types: [...obj_types, [Point, point], ...more] })
-    assert.bytes(encode_with(new Point2(1), using()), 'd86601')
-    assert.bytes(encode_with(new Point2(1), using([Point2, () => atoms.v_null])), 'f6')
-    assert.throws(() => encode_with(new Point2(1), using([Point2, 0])), TypeError)
+    assert.bytes(encode_by(new Point2(1), using()), 'd86601')
+    assert.bytes(encode_by(new Point2(1), using([Point2, atoms.w_null])), 'f6')
+    assert.throws(() => encode_by(new Point2(1), using([Point2, 0])), TypeError)
   },
   'later pairs in obj_types replace earlier ones': () =>
-    assert.bytes(encode_with([1], {
-      __proto__: by_typenames, obj_types: [...obj_types, [Array, () => atoms.v_null]],
+    assert.bytes(encode_by([1], {
+      __proto__: by_typenames, obj_types: [...obj_types, [Array, atoms.w_null]],
     }), 'f6'),
   'map encodes instances of a class as a map': () =>
-    assert.bytes(encode_with([new Plain()], {
-      __proto__: by_typenames, obj_types: [...obj_types, [Plain, atoms.map]],
+    assert.bytes(encode_by([new Plain()], {
+      __proto__: by_typenames, obj_types: [...obj_types, [Plain, atoms.w_map]],
     }), '81a1616101'),
   'keys of plain objects are text, whatever the handler of strings does'() {
-    assert.bytes(encode_with({ a: 'b' }, { __proto__: by_typenames, string: v => [atoms.tag(99), atoms.text(v)] }), 'a16161d8636162')
-    assert.bytes(encode_with({ a: 1 }, { number: atoms.int, object: atoms.obj }), 'a1616101')
+    assert.bytes(encode_by({ a: 'b' }, { __proto__: by_typenames, string(c, v) { atoms.w_tag(c, 99); atoms.w_text(c, v) } }), 'a16161d8636162')
+    assert.bytes(encode_by({ a: 1 }, { number: atoms.w_int, object: atoms.w_obj }), 'a1616101')
   },
   'tag_text_map in obj_types, for a Map or plain objects'() {
-    const using = (m, K) => m.bind_encoder({ __proto__: m.by_typenames, obj_types: [...m.obj_types, [K, tagged.tag_text_map]] })
+    const using = (m, K) => m.bind_encoder({ __proto__: m.by_typenames, obj_types: [...m.obj_types, [K, tagged.tag_text_map]] }, m.encode_with)
     const v = new Map([['a', new Map([[1, {}]])]]) // key 1 as '1'
     assert.bytes(using(tagged, Map)(v), 'd90113a16161d90113a16131d90113a0')
     assert.bytes(using(atoms, Map)(v), 'd90113a16161d90113a16131a0')
@@ -411,9 +411,9 @@ export const proto_overrides = {
   },
   ...Object.fromEntries(Object.entries({ 'encoder_core.js': atoms, 'encoder.js': tagged }).map(([name, m]) =>
     [`Object in obj_types is for plain objects, and only those: ${name}`, () => {
-      const using = (...more) => m.bind_encoder({ __proto__: m.by_typenames, obj_types: [...m.obj_types, ...more] })
-      const maps = [Object, (o, fn) => m.map(o, m.text, fn)]
-      for (const entry of [maps, [Object, m.untagged]]) {
+      const using = (...more) => m.bind_encoder({ __proto__: m.by_typenames, obj_types: [...m.obj_types, ...more] }, m.encode_with)
+      const maps = [Object, (c, o, fn) => m.w_map(c, o, m.w_text, fn)]
+      for (const entry of [maps, [Object, m.w_untagged]]) {
         const plain = using(entry)
         assert.bytes(plain({ a: { b: [{}] } }), 'a16161a1616281a0')
         assert.bytes(plain(new Map([[1, { a: 1 }]])), 'a101a1616101')
@@ -431,60 +431,60 @@ export const proto_overrides = {
         }
       }
       for (const o of [{}, Object.create(null), [{ a: 1 }]]) assert.throws(() => using([Object, 0])(o), TypeError)
-      assert.bytes(using([Plain, m.map], maps)([new Plain(), {}]), '82a1616101a0')
+      assert.bytes(using([Plain, m.w_map], maps)([new Plain(), {}]), '82a1616101a0')
       assert.bytes(using([Object, null])({}), 'a0') // no encoder, so the default of `obj`
     }])),
   'untagged has no tag for a Map, bytes, array or plain object, and gives the rest to fn'() {
     const enc = bind_encoder({ __proto__: by_typenames, obj_types: [Map, Array, Uint8Array, Object].map(K =>
-      [K, (v, fn) => [atoms.tag(6), atoms.untagged(v, fn)]]) }).enc
+      [K, (c, v, fn) => { atoms.w_tag(c, 6); atoms.w_untagged(c, v, fn) }]) }, encode_with).enc
     for (const [v, hex] of [
       [new Map([[1, 'a']]), 'a1016161'], [new Map([[[], {}]]), 'a1c680c6a0'], [{ a: [1] }, 'a16161c68101'], [Object.create(null), 'a0'],
       [[1, Uint8Array.of(2)], '8201c64102'], [Uint8Array.of(1), '4101'], [[new Map()], '81c6a0'],
       [1, '01'], ['a', '6161'], [null, 'f6'], [undefined, 'f7'], [Object(1), '01'],
-    ]) assert.bytes(atoms.untagged(v, enc), hex)
-    for (const v of [new Set(), new Plain(), new Date(0)]) assert.throws(() => atoms.flat_bytes(atoms.untagged(v, enc)), TypeError)
+    ]) assert.bytes(w(atoms.w_untagged, v, enc), hex)
+    for (const v of [new Set(), new Plain(), new Date(0)]) assert.throws(() => w(atoms.w_untagged, v, enc), TypeError)
     const calls = []
-    atoms.untagged([1, 2], (...args) => { calls.push(args); return 0 })
-    assert.expect(calls, [[1], [2]])
+    w(atoms.w_untagged, [1, 2], (c, v, more) => { calls.push([v, more]); atoms.w_int(c, 0) })
+    assert.expect(calls, [[1, undefined], [2, undefined]])
   },
   'untagged writes subclasses as their base class, whatever their entries, but not what is inside'() {
     class Dict extends Map {}
-    const six = () => [atoms.tag(6), atoms.v_null]
-    const enc = bind_encoder({ __proto__: by_typenames, obj_types: [...obj_types, [Dict, six], [List, six], [Bytes, six]] }).enc
+    const six = c => { atoms.w_tag(c, 6); atoms.w_null(c) }
+    const enc = bind_encoder({ __proto__: by_typenames, obj_types: [...obj_types, [Dict, six], [List, six], [Bytes, six]] }, encode_with).enc
     for (const [v, hex] of [[new Dict([[1, 2]]), 'a10102'], [List.of(1, 2), '820102'], [Bytes.of(1, 2), '420102']]) {
-      assert.bytes(atoms.untagged(v, enc), hex)
-      assert.bytes(atoms.untagged([v], enc), '81c6f6')
+      assert.bytes(w(atoms.w_untagged, v, enc), hex)
+      assert.bytes(w(atoms.w_untagged, [v], enc), '81c6f6')
     }
   },
   'untagged ignores entries of 0, but not for what is inside'() {
-    const enc = bind_encoder({ __proto__: by_typenames, obj_types: [Map, Array, Uint8Array, Object].map(K => [K, 0]) }).enc
+    const enc = bind_encoder({ __proto__: by_typenames, obj_types: [Map, Array, Uint8Array, Object].map(K => [K, 0]) }, encode_with).enc
     for (const [v, hex] of [[new Map(), 'a0'], [[], '80'], [Uint8Array.of(1), '4101'], [{}, 'a0']]) {
-      assert.bytes(atoms.untagged(v, enc), hex)
-      assert.throws(() => atoms.flat_bytes(atoms.untagged([v], enc)), TypeError)
+      assert.bytes(w(atoms.w_untagged, v, enc), hex)
+      assert.throws(() => w(atoms.w_untagged, [v], enc), TypeError)
     }
   },
   'untagged gives ArrayBuffer and DataView to fn, so their entries are used'() {
     const ab = Uint8Array.of(1, 2).buffer, dv = new DataView(ab)
-    const enc = bind_encoder({ __proto__: by_typenames, obj_types: [ArrayBuffer, DataView].map((K, i) => [K, () => [atoms.tag(6), i]]) }).enc
+    const enc = bind_encoder({ __proto__: by_typenames, obj_types: [ArrayBuffer, DataView].map((K, i) => [K, c => { atoms.w_tag(c, 6); atoms.w_int(c, i) }]) }, encode_with).enc
     for (const [v, hex] of [[ab, 'c600'], [dv, 'c601']]) {
-      assert.bytes(atoms.untagged(v, enc), hex)
-      assert.bytes(atoms.untagged(v, encode.enc), '420102')
+      assert.bytes(w(atoms.w_untagged, v, enc), hex)
+      assert.bytes(w(atoms.w_untagged, v, encode.enc), '420102')
     }
   },
   'untagged writes the keys of a plain object as text, whatever the handler of strings does'() {
-    const enc = bind_encoder({ __proto__: by_typenames, string: v => [atoms.tag(99), atoms.text(v)] }).enc
-    assert.bytes(atoms.untagged({ a: 'b' }, enc), 'a16161d8636162')
-    assert.bytes(atoms.untagged(new Map([['a', 'b']]), enc), 'a1d8636161d8636162') // but those of a Map by it
+    const enc = bind_encoder({ __proto__: by_typenames, string(c, v) { atoms.w_tag(c, 99); atoms.w_text(c, v) } }, encode_with).enc
+    assert.bytes(w(atoms.w_untagged, { a: 'b' }, enc), 'a16161d8636162')
+    assert.bytes(w(atoms.w_untagged, new Map([['a', 'b']]), enc), 'a1d8636161d8636162') // but those of a Map by it
   },
   // nor is it an `object` handler, but that is not tested: it hangs in engines with tail calls
   'untagged is not an entry for other classes'() {
-    assert.throws(() => encode_with(new Set(), { __proto__: by_typenames, obj_types: [...obj_types, [Set, atoms.untagged]] }), TypeError)
+    assert.throws(() => encode_by(new Set(), { __proto__: by_typenames, obj_types: [...obj_types, [Set, atoms.w_untagged]] }), TypeError)
   },
   'untagged keeps cycle detection'() {
     const o = {}, a = [], m = new Map()
     o.o = o; a.push(a); m.set(m, 1)
-    for (const v of [o, a, m]) assert.throws(() => atoms.untagged(v, encode.enc), TypeError)
+    for (const v of [o, a, m]) assert.throws(() => w(atoms.w_untagged, v, encode.enc), TypeError)
   },
   'atoms work as handlers': () =>
-    assert.bytes(encode_with(['a', 1], { number: atoms.int, string: atoms.text, object: atoms.array }), '82616101'),
+    assert.bytes(encode_by(['a', 1], { number: atoms.w_int, string: atoms.w_text, object: atoms.w_array }), '82616101'),
 }

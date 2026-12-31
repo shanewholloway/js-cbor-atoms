@@ -2,8 +2,8 @@
 // without asking, and that errors have no key material in them. No cryptography here;
 // cose_key_crypto.js has real keys.
 import * as assert from '../assert.js'
-import { cat, from_hex, hex_bytes, utf8_text, array, map, tag, DUPS_INSIDE } from '../cbor.js'
-import { flat_bytes, bytes, int } from '../../src/encoder_core.js'
+import { w, cat, from_hex, hex_bytes, utf8_text, array, map, tag, DUPS_INSIDE } from '../cbor.js'
+import { w_bytes, w_int } from '../../src/encoder_core.js'
 import { decode_with, r_any, r_any_std, as_obj, by_tag, lut_basic, lut_typed_array } from '../../src/decoder.js'
 import { rtag_bignum } from '../../src/tags.js'
 import { jwk_from_cose_key, jwks_from_cose_key_set, cose_key_from_jwk } from '../../src/cose/cose_key.js'
@@ -47,8 +47,8 @@ const PRIVATE = Object.keys(KEYS).map(k => key(k, true))
 const ALL = [...PUBLIC, ...PRIVATE]
 const pub = name => PUBLIC.find(k => k.name === name), priv = name => PRIVATE.find(k => k.name === name)
 
-const value = v => v instanceof Uint8Array ? cat(bytes(v)) : typeof v === 'string' ? utf8_text(v) : Array.isArray(v) ? array(...v.map(value))
-  : v === true ? 0xf5 : v === false ? 0xf4 : v === null ? 0xf6 : v === undefined ? 0xf7 : cat(int(v))
+const value = v => v instanceof Uint8Array ? w(w_bytes, v) : typeof v === 'string' ? utf8_text(v) : Array.isArray(v) ? array(...v.map(value))
+  : v === true ? 0xf5 : v === false ? 0xf4 : v === null ? 0xf6 : v === undefined ? 0xf7 : w(w_int, v)
 const encoded = m => map(...[...m].flat().map(value))
 const but = (m, ...kv) => new Map([...m, ...kv])
 const without = (m, ...labels) => new Map([...m].filter(([k]) => !labels.includes(k)))
@@ -113,7 +113,7 @@ export const kid_and_alg = {
   },
   'alg may be text'() {
     const { jwk } = pub('RSA')
-    assert.equal(jwk_from_cose_key(decode_with(r_any, flat_bytes(cose_key_from_jwk(jwk, { alg: 'mine' })))).alg, 'mine')
+    assert.equal(jwk_from_cose_key(decode_with(r_any, cose_key_from_jwk(jwk, { alg: 'mine' }))).alg, 'mine')
   },
   'a result can be given back as options'() {
     const u8 = encoded(new Map([[1, 2], [2, KID], [3, -7], ...without(pub('P-256').cose, 1)]))
@@ -182,7 +182,7 @@ export const secrets = {
   },
   // a label is an integer, not a bignum: a reader that converts it gives -4n for one, which is not the label -4
   'under a label that is a bignum, is not a key'() {
-    const { cose, jwk } = pub('P-256'), k = cat(bytes(fill(9, 32)))
+    const { cose, jwk } = pub('P-256'), k = w(w_bytes, fill(9, 32))
     const entries = [...cose].flat().map(value), secret = (...label) => map(...entries, cat(...label), k)
     for (const [name, r] of Object.entries(READERS)) for (const label of ['c34103', 'c3420003', 'd90103c34103']) {
       const u8 = secret(from_hex(label))
@@ -386,7 +386,7 @@ export const restrictions = {
         const res = jwk_from_cose_key(decode_with(r_any_std, encoded(but(cose, [4, nums]))), SECRET).jwk
         assert.expect(res.key_ops, names)
         assert.expect(omit(res, 'key_ops'), jwk)
-        const back = decode_with(r_any, flat_bytes(cose_key_from_jwk({ ...jwk, key_ops: names }, SECRET)))
+        const back = decode_with(r_any, cose_key_from_jwk({ ...jwk, key_ops: names }, SECRET))
         assert.expect(back.get(4), nums)
       }
     }
@@ -425,7 +425,7 @@ export const restrictions = {
       const { jwk } = pub(name)
       refused_jwk({ ...jwk, alg }, ...why)
       refused_jwk({ ...jwk, alg }, ...why, { alg: undefined })
-      assert.equal(decode_with(r_any, flat_bytes(cose_key_from_jwk({ ...jwk, alg }, { alg: -7 }))).get(3), -7)
+      assert.equal(decode_with(r_any, cose_key_from_jwk({ ...jwk, alg }, { alg: -7 })).get(3), -7)
     }
     const { jwk, cose } = pub('Ed25519')
     assert.bytes(cose_key_from_jwk({ ...jwk, alg: 'Ed25519' }), assert.hex(encoded(cose))) // as Node and Bun export it

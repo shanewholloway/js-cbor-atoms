@@ -1,24 +1,28 @@
-// Test-side helpers that compose library atoms into complete CBOR items.
-// Built only from `mval` and raw bytes so the tests exercise the atoms.
-import { mval, h_brk } from '../src/encoder_core.js'
-import { atom_bytes } from './assert.js'
+// Test-side helpers that compose complete CBOR items as bytes.
+// Built only from `w_head` and raw bytes so the tests exercise the writers.
+import { encode_with, w_head, h_brk } from '../src/encoder_core.js'
+import { flat } from './assert.js'
 
 const utf8 = new TextEncoder()
 
-/** Concatenate atoms (bytes, Uint8Arrays, nested arrays) into a Uint8Array. */
-export const cat = (...parts) => Uint8Array.from(atom_bytes(parts))
+/** Concatenate bytes, Uint8Arrays, and nested arrays of them, into a Uint8Array. */
+export const cat = (...parts) => Uint8Array.from(flat(parts))
+
+/** The bytes that one writer of the library writes, given what follows the cursor: `w(w_int, 5)`. */
+export const w = (w_fn, ...args) => encode_with(c => w_fn(c, ...args))
+const head = (m, n) => w(w_head, m, n)
 
 export const from_hex = h =>
   Uint8Array.from(h.match(/../g) ?? [], b => parseInt(b, 16))
 
-export const hex_bytes = h => { const b = from_hex(h); return cat(mval(0x40, b.length), b) }
-export const utf8_text = s => { const b = utf8.encode(s); return cat(mval(0x60, b.length), b) }
-export const array = (...items) => cat(mval(0x80, items.length), ...items)
-export const map = (...kv) => cat(mval(0xa0, kv.length / 2), ...kv)
-export const tag = (n, item) => cat(mval(0xc0, n), item)
+export const hex_bytes = h => { const b = from_hex(h); return cat(head(2, b.length), b) }
+export const utf8_text = s => { const b = utf8.encode(s); return cat(head(3, b.length), b) }
+export const array = (...items) => cat(head(4, items.length), ...items)
+export const map = (...kv) => cat(head(5, kv.length / 2), ...kv)
+export const tag = (n, item) => cat(head(6, n), item)
 // Unchecked, unlike the library's simple(): also builds the 24..31 forms that
 // RFC 8949 disallows but the upstream vectors still include (f818).
-export const raw_simple = n => mval(0xe0, n)
+export const raw_simple = n => head(7, n)
 
 // Indefinite-length: header with additional info 31, terminated by break
 const indef = m => (...items) => cat(m | 31, ...items, h_brk)

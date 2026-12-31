@@ -24,12 +24,22 @@ export const separate = {
   },
 }
 
+export const separate_encoder = {
+  async 'encoder_streams.js is only on its own'() {
+    const names = Object.keys(await import('../../src/encoder_streams.js'))
+    assert.equal(names.sort().join(), 'WRopeCursor,aiter_encode_items,default,encode_rope,encode_rope_with')
+    const { encoder } = await import('../../src/index.js')
+    for (const k of names) if (k !== 'default') assert.ok(!(k in encoder), k)
+  },
+}
+
 export const entry_point = {
   async 'index.js loads'() { await import('../../src/index.js') },
   async 'index.js exports encode and decode, and each module but COSE as a namespace'() {
     const m = await import('../../src/index.js')
     const modules = {
       encoder: await import('../../src/encoder.js'),
+      encoder_streams: await import('../../src/encoder_streams.js'),
       decoder: await import('../../src/decoder.js'),
       decoder_streams: await import('../../src/decoder_streams.js'),
       diag: await import('../../src/decode_diag.js'),

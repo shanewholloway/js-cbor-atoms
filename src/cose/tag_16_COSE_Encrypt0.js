@@ -1,11 +1,11 @@
-import { U8, _u8, _type_error, I } from '../codec_common.js'
-import { flat_bytes, h_arr3, int, text, bytes, map } from '../encoder_core.js'
+import { U8, _u8, _type_error } from '../codec_common.js'
+import { encode_with, w_text, w_bytes, w_map, w_raw, wh_arr } from '../encoder_core.js'
 import {
-  _refuse, HDR_IV, HDR_PARTIAL_IV, cose_atoms, cose_parts, cose_message, cose_headers,
+  _refuse, HDR_IV, HDR_PARTIAL_IV, w_cose_parts, cose_parts, w_cose_message, _label, cose_headers,
   cose_open, cose_not_authentic, cose_as_iv, cose_iv,
 } from './cose_common.js'
 
-/** @import { CBOR_Atom } from '../encoder_core.js' */
+/** @import { CBOR_WCursor, CBOR_Writer } from '../encoder_core.js' */
 /** @import { COSE_Bytes, COSE_HeaderOptions, COSE_Headers, COSE_IV, COSE_Verified } from './cose_common.js' */
 
 // Tag 16: COSE_Encrypt0, RFC 9052 §5.2. One key, shared by both sides, so anyone who can
@@ -48,20 +48,25 @@ const _only_aead = ({id}) => {
  * The Enc_structure, RFC 9052 §5.3: what is authenticated besides the content.
  * @type {(prot: Uint8Array, aad: COSE_Bytes) => Uint8Array}
  */
-const _enc_structure = (prot, aad) => flat_bytes(h_arr3, text('Encrypt0'), bytes(prot), bytes(aad))
+const _enc_structure = (prot, aad) => encode_with(c => {
+  wh_arr(c, 3)
+  w_text(c, 'Encrypt0')
+  w_bytes(c, prot)
+  w_bytes(c, aad)
+})
 
 /**
  * Tag 16 from parts that are already encrypted, such as those that `rtag_cose_encrypt0` gives.
  * `protected_bytes` must be the encoded headers that were authenticated: they are written as is.
  * With `ciphertext` null, it is detached. Nothing is checked but the types.
+ * @param {CBOR_WCursor} c
  * @param {{protected_bytes: COSE_Bytes, unprotected: COSE_Headers | [any, any][], ciphertext: COSE_Bytes | null}} z
- * @param {(v: any) => CBOR_Atom} [fn] encoder for the values of `unprotected`; the default is
+ * @param {CBOR_Writer} [fn] writer for the values of `unprotected`; the default is
  *   only for bytes, text and integers. For any value, use `encode.enc` of encoder_core.js
- * @returns {CBOR_Atom}
  * @throws {TypeError} for a part of the wrong type, and a header value that `fn` does not support
  * @throws {RangeError} for duplicate labels
  */
-const tag_cose_encrypt0 = (z, fn) => cose_atoms(16, z, fn, z.ciphertext)
+const tag_cose_encrypt0 = (c, z, fn) => w_cose_parts(c, 16, z, fn, z.ciphertext)
 
 /**
  * The parts of the content of tag 16, WITHOUT DECRYPTING OR CHECKING: anyone could have made
@@ -111,9 +116,9 @@ async function cose_encrypt0(alg, key, payload, {iv, aad=new U8(0), detached, ..
   let nonce = await cose_iv(iv, alg.iv_length)
 
   // Encoded before `encrypt` has it, so that the IV that is sent is the one that was given
-  let sent = flat_bytes(map([...unprot, [int(HDR_IV), bytes(nonce)]], I))
+  let sent = encode_with(c => w_map(c, [...unprot, [encode_with(_label, HDR_IV), encode_with(w_bytes, nonce)]], w_raw))
   let ciphertext = _u8(await alg.encrypt(key, data, {iv: nonce, aad: enc}))
-  let message = flat_bytes(cose_message(16, prot, sent, detached ? null : ciphertext))
+  let message = encode_with(c => w_cose_message(c, 16, prot, sent, detached ? null : ciphertext))
   return /** @type {any} */ (detached ? {message, ciphertext} : message)
 }
 

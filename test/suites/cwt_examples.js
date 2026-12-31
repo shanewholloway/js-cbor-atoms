@@ -1,8 +1,7 @@
 // The examples of RFC 8392 Appendix A, with the cryptography of the runtime.
 import * as assert from '../assert.js'
-import { from_hex } from '../cbor.js'
+import { w, from_hex } from '../cbor.js'
 import { ccm } from '../aes_ccm.js'
-import { flat_bytes } from '../../src/encoder_core.js'
 import { decode } from '../../src/decoder.js'
 import { jwk_from_cose_key } from '../../src/cose/cose_key.js'
 import { cose_encrypt0, cose_decrypt0 } from '../../src/cose/tag_16_COSE_Encrypt0.js'
@@ -122,7 +121,7 @@ export const appendix_A = {
     const { key, kid } = await hmac_key()
     const { verified } = await cose_verify_mac0(HS256_64, key, untag_cwt(MACED))
     assert.expect(cwt_claims(verified, EXPECTED), { ...CLAIMS, others })
-    assert.bytes(tag_cwt(await cose_mac0(HS256_64, key, cwt_payload(CLAIMS), { kid })), assert.hex(MACED))
+    assert.bytes(w(tag_cwt, await cose_mac0(HS256_64, key, cwt_payload(CLAIMS), { kid })), assert.hex(MACED))
     await rejects(cose_verify_mac0(HS256_64, key, MACED), 'TypeError')
   },
   async 'A.5 encrypted'() {

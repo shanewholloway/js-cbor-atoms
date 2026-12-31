@@ -25,7 +25,7 @@ Browser: serve the repo root over HTTP and open `/test/browser.html`
 |---|---|
 | `harness.js` | suite contract, `register()` for describe/it frameworks, `run()` standalone runner, `skip()`, `slow()`, `quick()` |
 | `assert.js` | tiny portable assertions (`bytes`, `equal`, `expect`, `ok`, `throws`) |
-| `cbor.js` | composes library atoms into full items (`text`, `array`, `map`, `tag`, indefinite `array_` …) |
+| `cbor.js` | composes full items as bytes (`array`, `map`, `tag`, indefinite `array_` …); `w(w_int, 5)` gives what one atom writes |
 | `aes_ccm.js` | AES-CCM out of what WebCrypto has, for the RFC 8392 and COSE examples; not for real use |
 | `suites/*.js` | individual suites; each module's exports are its tests |
 | `groups/*.js` | the suites by topic: `encode`, `decode`, `streams`, `cose`; a new suite goes in one of these |

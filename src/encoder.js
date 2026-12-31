@@ -1,5 +1,5 @@
 import {
-  U8, by_typenames as base_by_typenames, obj_types as core_obj_types, bind_encoder,
+  U8, by_typenames as base_by_typenames, obj_types as core_obj_types, bind_encoder, encode_with,
 } from './encoder_core.js'
 import { tag_dt_str, tag_set, tag_text_map, tag_uri, tag_typed_array } from './tags.js'
 
@@ -26,7 +26,7 @@ export {
  *
  * - Date: tag 0 date/time string (`tag_dt_str`)
  * - URL: tag 32 URI (`tag_uri`)
- * - typed arrays other than Uint8Array: RFC 8746 tag (`tag_typed_array`, no copy)
+ * - typed arrays other than Uint8Array: RFC 8746 tag (`tag_typed_array`)
  * - Set: tag 258 around an array (`tag_set`)
  * - Object, for plain objects only: tag 275 around a map with text keys (`tag_text_map`)
  * @type {CBOR_ObjTypePairs}
@@ -56,16 +56,16 @@ const by_typenames = /** @type {any} */ ({
  * (see `obj_types`). Sets are written in tag 258 (see `tag_set`), and plain objects in 275
  * (see `tag_text_map`), so that `decode` gives them again. Everything else gives the same bytes.
  *
- * `encode.enc` gives atoms, for composing into larger items, e.g.
- * `tag_self_describe(encode.enc(v))`.
+ * `encode.enc` is the same as a writer, for a value inside a larger item, e.g.
+ * `tag_self_describe(c, v, encode.enc)`.
  * @type {CBOR_Encoder}
  * @throws {TypeError} for a cyclic structure, a string with lone surrogates, or
  *   an unsupported class
  * @throws {RangeError} for a Date that is invalid or outside the years 0000..9999, a BigInt
  *   outside the 64-bit argument range, and a `Tag`
- *   or `Simple` with a number that `tag` or `simple` rejects
+ *   or `Simple` with a number that `w_tag` or `w_simple` rejects
  */
-const encode = /* @__PURE__ */ bind_encoder(by_typenames)
+const encode = /* @__PURE__ */ bind_encoder(by_typenames, encode_with)
 
 
 //////////////////////////////////////////////////////

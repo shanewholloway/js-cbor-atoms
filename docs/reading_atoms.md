@@ -21,19 +21,19 @@ there, and moves the cursor past it.
 
 | reader | reads | written by |
 |---|---|---|
-| `r_int(c)` | an integer, up to 2^53 - 1 either way | `int` |
-| `r_float(c)` | a float of any width | `f16`, `f32`, `f64`, `float` |
-| `r_text(c)` | a text string | `text` |
-| `r_bytes(c)` | a byte string, as a view of the input | `bytes` |
-| `r_ind_text(c)` | a text string, whole or in [chunks](#strings-in-chunks); yields each chunk | `ind_text` |
-| `r_ind_bytes(c)` | a byte string, the same way | `ind_bytes` |
-| `r_bool(c)` | true or false | `bool` |
-| `r_array(c, fn)` | an array, with `fn` reading each item | `array` |
-| `r_map(c, kfn, vfn=kfn)` | a map, as a `Map` | `map` |
-| `r_pairs(c, kfn, vfn=kfn)` | a map, as an array of `[key, value]` pairs | `map` |
-| `rh_arr(c, n)` | an array header; returns the count | `h_arr` |
-| `rh_map(c, n)` | a map header; returns the count of pairs | `h_map` |
-| `r_tag(c, n)` | a tag header; returns the tag number | `tag` |
+| `r_int(c)` | an integer, up to 2^53 - 1 either way | `w_int` |
+| `r_float(c)` | a float of any width | `w_f16`, `w_f32`, `w_f64`, `w_float` |
+| `r_text(c)` | a text string | `w_text` |
+| `r_bytes(c)` | a byte string, as a view of the input | `w_bytes` |
+| `r_ind_text(c)` | a text string, whole or in [chunks](#strings-in-chunks); yields each chunk | `w_ind_text` |
+| `r_ind_bytes(c)` | a byte string, the same way | `w_ind_bytes` |
+| `r_bool(c)` | true or false | `w_bool` |
+| `r_array(c, fn)` | an array, with `fn` reading each item | `w_array` |
+| `r_map(c, kfn, vfn=kfn)` | a map, as a `Map` | `w_map` |
+| `r_pairs(c, kfn, vfn=kfn)` | a map, as an array of `[key, value]` pairs | `w_map` |
+| `rh_arr(c, n)` | an array header; returns the count | `wh_arr` |
+| `rh_map(c, n)` | a map header; returns the count of pairs | `wh_map` |
+| `r_tag(c, n)` | a tag header; returns the tag number | `w_tag` |
 | `r_any(c)` | any one item, as the value `decode` gives | `encode` |
 | `r_any_std(c)` | the same as `r_any`, with every tag as a [`Tag`](./tags.md#data-of-any-shape), not converted | `encode` |
 | `r_skip(c)` | nothing: moves past any one item, with all it contains | |
@@ -47,7 +47,7 @@ there, and moves the cursor past it.
 `n` is optional for the headers. If you give it, any other number throws. After a
 header, read exactly the items it announces.
 
-`number` writes integers and floats differently. To read either, look at the major
+`w_number` writes integers and floats differently. To read either, look at the major
 type of the next item with `r_peek(c)`: 0 or 1 for integers, 7 for floats.
 
 `r_tag(c, n)` reads only the header, so read the content next. To convert the content, for
@@ -192,11 +192,6 @@ import { r_any_std, as_blob } from 'cbor-atoms/decoder_core.js'
 const r_blobs = r_any_std.with({ bytes: as_blob })             // a Blob for a byte string in chunks
 const r_strict = r_any_std.with({ text: null, bytes: null })  // refuses strings in chunks
 ```
-
-Do not pass the encoders `text` and `bytes` here by mistake, as the shorthand
-`r_any_std.with({ text })` does when they are in scope. For a string in chunks, `text`
-then builds atoms, without an error, and `bytes` throws `TypeError`. Write `text: as_text`
-and `bytes: as_bytes`.
 
 These may return anything but a function. Other items are always read as the values that
 `decode` gives, such as a [`Simple`](./decoding.md#simple-values) for an unassigned simple value.

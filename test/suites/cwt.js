@@ -2,15 +2,15 @@
 // boundaries of the times. No cryptography here; cwt_examples.js has whole tokens.
 import * as assert from '../assert.js'
 import { slow } from '../harness.js'
-import { cat, from_hex, hex_bytes, utf8_text, array, map, tag, map_, text_, DUPS_INSIDE, deep_around } from '../cbor.js'
+import { w, cat, from_hex, hex_bytes, utf8_text, array, map, tag, map_, text_, DUPS_INSIDE, deep_around } from '../cbor.js'
 import { encode } from '../../src/encoder.js'
-import { encode as core_encode, flat_bytes, int, f16, f64, bytes } from '../../src/encoder_core.js'
+import { encode as core_encode, w_int, w_f16, w_f64, w_bytes } from '../../src/encoder_core.js'
 import { decode, Tag } from '../../src/decoder.js'
 import { cwt_payload, cwt_claims, tag_cwt, untag_cwt } from '../../src/cose/tag_61_CWT.js'
 
 const NOW = 1_700_000_000, CTI = from_hex('0b71')
 const LABELS = { iss: 1, sub: 2, aud: 3, exp: 4, nbf: 5, iat: 6, cti: 7 }
-const t = s => utf8_text(s), i = n => cat(int(n)), none = new Map
+const t = s => utf8_text(s), i = n => w(w_int, n), none = new Map
 
 function refused(fn, name, message) {
   const err = assert.throws(fn)
@@ -28,7 +28,7 @@ const EXP = [4, i(NOW + 1)] // for tokens about something else
 
 export const payload = {
   'every claim, by its label, in the order of the labels'() {
-    const want = map(1, t('me'), 2, t('you'), 3, t('app'), 4, i(NOW), 5, i(1), 6, cat(f64(1.1)), 7, hex_bytes('0b71'))
+    const want = map(1, t('me'), 2, t('you'), 3, t('app'), 4, i(NOW), 5, i(1), 6, w(w_f64, 1.1), 7, hex_bytes('0b71'))
     const claims = { cti: CTI, iat: 1.1, nbf: 1, exp: NOW, aud: 'app', sub: 'you', iss: 'me' }
     assert.bytes(cwt_payload(claims), assert.hex(want))
     assert.bytes(cwt_payload({ ...claims, cti: CTI.slice().buffer }), assert.hex(want))
@@ -102,7 +102,7 @@ export const claims = {
   },
   'an ArrayBuffer, and other valid encodings'() {
     assert.expect(cwt_claims(map(...EXP).buffer, { now: NOW }), { exp: NOW + 1, others: none })
-    const u8 = map_(from_hex('1b0000000000000001'), text_(t('m'), t('e')), from_hex('1804'), cat(f64(NOW + 1)))
+    const u8 = map_(from_hex('1b0000000000000001'), text_(t('m'), t('e')), from_hex('1804'), w(w_f64, NOW + 1))
     assert.expect(cwt_claims(u8, { now: NOW, iss: 'me' }), { iss: 'me', exp: NOW + 1, others: none })
   },
   'a label that is text never passes for the claim of that name'() {
@@ -140,7 +140,7 @@ export const claims = {
     for (const name of ['exp', 'nbf', 'iat'])
       for (const v of [NaN, Infinity, -Infinity])
         for (const exp of [undefined, null])
-          refused(() => read([...(name === 'exp' ? [] : EXP), LABELS[name], cat(f16(v))], { exp }), 'RangeError', `${name} is not finite`)
+          refused(() => read([...(name === 'exp' ? [] : EXP), LABELS[name], w(w_f16, v)], { exp }), 'RangeError', `${name} is not finite`)
   },
   'duplicate claims, also in another encoding, and inside a claim'() {
     for (const kv of [[...EXP, ...EXP], [...EXP, from_hex('1804'), i(NOW + 9)], [...EXP, t('a'), 1, t('a'), 1], [...EXP, 8, map(1, 1, 1, 2)]])
@@ -156,7 +156,7 @@ export const claims = {
     for (const v of deep_around(DUPS_INSIDE[0])) refused(() => read([...EXP, 8, v]), 'RangeError', 'duplicate label')
   }),
   'labels of another type'() {
-    for (const k of [cat(f64(1.5)), hex_bytes('01'), 0xf6, array(4), tag(1, 4)]) refused(() => read([...EXP, k, 1]), 'TypeError')
+    for (const k of [w(w_f64, 1.5), hex_bytes('01'), 0xf6, array(4), tag(1, 4)]) refused(() => read([...EXP, k, 1]), 'TypeError')
   },
   'anything but the bytes of one map'() {
     const u8 = map(...EXP)
@@ -194,7 +194,7 @@ export const times = {
     refused(() => at(NOW - 60 - step, 60), 'CWT_ClaimsError', 'not valid yet')
   },
   'fractions'() {
-    const at = now => read([4, cat(f64(NOW + 0.5)), 5, cat(f64(NOW + 0.25))], { now })
+    const at = now => read([4, w(w_f64, NOW + 0.5), 5, w(w_f64, NOW + 0.25)], { now })
     assert.expect(at(NOW + 0.25), { exp: NOW + 0.5, nbf: NOW + 0.25, others: none })
     refused(() => at(NOW + 0.25 - step), 'CWT_ClaimsError', 'not valid yet')
     refused(() => at(NOW + 0.5), 'CWT_ExpiredError')
@@ -293,7 +293,7 @@ export const errors = {
 export const tag_61 = {
   'is added, and taken off without copying'() {
     const token = tag(18, array(hex_bytes(''), map(), hex_bytes('a0'), hex_bytes('00')))
-    const u8 = flat_bytes(tag_cwt(token))
+    const u8 = w(tag_cwt, token)
     assert.bytes(u8, 'd83d' + assert.hex(token))
     const inner = untag_cwt(u8)
     assert.bytes(inner, assert.hex(token))

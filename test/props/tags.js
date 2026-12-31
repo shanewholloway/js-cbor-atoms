@@ -1,22 +1,17 @@
 // Properties of tags.js: decoders against their encoders, and independent oracles.
+import { cat, w } from '../cbor.js'
 import * as fc from 'fast-check'
 import * as assert from '../assert.js'
-import { flat_bytes, as_bytes, encode, text, tag_text_map } from '../../src/encoder.js'
+import { as_bytes, encode, w_text, tag_text_map } from '../../src/encoder.js'
 import { cbor_cursor, r_tag, r_end, r_any_std } from '../../src/decoder.js'
-import {
-  by_tag, lut_basic, lut_date, lut_typed_array,
-  tag_date_epoch, rtag_date_epoch, tag_date_str, rtag_date_str, tag_cbor_seq, rtag_cbor_seq, tag_set, rtag_set, tag_map, rtag_map, rtag_text_map, tag_uuid, rtag_uuid,
-  lut_byte_encodings, tag_base64url, rtag_base64url, tag_base64, rtag_base64, tag_base16, rtag_base16, tag_base64url_text, rtag_base64url_text, tag_base64_text, rtag_base64_text,
-  tag_dt_str, rtag_dt_str, tag_dt_epoch, rtag_dt_epoch, tag_bignum, rtag_bignum,
-  tag_cbor, rtag_cbor, tag_uri, rtag_uri, tag_typed_array, rtag_typed_array,
-} from '../../src/tags.js'
+import { by_tag, lut_basic, lut_date, lut_typed_array, tag_date_epoch, rtag_date_epoch, tag_date_str, rtag_date_str, tag_cbor_seq, rtag_cbor_seq, tag_set, rtag_set, tag_map, rtag_map, rtag_text_map, tag_uuid, rtag_uuid, lut_byte_encodings, tag_base64url, rtag_base64url, tag_base64, rtag_base64, tag_base16, rtag_base16, tag_base64url_text, rtag_base64url_text, tag_base64_text, rtag_base64_text, tag_dt_str, rtag_dt_str, tag_dt_epoch, rtag_dt_epoch, tag_bignum, rtag_bignum, tag_cbor, rtag_cbor, tag_uri, rtag_uri, tag_typed_array, rtag_typed_array } from '../../src/tags.js'
 import { prop, any_bigint, be_bytes, date, decoded, js_value, U64_MAX } from './arbitraries.js'
 
 const add = by_tag(lut_basic, lut_date, lut_byte_encodings, lut_typed_array, [[2, rtag_bignum], [3, rtag_bignum], [24, rtag_cbor], [37, rtag_uuid], [63, rtag_cbor_seq]])
 const r_values = r_any_std.with({ tag: add, tag_error(err) { throw err } })
 /** Both ways to read a tag: by the table, and by hand. */
-function both(atom, rtag) {
-  const u8 = flat_bytes(atom), a = cbor_cursor(u8), b = cbor_cursor(u8)
+function both(item, rtag) {
+  const u8 = cat(item), a = cbor_cursor(u8), b = cbor_cursor(u8)
   const by_table = r_values(a), n = r_tag(b), by_hand = rtag(r_any_std(b), n)
   r_end(a)
   r_end(b)
@@ -62,69 +57,69 @@ const pad2 = n => String(n).padStart(2, '0')
 
 export const pairs = {
   'tag 0: any Date in the years 0000..9999': prop(date, d => {
-    for (const v of both(tag_dt_str(d), rtag_dt_str)) assert.equal(+v, +d)
+    for (const v of both(w(tag_dt_str, d), rtag_dt_str)) assert.equal(+v, +d)
   }),
   'tag 1: any Date': prop(fc.date({ noInvalidDate: true }), d => {
-    for (const v of both(tag_dt_epoch(d), rtag_dt_epoch)) assert.equal(+v, +d)
+    for (const v of both(w(tag_dt_epoch, d), rtag_dt_epoch)) assert.equal(+v, +d)
   }),
   'tags 2 and 3: any BigInt, tagged only beyond 64 bits': prop(any_bigint, n => {
     if ((n < 0n ? -1n - n : n) <= U64_MAX)
-      return assert.equal(BigInt(r_values(cbor_cursor(flat_bytes(tag_bignum(n))))), n)
-    for (const v of both(tag_bignum(n), rtag_bignum)) assert.equal(v, n)
+      return assert.equal(BigInt(r_values(cbor_cursor(w(tag_bignum, n)))), n)
+    for (const v of both(w(tag_bignum, n), rtag_bignum)) assert.equal(v, n)
   }),
   'tag 24: any item': prop(js_value, x => {
-    for (const v of both(tag_cbor(encode(x)), rtag_cbor)) assert.expect(v, decoded(x))
+    for (const v of both(w(tag_cbor, encode(x)), rtag_cbor)) assert.expect(v, decoded(x))
   }),
   'tags 21, 22 and 23: any bytes': prop(fc.uint8Array({ maxLength: 64 }), u8 => {
     for (const [tag_x, rtag_x, want] of [[tag_base64url, rtag_base64url, base64url_of(u8)], [tag_base64, rtag_base64, base64_of(u8)], [tag_base16, rtag_base16, base16_of(u8)]])
-      for (const v of both(tag_x(u8), rtag_x)) assert.equal(v, want)
+      for (const v of both(w(tag_x, u8), rtag_x)) assert.equal(v, want)
   }),
   'tags 33 and 34: any bytes, as text': prop(fc.uint8Array({ maxLength: 64 }), u8 => {
-    for (const v of both(tag_base64url_text(base64url_of(u8)), rtag_base64url_text)) assert.expect(v, u8)
-    for (const v of both(tag_base64_text(base64_of(u8)), rtag_base64_text)) assert.expect(v, u8)
+    for (const v of both(w(tag_base64url_text, base64url_of(u8)), rtag_base64url_text)) assert.expect(v, u8)
+    for (const v of both(w(tag_base64_text, base64_of(u8)), rtag_base64_text)) assert.expect(v, u8)
   }),
   'tag 37: any UUID, in either case': prop(fc.uuid(), fc.boolean(), (s, upper) => {
-    for (const v of both(tag_uuid(upper ? s.toUpperCase() : s), rtag_uuid)) assert.equal(v, s)
+    for (const v of both(w(tag_uuid, upper ? s.toUpperCase() : s), rtag_uuid)) assert.equal(v, s)
   }),
   'tag 63: any items': prop(fc.array(js_value, { maxLength: 5 }), list => {
-    for (const v of both(tag_cbor_seq(as_bytes(list.map(x => encode(x)))), rtag_cbor_seq)) assert.expect(v, list.map(x => decoded(x)))
+    for (const v of both(w(tag_cbor_seq, as_bytes(list.map(x => encode(x)))), rtag_cbor_seq)) assert.expect(v, list.map(x => decoded(x)))
   }),
   'tag 100: any day that a PlainDate has': prop(fc.integer({ min: -1e8, max: 1e8 }), days => {
     const want = new Date(days * 864e5).toISOString().slice(0, -14), d = Temporal.PlainDate.from(want)
-    for (const v of both(tag_date_epoch(d), rtag_date_epoch)) assert.equal(v.toString(), want)
+    for (const v of both(w(tag_date_epoch, d), rtag_date_epoch)) assert.equal(v.toString(), want)
     assert.equal(rtag_date_epoch(days).toString(), want)
   }),
   'tag 1004: any day in the years 0000..9999': prop(date, day => {
     const want = day.toISOString().slice(0, 10)
-    for (const v of both(tag_date_str(Temporal.PlainDate.from(want)), rtag_date_str)) assert.equal(v.toString(), want)
+    for (const v of both(w(tag_date_str, Temporal.PlainDate.from(want)), rtag_date_str)) assert.equal(v.toString(), want)
   }),
   'tag 258: any text, with duplicates merged': prop(fc.array(fc.string({ unit: 'binary', maxLength: 2 })), items => {
-    for (const v of both(tag_set(items, text), rtag_set)) {
+    for (const v of both(w(tag_set, items, w_text), rtag_set)) {
       assert.ok(v instanceof Set)
       assert.expect([...v], items.filter((s, i) => i === items.indexOf(s)))
     }
   }),
   'tag 259: any keys and values, with the last of duplicates': prop(fc.array(fc.tuple(fc.oneof(text_value, fc.integer()), text_value)), entries => {
-    for (const v of both(tag_map(entries, encode.enc, text), rtag_map)) {
+    for (const v of both(w(tag_map, entries, encode.enc, w_text), rtag_map)) {
       assert.ok(v instanceof Map)
       assert.expect([...v], [...new Map(entries)])
     }
   }),
   'tag 275: any text keys, but no duplicates': prop(fc.array(fc.tuple(fc.string({ unit: 'binary', maxLength: 2 }), text_value)), entries => {
-    const atom = tag_text_map(entries, text)
-    if (new Map(entries).size < entries.length) return void assert.throws(() => both(atom, rtag_text_map), TypeError)
-    for (const v of both(atom, rtag_text_map)) {
+    const item = w(tag_text_map, entries, w_text)
+    if (new Map(entries).size < entries.length) return void assert.throws(() => both(item, rtag_text_map), TypeError)
+    for (const v of both(item, rtag_text_map)) {
       assert.equal(Object.getPrototypeOf(v), Object.prototype)
       assert.expect(v, Object.fromEntries(entries))
     }
   }),
   'tag 32: any URL': prop(fc.webUrl({ withQueryParameters: true, withFragments: true }), s => {
-    for (const v of both(tag_uri(s), rtag_uri)) assert.equal(v.href, new URL(s).href)
+    for (const v of both(w(tag_uri, s), rtag_uri)) assert.equal(v.href, new URL(s).href)
   }),
   'tags 64..86: any typed array, by its bits': prop(
     fc.constantFrom(...TYPED), fc.uint8Array({ maxLength: 64 }), ([T], raw) => {
       const v = new T(raw.slice(0, raw.length - raw.length % T.BYTES_PER_ELEMENT).buffer)
-      for (const z of both(tag_typed_array(v), rtag_typed_array)) {
+      for (const z of both(w(tag_typed_array, v), rtag_typed_array)) {
         assert.equal(Object.getPrototypeOf(z), T.prototype)
         assert.expect(new Uint8Array(z.buffer, z.byteOffset, z.byteLength), new Uint8Array(v.buffer))
       }

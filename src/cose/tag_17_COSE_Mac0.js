@@ -1,6 +1,6 @@
-import { cose_atoms, cose_parts, cose_create, cose_check } from './cose_common.js'
+import { w_cose_parts, cose_parts, cose_create, cose_check } from './cose_common.js'
 
-/** @import { CBOR_Atom } from '../encoder_core.js' */
+/** @import { CBOR_WCursor, CBOR_Writer } from '../encoder_core.js' */
 /** @import { COSE_Bytes, COSE_Headers, COSE_SignOptions, COSE_Unverified, COSE_VerifyOptions, COSE_Verified } from './cose_common.js' */
 
 // Tag 17: COSE_Mac0, RFC 9052 §6.2. One key, shared by both sides, so anyone who
@@ -18,14 +18,14 @@ import { cose_atoms, cose_parts, cose_create, cose_check } from './cose_common.j
  * Tag 17 from parts that are already MACed, such as those that `rtag_cose_mac0` gives.
  * `protected_bytes` must be the encoded headers that were MACed: they are written as they are. With
  * `unverified` null, the content is detached. Nothing is checked but the types.
+ * @param {CBOR_WCursor} c
  * @param {{protected_bytes: COSE_Bytes, unprotected: COSE_Headers | [any, any][], unverified: COSE_Bytes | null, mac: COSE_Bytes}} z
- * @param {(v: any) => CBOR_Atom} [fn] encoder for the values of `unprotected`; the default is
+ * @param {CBOR_Writer} [fn] writer for the values of `unprotected`; the default is
  *   only for bytes, text and integers. For any value, use `encode.enc` of encoder_core.js
- * @returns {CBOR_Atom}
  * @throws {TypeError} for a part of the wrong type, and a header value that `fn` does not support
  * @throws {RangeError} for duplicate labels
  */
-const tag_cose_mac0 = (z, fn) => cose_atoms(17, z, fn, z.unverified, z.mac)
+const tag_cose_mac0 = (c, z, fn) => w_cose_parts(c, 17, z, fn, z.unverified, z.mac)
 
 /**
  * The parts of the content of tag 17, WITHOUT CHECKING THE MAC: anyone could have made

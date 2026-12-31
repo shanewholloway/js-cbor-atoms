@@ -30,7 +30,7 @@ const _dv = z => new DV(z.buffer, z.byteOffset, z.byteLength)
 
 
 /**
- * Whether `v` is a plain object, also with a null prototype, as `obj` of encoder_core.js tells
+ * Whether `v` is a plain object, also with a null prototype, as `w_obj` of encoder_core.js tells
  * them. From the prototype, as `v.constructor` may be a key of the data.
  * @type {(v: any) => boolean}
  */
@@ -38,79 +38,29 @@ const _is_plain = v => null != v && Object === (Object.getPrototypeOf(v)?.constr
 
 
 /**
- * @typedef {number} CBOR_Byte
- *   A single CBOR byte, 0..255 (e.g. `v_true`, `p7`, `n24`).
- * @typedef {CBOR_Byte | Uint8Array | readonly CBOR_Atom[]} CBOR_Atom
- *   Encoded CBOR, in order: a byte, a run of bytes, or nested atoms.
- *   Flatten depth-first to obtain the serialized bytes.
- * @typedef {CBOR_Byte | Uint8Array} CBOR_Part
- *   A flattened atom: a single byte or a run of bytes.
- */
-
-// Shared by all calls of `as_bytes`, made by the first, and zeroed in a microtask after each run of calls
-let /** @type {Uint8Array | undefined} */ _z64k, _dirty = false
-
-/**
- * Writes `parts` from index `i` of `z`, nested arrays too, and returns the index after them.
- * That may be past the end of `z`: what doesn't fit is counted, but not written.
- * @type {(z: Uint8Array, parts: readonly any[], i: number) => number}
- */
-function _put(z, parts, i) {
-  for (let p of parts)
-    if ('number' === typeof p) {
-      if (i < z.length) z[i] = p
-      i++
-    } else if (Array.isArray(p)) i = _put(z, p, i)
-    else {
-      let i0 = i
-      if ((i += (p = _u8(p)).byteLength) <= z.length) z.set(p, i0)
-    }
-  return i
-}
-
-/**
- * Concatenate atoms -- bytes, Uint8Arrays, or nested arrays of them -- in order, into one
- * new Uint8Array, as `flat_bytes` does for its arguments. ArrayBuffers and DataViews are
- * accepted too, as their bytes. The result is plain bytes, with no header: `bytes` in
- * encoder_core.js encodes a CBOR byte string.
- *
- * Up to 64 kB are first written to a shared buffer, which a microtask zeroes, so that it
- * does not keep them.
- * @param {readonly (CBOR_Atom | ArrayBuffer | DataView)[]} parts
+ * Joins runs of bytes, in order, into one new Uint8Array: plain bytes, with no header, such as the
+ * chunks of a byte string, or encoded items for `tag_cbor_seq`.
+ * @param {Iterable<Uint8Array | ArrayBuffer | DataView>} parts
  * @returns {Uint8Array}
- * @throws {TypeError} for any other part, including null and undefined
+ * @throws {TypeError} for any other part
  */
 function as_bytes(parts) {
-  let shared = _z64k ??= new U8(65536)
-  if (!_dirty) {
-    _dirty = true // before writing, which may throw
-    queueMicrotask(() => { shared.fill(0); _dirty = false })
-  }
-  let len = _put(shared, parts, 0)
-  if (len <= shared.length) return shared.slice(0, len)
-  let z = new U8(len) // did not fit: write again, now that the length is known
-  _put(z, parts, 0)
+  let list = Array.from(parts, _u8), i = 0
+  let z = new U8(list.reduce((n, u8) => n + u8.length, 0))
+  for (let u8 of list) { z.set(u8, i); i += u8.length }
   return z
 }
 
 /**
- * Serialize atoms -- single bytes, Uint8Arrays, or nested arrays of atoms --
- * into one new Uint8Array, in argument order. Single bytes are written in
- * place, so no per-byte arrays are allocated; Uint8Array parts are copied in.
- * The result never aliases an input, and is plain bytes, with no header added: `bytes`
- * in encoder_core.js encodes a CBOR byte string, as an atom.
- *
- *     flat_bytes(v_true)                          // Uint8Array [0xf5]
- *     flat_bytes(mval(0x80, 2), int(1), int(2))   // Uint8Array [0x82, 1, 2]
- *     flat_bytes([mval(0x80, 2), int(1), int(2)]) // same bytes
- *
- * @param {...CBOR_Atom} parts
- * @returns {Uint8Array}
- * @throws {TypeError} for null or undefined, wherever they are nested, and any other
- *   part that `as_bytes` rejects. They usually mean an item encoder forgot its
- *   `return`; use `v_null` or `v_undefined` to encode those values
+ * Writes one item by `fn`, which must write something: else it would leave the array, map or tag
+ * around it without an item, and so malformed.
+ * @type {(c: any, fn: (c: any, v: any, enc?: any) => void, v: any, enc?: any) => void}
  */
-const flat_bytes = (...parts) => as_bytes(parts)
+const _item = (c, fn, v, enc) => {
+  let {i, u8} = c
+  fn(c, v, enc)
+  if (i === c.i && u8 === c.u8) _type_error() // a new buffer may be at the same index
+}
 
 /** @import { CBOR_Cursor } from './decoder_core.js' */
 
@@ -158,7 +108,7 @@ class CBORMap extends Map {
     if (/** @type {any} */ (pairs)?.length > this.size)
       /**
        * All pairs as they were read, in order, only there when a key is repeated: the map has
-       * the last value of each. Not updated when the map is changed. `map` writes them again.
+       * the last value of each. Not updated when the map is changed. `w_map` writes them again.
        *
        * Keys are repeated when a Map takes them for the same, as 1 and 1.0. Those that are
        * objects, such as arrays, byte strings and tags, never are.
@@ -246,7 +196,7 @@ class Tag {
  * 0..19 or 32..255. The others are false, true, null and undefined. `v instanceof Simple` tells it
  * from other values.
  *
- * `encode` writes one again, by the atom `simple`.
+ * `encode` writes one again, by `w_simple`.
  */
 class Simple {
   /** @param {number} simple not checked here, but by `encode` */
@@ -256,7 +206,7 @@ class Simple {
 
 export {
   U8, AB, DV, _u8, _dv, _type_error, _utf8dec, _is_plain,
-  _cbor_err, _skip,
-  I, flat_bytes, as_bytes,
+  _cbor_err, _skip, _item,
+  I, as_bytes,
   as_obj, CBORMap, Tag, Simple,
 }

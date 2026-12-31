@@ -1,9 +1,14 @@
 // Atom-level checks beyond Appendix A: boundaries, BigInt, constants, floats.
 import * as assert from '../assert.js'
-import * as encode from '../../src/encoder_core.js'
-const { mval, int, bigint, float, f16, f32, f64, neg_zero } = encode
+import { w } from '../cbor.js'
+import * as encoder from '../../src/encoder_core.js'
+import { tag_map, tag_text_map } from '../../src/tags.js'
+const {
+  encode, w_byte, w_head, w_bighead, w_int, w_bigint, w_float, w_f16, w_f32, w_f64, w_number, w_simple, w_bytes, w_text, w_ind_bytes, w_ind_text,
+  w_array, w_array_list, w_map, w_map_list, U8,
+} = encoder
 
-const MAJORS = [0x00, 0x20, 0x40, 0x60, 0x80, 0xa0, 0xc0, 0xe0]
+const MAJORS = [0, 1, 2, 3, 4, 5, 6, 7]
 const h2 = n => n.toString(16).padStart(2, '0')
 
 // [argument, additional-info byte, big-endian argument bytes]
@@ -23,13 +28,14 @@ const ARGUMENT_BOUNDARIES = [
   [2 ** 64 - 2048, 27, 'fffffffffffff800'], // largest double below 2**64
 ]
 
-export const mval_arguments = Object.fromEntries(
-  ARGUMENT_BOUNDARIES.map(([v, ai, tail]) => [
-    `mval(m, ${v}) for all 8 major types`,
-    () => {
-      for (const m of MAJORS)
-        assert.bytes(mval(m, v), h2(m | ai) + tail, `major ${m >> 5}`)
-    },
+export const head_arguments = Object.fromEntries(
+  ARGUMENT_BOUNDARIES.flatMap(([v, ai, tail]) => [
+    [`w_head(c, m, ${v}) for all 8 major types`, () => {
+      for (const m of MAJORS) assert.bytes(w(w_head, m, v), h2(m << 5 | ai) + tail, `major ${m}`)
+    }],
+    [`w_bighead(c, m, ${v}n) for all 8 major types`, () => {
+      for (const m of MAJORS) assert.bytes(w(w_bighead, m, BigInt(v)), h2(m << 5 | ai) + tail, `major ${m}`)
+    }],
   ]))
 
 export const int_negative = Object.fromEntries([
@@ -43,13 +49,13 @@ export const int_negative = Object.fromEntries([
   [-(2 ** 32), '3affffffff'],
   [-(2 ** 32) - 1, '3b0000000100000000'],
   [-(2 ** 53), '3b001fffffffffffff'],
-].map(([v, expect]) => [`int(${v})`, () => assert.bytes(int(v), expect)]))
+].map(([v, expect]) => [`w_int(${v})`, () => assert.bytes(w(w_int, v), expect)]))
 
-// int() and mval() take Numbers: the domain is safe integers, unchecked by
-// design to keep the common path fast. BigInt goes through bigint(), or
+// w_int and w_head take Numbers: the domain is safe integers, unchecked by
+// design to keep the common path fast. BigInt goes through w_bigint, or
 // tag_bignum() in encoder.js.
 
-// bigint(): any BigInt in the 64-bit CBOR argument range, major type 0/1.
+// w_bigint: any BigInt in the 64-bit CBOR argument range, major type 0/1.
 export const bigint_encoding = Object.fromEntries([
   [0n, '00'],
   [23n, '17'],
@@ -66,215 +72,113 @@ export const bigint_encoding = Object.fromEntries([
   [-(2n ** 32n), '3affffffff'],
   [-(2n ** 32n) - 1n, '3b0000000100000000'],
   [-(2n ** 64n), '3bffffffffffffffff'],
-].map(([v, expect]) => [`bigint(${v}n)`, () => assert.bytes(bigint(v), expect)]))
+].map(([v, expect]) => [`w_bigint(${v}n)`, () => assert.bytes(w(w_bigint, v), expect)]))
 
 export const bigint_range = {
-  'bigint(2n**64n) throws RangeError': () =>
-    assert.throws(() => bigint(2n ** 64n), RangeError),
-  'bigint(-(2n**64n)-1n) throws RangeError': () =>
-    assert.throws(() => bigint(-(2n ** 64n) - 1n), RangeError),
+  'beyond 64 bits throws RangeError'() {
+    for (const v of [2n ** 64n, -(2n ** 64n) - 1n]) assert.throws(() => w(w_bigint, v), RangeError)
+    for (const v of [2n ** 64n, -1n]) assert.throws(() => w(w_bighead, 6, v), RangeError)
+  },
 }
 
 export const float_selection = {
-  'float() picks f32 when exactly representable'() {
+  'w_float picks f32 when exactly representable'() {
     for (const v of [0, 1, -4, 0.5, 100000, 3.4028234663852886e+38])
-      assert.bytes(float(v), [...f32(v)].map(h2).join(''), `float(${v})`)
+      assert.bytes(w(w_float, v), assert.hex(w(w_f32, v)), `w_float(${v})`)
   },
-  'float() picks f64 when f32 would lose precision'() {
+  'w_float picks f64 when f32 would lose precision'() {
     for (const v of [1.1, -4.1, 1e300, Number.MAX_SAFE_INTEGER, 5e-324])
-      assert.bytes(float(v), [...f64(v)].map(h2).join(''), `float(${v})`)
+      assert.bytes(w(w_float, v), assert.hex(w(w_f64, v)), `w_float(${v})`)
   },
-  'float(-0) preserves the sign, matching neg_zero()': () => assert.bytes(float(-0), 'fa80000000'),
-  'neg_zero() is f32 -0.0': () => assert.bytes(neg_zero(), 'fa80000000'),
-  'f16 rounds to nearest half-precision': () => assert.bytes(f16(1.0009765625), 'f93c01'),
-  'f16 overflow encodes Infinity': () => assert.bytes(f16(65520), 'f97c00'),
+  'w_float and w_number keep the sign of -0'() {
+    for (const fn of [w_float, w_number]) assert.bytes(w(fn, -0), 'fa80000000')
+  },
+  'f16 rounds to nearest half-precision': () => assert.bytes(w(w_f16, 1.0009765625), 'f93c01'),
+  'f16 overflow encodes Infinity': () => assert.bytes(w(w_f16, 65520), 'f97c00'),
 }
 
-// Exported numeric constants are complete single-byte items, except the
-// `h_*` headers: indefinite-length starts and the break that ends them, and
-// `h_arr#` and `h_map#`, which need # items or pairs after them. Those with a
-// length suffix are checked against `mval`.
-const SIZED = { bytes: 0x40, text: 0x60, arr: 0x80, map: 0xa0 }
-const sized = name => /^(?:v_(?=bytes|text)|h_(?=arr|map))(bytes|text|arr|map)(\d+)$/.exec(name)
-
-export const sized_constants = {
-  ...Object.fromEntries(Object.entries(encode).filter(([name]) => sized(name)).map(([name, b]) => {
-    const [, kind, n] = sized(name)
-    return [`${name} is the ${kind} header for length ${n}`, () => assert.equal(b, mval(SIZED[kind], Number(n)))]
-  })),
-  'h_arr2 and h_map1 start a tuple and a map'() {
-    const { h_arr2, h_map1, flat_bytes } = encode
-    assert.bytes(flat_bytes(h_arr2, int(1), int(2)), '820102')
-    assert.bytes(flat_bytes(h_map1, int(1), int(2)), 'a10102')
+export const constants = {
+  'every numeric constant is an indefinite-length header or break'() {
+    const all = Object.entries(encoder).filter(([, v]) => typeof v === 'number')
+    assert.equal(all.map(([name, b]) => name + h2(b)).sort().join(), 'h_brkff,h_ind_array9f,h_ind_bytes5f,h_ind_mapbf,h_ind_text7f')
   },
 }
 
-const well_formed_single_byte = b =>
-  ((b >> 5) <= 1 && (b & 31) < 24) // inline unsigned/negative integer
-  || ((b >> 5) === 7 && (b & 31) < 24) // inline simple value
-
-const indefinite_header = b =>
-  b === 0xff // break code: terminates an indefinite-length item
-  || ((b >> 5) >= 2 && (b >> 5) <= 5 && (b & 31) === 31) // byte string, text string, array, map start
-
-export const single_byte_constants = Object.fromEntries(
-  Object.entries(encode)
-    .filter(([name, v]) => typeof v === 'number' && !sized(name))
-    .map(([name, b]) => name.startsWith('h_')
-      ? [`${name} = 0x${h2(b)} is an indefinite-length header or break`,
-        () => assert.ok(indefinite_header(b),
-          `0x${h2(b)} is not an indefinite-length start (major 2..5, info 31) or break`)]
-      : [`${name} = 0x${h2(b)} is a well-formed single-byte item`,
-        () => assert.ok(well_formed_single_byte(b),
-          `0x${h2(b)} has additional info ${b & 31}; values >= 24 need following bytes`)]))
-
-export const constants_match_int = Object.fromEntries(
-  Object.entries(encode)
-    .filter(([name, v]) => typeof v === 'number' && /^[pn]\d+$/.test(name))
-    .map(([name, b]) => {
-      const v = (name[0] === 'n' ? -1 : 1) * Number(name.slice(1))
-      return [`${name} === int(${v})`, () => assert.equal(int(v), b)]
-    }))
-
-// Arguments return plain bytes rather than allocating Uint8Arrays:
-// inline (0..23) is a single byte; others are byte lists.
-const has_u8 = atom => atom instanceof Uint8Array || (Array.isArray(atom) && atom.some(has_u8))
-export const mval_shape = {
-  'inline arguments (0..23) return a single byte'() {
-    for (const m of MAJORS) for (const v of [0, 1, 23]) {
-      const r = mval(m, v)
-      assert.equal(typeof r, 'number', `mval(0x${h2(m)}, ${v}) returned ${typeof r}`)
-      assert.equal(r, m | v)
+export const numbers = {
+  'a fraction at the limit of a width is still well-formed, with that many bytes'() {
+    for (const [v, hex] of [[22.5, '16'], [23.5, '1817'], [255.5, '1900ff'], [65535.5, '1a0000ffff'], [2 ** 32 - 0.5, '1b00000000ffffffff']]) {
+      assert.bytes(w(w_int, v), hex)
+      assert.bytes(w(w_array, [v], w_int), '81' + hex)
     }
   },
-  'int() inline values return a single byte'() {
-    for (const v of [0, 23, -1, -24]) assert.equal(typeof int(v), 'number', `int(${v})`)
+  'a valueOf that encodes itself changes nothing, even when the buffer grows'() {
+    const with_v = v => ({ valueOf() { w(w_f64, -1.1); encode([2 ** 53 - 1, new U8(70000)]); return v } })
+    for (const [fn, v] of [[w_f16, 1.5], [w_f32, 1.5], [w_f64, 1.1], [w_float, 1.1], [w_int, 65536], [w_int, -(2 ** 40)]])
+      assert.bytes(encoder.encode_with(c => { w_int(c, 1); fn(c, with_v(v)); w_int(c, 2) }), '01' + assert.hex(w(fn, v)) + '02')
   },
-  'larger arguments allocate no Uint8Array'() {
-    for (const m of MAJORS) for (const v of [24, 255, 256, 65535, 65536, 2 ** 32])
-      assert.ok(!has_u8(mval(m, v)), `mval(0x${h2(m)}, ${v}) contains a Uint8Array`)
-  },
-  'bigint() small values share the same shape': () =>
-    assert.equal(bigint(23n), 0x17),
-}
-
-// Numbers are made in 8 bytes that all calls share, and copied out as a plain array
-export const number_arrays = {
-  'integers, floats and constants are plain arrays of bytes, new for each call'() {
-    const { inf, pos_inf, neg_inf, nan } = encode
-    for (const fn of [neg_zero, inf, pos_inf, neg_inf, nan, () => f16(1.1), () => f32(1.1), () => f64(1.1), () => float(1.1),
-      ...[24, 256, 65536, 2 ** 32].flatMap(v => [() => int(v), () => mval(0x40, v), () => bigint(BigInt(v))])]) {
-      const a = fn(), b = fn(), want = `${b}`
-      assert.ok(Array.isArray(a) && a.every(Number.isInteger), `${fn} is not an array of bytes`)
-      a.fill(0)
-      assert.equal(`${b}`, want)
-      assert.equal(`${fn()}`, want)
-    }
-  },
-  'a later number leaves the earlier ones as they were'() {
-    const atoms = [int(2 ** 40 + 1), f64(1.1), int(65536), f32(1.5), f16(1.5), int(-(2 ** 32) - 1), f64(-4.1)]
-    assert.bytes(atoms, '1b0000010000000001' + 'fb3ff199999999999a' + '1a00010000' + 'fa3fc00000' + 'f93e00'
-      + '3b0000000100000000' + 'fbc010666666666666')
-  },
-  'a valueOf that makes numbers itself changes nothing'() {
-    const with_v = v => ({ valueOf() { f64(-1.1); int(2 ** 53 - 1); return v } })
-    for (const [fn, v] of [[f16, 1.5], [f32, 1.5], [f64, 1.1], [int, 65536], [int, 2 ** 40]])
-      assert.equal(`${fn(with_v(v))}`, `${fn(v)}`)
-    assert.equal(`${mval(with_v(0x40), 65536)}`, `${mval(0x40, 65536)}`)
-    assert.equal(`${mval(with_v(0x40), 2 ** 40)}`, `${mval(0x40, 2 ** 40)}`)
-  },
-  'NaN, Infinity and fractions above 32 bits throw RangeError, a BigInt as a float TypeError'() {
-    for (const v of [NaN, Infinity, 2 ** 32 + 0.5]) assert.throws(() => mval(0, v), RangeError)
-    for (const fn of [f16, f32, f64, float]) assert.throws(() => fn(1n), TypeError)
+  'NaN, Infinity and 2**64 as an integer throw RangeError, a BigInt as a number TypeError'() {
+    for (const v of [NaN, Infinity, 2 ** 64]) assert.throws(() => w(w_head, 0, v), RangeError)
+    for (const v of [NaN, Infinity, -Infinity]) assert.throws(() => w(w_int, v), RangeError)
+    for (const fn of [w_int, w_f16, w_f32, w_f64, w_float]) assert.throws(() => w(fn, 1n), TypeError)
   },
 }
 
-// simple(): 0..23 inline, 32..255 in two bytes; everything else is rejected.
+// w_simple: 0..23 inline, 32..255 in two bytes; everything else is rejected.
 export const simple_encoding = {
   ...Object.fromEntries([
     [0, 'e0'], [19, 'f3'], [23, 'f7'], [32, 'f820'], [255, 'f8ff'],
-  ].map(([n, expect]) => [`simple(${n})`, () => assert.bytes(encode.simple(n), expect)])),
+  ].map(([n, expect]) => [`w_simple(${n})`, () => assert.bytes(w(w_simple, n), expect)])),
 
-  'simple(20..23) equal the named constants'() {
-    const { v_false, v_true, v_null, v_undefined } = encode
-    for (const [i, b] of [v_false, v_true, v_null, v_undefined].entries())
-      assert.equal(encode.simple(20 + i), b)
+  'w_simple(20..23) are false, true, null and undefined'() {
+    const { w_bool, w_null, w_undefined } = encoder
+    for (const [i, u8] of [w(w_bool, false), w(w_bool, 1), w(w_null), w(w_undefined)].entries())
+      assert.bytes(u8, assert.hex(w(w_simple, 20 + i)))
   },
-  'simple(24..31) throws RangeError'() {
+  'w_simple(24..31) throws RangeError'() {
     for (let n = 24; n < 32; n++)
-      assert.throws(() => encode.simple(n), RangeError)
+      assert.throws(() => w(w_simple, n), RangeError)
   },
-  'simple(16n) throws TypeError (takes a Number)': () =>
-    assert.throws(() => encode.simple(16n), TypeError),
+  'w_simple(16n) throws TypeError (takes a Number)': () =>
+    assert.throws(() => w(w_simple, 16n), TypeError),
   ...Object.fromEntries([-1, 256, 1.5, NaN, Infinity, 2 ** 32, '16', null, undefined]
-    .map(v => [`simple(${typeof v} ${v}) throws RangeError`,
-      () => assert.throws(() => encode.simple(v), RangeError)])),
+    .map(v => [`w_simple(${typeof v} ${v}) throws RangeError`,
+      () => assert.throws(() => w(w_simple, v), RangeError)])),
 }
 
-// map(): one encoder, or separate key and value encoders; entries in iteration order.
+// w_map: one encoder, or separate key and value encoders; entries in iteration order.
 export const map_encoding = {
-  'empty map': () => assert.bytes(encode.map(new Map(), int, encode.text), 'a0'),
+  'empty map': () => assert.bytes(w(w_map, new Map(), w_int, w_text), 'a0'),
   'one encoder for keys and values': () =>
-    assert.bytes(encode.map(new Map([[1, 2]]), int), 'a10102'),
+    assert.bytes(w(w_map, new Map([[1, 2]]), w_int), 'a10102'),
   'Map with int keys, text values': () =>
-    assert.bytes(encode.map(new Map([[1, 'a']]), int, encode.text), 'a1016161'),
+    assert.bytes(w(w_map, new Map([[1, 'a']]), w_int, w_text), 'a1016161'),
   'object entries with text keys, int values': () =>
-    assert.bytes(encode.map(Object.entries({ a: 1 }), encode.text, int), 'a1616101'),
+    assert.bytes(w(w_map, Object.entries({ a: 1 }), w_text, w_int), 'a1616101'),
   'entries keep iteration order, unsorted': () =>
-    assert.bytes(encode.map([[2, 'b'], [1, 'a']], int, encode.text), 'a2026162016161'),
+    assert.bytes(w(w_map, [[2, 'b'], [1, 'a']], w_int, w_text), 'a2026162016161'),
 }
 
 export const runtime = {
-  'DataView.prototype.setFloat16 is available (required by f16)': () =>
+  'DataView.prototype.setFloat16 is available (required by w_f16)': () =>
     assert.ok(typeof DataView.prototype.setFloat16 === 'function',
-      'this runtime lacks DataView#setFloat16 (ES2025); f16() cannot work here'),
+      'this runtime lacks DataView#setFloat16 (ES2025); w_f16 cannot work here'),
 }
 
-// bytes(): Uint8Array, ArrayBuffer or DataView only, referenced without copying.
+// w_bytes: Uint8Array, ArrayBuffer or DataView only
 const seq = n => Uint8Array.from({ length: n }, (_, i) => i & 0xff)
 const seq_hex = n => [...seq(n)].map(h2).join('')
 export const bytes_encoding = {
   ...Object.fromEntries([
     [23, '57'], [24, '5818'], [255, '58ff'], [256, '590100'], [65536, '5a00010000'],
-  ].map(([n, head]) => [`bytes() of length ${n} has header 0x${head}`,
-    () => assert.bytes(encode.bytes(seq(n)), head + seq_hex(n))])),
+  ].map(([n, head]) => [`w_bytes() of length ${n} has header 0x${head}`,
+    () => assert.bytes(w(w_bytes, seq(n)), head + seq_hex(n))])),
 
   'Uint8Array subarray encodes only the viewed bytes': () =>
-    assert.bytes(encode.bytes(seq(8).subarray(2, 5)), '43020304'),
+    assert.bytes(w(w_bytes, seq(8).subarray(2, 5)), '43020304'),
   'ArrayBuffer encodes all of its bytes': () =>
-    assert.bytes(encode.bytes(seq(4).buffer), '4400010203'),
+    assert.bytes(w(w_bytes, seq(4).buffer), '4400010203'),
   'DataView encodes only the viewed bytes': () =>
-    assert.bytes(encode.bytes(new DataView(seq(8).buffer, 2, 3)), '43020304'),
-}
-
-const payload = atom => atom.find(p => p instanceof Uint8Array)
-export const bytes_references = {
-  'a Uint8Array is used as-is, not copied'() {
-    const src = seq(4)
-    assert.equal(payload(encode.bytes(src)), src)
-  },
-  'an ArrayBuffer is viewed, not copied'() {
-    const src = seq(4), z = payload(encode.bytes(src.buffer))
-    assert.equal(z.buffer, src.buffer)
-    assert.equal(z.byteOffset, 0)
-    assert.equal(z.byteLength, 4)
-  },
-  'a DataView is viewed over the same memory, not copied'() {
-    const src = seq(8), z = payload(encode.bytes(new DataView(src.buffer, 2, 3)))
-    assert.equal(z.buffer, src.buffer)
-    assert.equal(z.byteOffset, 2)
-    assert.equal(z.byteLength, 3)
-  },
-  'changes to the input before serializing appear in the output'() {
-    const src = seq(4), atom = encode.bytes(src)
-    src.fill(0xee)
-    assert.bytes(atom, '44eeeeeeee')
-  },
-  'callers can snapshot by passing a copy'() {
-    const src = seq(4), atom = encode.bytes(src.slice())
-    src.fill(0xee)
-    assert.bytes(atom, '4400010203')
-  },
+    assert.bytes(w(w_bytes, new DataView(seq(8).buffer, 2, 3)), '43020304'),
 }
 
 export const bytes_rejects = Object.fromEntries([
@@ -287,22 +191,22 @@ export const bytes_rejects = Object.fromEntries([
   ['null', () => null],
   ['undefined', () => undefined],
   ['number', () => 4],
-].map(([name, make]) => [`bytes(${name}) throws TypeError`,
-  () => assert.throws(() => encode.bytes(make()), TypeError)]))
+].map(([name, make]) => [`w_bytes(${name}) throws TypeError`,
+  () => assert.throws(() => w(w_bytes, make()), TypeError)]))
 
-// text(): UTF-8 text; strings that are not well-formed UTF-16 are rejected
+// w_text: UTF-8 text; strings that are not well-formed UTF-16 are rejected
 // rather than silently replaced with U+FFFD.
 export const text_encoding = {
   ...Object.fromEntries([
     [23, '77'], [24, '7818'], [255, '78ff'], [256, '790100'],
-  ].map(([n, head]) => [`text() of ${n} ASCII chars has header 0x${head}`,
-    () => assert.bytes(encode.text('a'.repeat(n)), head + '61'.repeat(n))])),
+  ].map(([n, head]) => [`w_text() of ${n} ASCII chars has header 0x${head}`,
+    () => assert.bytes(w(w_text, 'a'.repeat(n)), head + '61'.repeat(n))])),
   'length counts UTF-8 bytes, not UTF-16 units': () =>
-    assert.bytes(encode.text('ü水𐅑'), '69c3bce6b0b4f0908591'),
+    assert.bytes(w(w_text, 'ü水𐅑'), '69c3bce6b0b4f0908591'),
   'surrogate pair encodes as one 4-byte character': () =>
-    assert.bytes(encode.text('\ud800\udd51'), '64f0908591'),
-  'U+FFFD itself is allowed': () => assert.bytes(encode.text('\ufffd'), '63efbfbd'),
-  'NUL is allowed': () => assert.bytes(encode.text('\0'), '6100'),
+    assert.bytes(w(w_text, '\ud800\udd51'), '64f0908591'),
+  'U+FFFD itself is allowed': () => assert.bytes(w(w_text, '\ufffd'), '63efbfbd'),
+  'NUL is allowed': () => assert.bytes(w(w_text, '\0'), '6100'),
 }
 
 export const text_rejects = Object.fromEntries([
@@ -311,115 +215,121 @@ export const text_rejects = Object.fromEntries([
   ['high surrogate mid-string', 'a\ud800b'],
   ['reversed pair', '\udd51\ud800'],
   ['high surrogate at end', 'abc\udbff'],
-].map(([name, s]) => [`text(${name}) throws TypeError`,
-  () => assert.throws(() => encode.text(s), TypeError)]))
+].map(([name, s]) => [`w_text(${name}) throws TypeError`,
+  () => assert.throws(() => w(w_text, s), TypeError)]))
 
-// array(), map(), and of several parts, array_list() and map_list()
+// w_array, w_map, and of several parts, w_array_list and w_map_list
 export const collections = {
   'map of a Map, pairs, an iterable of pairs, or an object'() {
-    const { map, text, int } = encode, each = function * () { yield ['a', 1] }
+    const each = function * () { yield ['a', 1] }
     for (const z of [new Map([['a', 1]]), [['a', 1]], each(), { a: 1 }, Object.assign(Object.create(null), { a: 1 })])
-      assert.bytes(map(z, text, int), 'a1616101')
-    for (const z of [new Map, [], {}]) assert.bytes(map(z, int), 'a0')
-    assert.bytes(map([[1, 2]], int), 'a10102')
+      assert.bytes(w(w_map, z, w_text, w_int), 'a1616101')
+    for (const z of [new Map, [], {}]) assert.bytes(w(w_map, z, w_int), 'a0')
+    assert.bytes(w(w_map, [[1, 2]], w_int), 'a10102')
   },
   'map of an object has its own enumerable string keys'() {
     const o = Object.create({ inherited: 1 }, { hidden: { value: 1 } })
     o.a = 1; o[Symbol('s')] = 1
-    assert.bytes(encode.map(o, encode.text, encode.int), 'a1616101')
+    assert.bytes(w(w_map, o, w_text, w_int), 'a1616101')
   },
   'all parts are in one array or map, in order'() {
-    const { array_list, map_list, text, int } = encode
-    assert.bytes(array_list([[1, 2], new Set([3]), []], int), '83010203')
-    assert.bytes(map_list([{ b: 1 }, new Map([['a', 2]]), [['c', 3]], {}], text, int), 'a3616201616102616303')
-    assert.bytes(map_list(new Set([[[1, 2]], [[3, 4]]]), int), 'a201020304')
+    assert.bytes(w(w_array_list, [[1, 2], new Set([3]), []], w_int), '83010203')
+    assert.bytes(w(w_map_list, [{ b: 1 }, new Map([['a', 2]]), [['c', 3]], {}], w_text, w_int), 'a3616201616102616303')
+    assert.bytes(w(w_map_list, new Set([[[1, 2]], [[3, 4]]]), w_int), 'a201020304')
   },
   'the header counts the items of all parts'() {
+    const w_zero = c => w_byte(c, 0)
     const ten = Array.from({ length: 10 }, (_, i) => i)
-    assert.bytes(encode.array_list([ten, ten, ten], () => 0), '981e' + '00'.repeat(30))
-    assert.bytes(encode.map_list([ten, ten, ten].map(z => z.map(i => [i, i])), () => 0), 'b81e' + '00'.repeat(60))
+    assert.bytes(w(w_array_list, [ten, ten, ten], w_zero), '981e' + '00'.repeat(30))
+    assert.bytes(w(w_map_list, [ten, ten, ten].map(z => z.map(i => [i, i])), w_zero), 'b81e' + '00'.repeat(60))
   },
   'no parts, and empty parts'() {
-    const { array_list, map_list, int } = encode
     for (const list of [[], [[]], [[], []]]) {
-      assert.bytes(array_list(list, int), '80')
-      assert.bytes(map_list(list, int), 'a0')
+      assert.bytes(w(w_array_list, list, w_int), '80')
+      assert.bytes(w(w_map_list, list, w_int), 'a0')
     }
   },
   'other values throw TypeError, also as a part'() {
-    const { array, array_list, map, map_list, int } = encode
     for (const z of [null, undefined, 5, true, 1n]) {
-      for (const fn of [array, map, array_list, map_list]) assert.throws(() => fn(z, int), TypeError)
-      for (const fn of [array_list, map_list]) assert.throws(() => fn([[], z], int), TypeError)
+      for (const fn of [w_array, w_map, w_array_list, w_map_list]) assert.throws(() => w(fn, z, w_int), TypeError)
+      for (const fn of [w_array_list, w_map_list]) assert.throws(() => w(fn, [[], z], w_int), TypeError)
     }
-    assert.throws(() => map('ab', int), TypeError)
-    assert.throws(() => array({ length: 1 }, int), TypeError)
+    assert.throws(() => w(w_map, 'ab', w_int), TypeError)
+    assert.throws(() => w(w_array, { length: 1 }, w_int), TypeError)
   },
-  'encoders get only the item'() {
-    const got = [], fn = (...args) => { got.push(args.length); return 0 }
-    encode.array([7, 8], fn); encode.array_list([[7], [8]], fn); encode.map([[7, 8]], fn, fn); encode.map_list([[[7, 8]]], fn, fn)
-    assert.equal(got.join(), '1,1,1,1,1,1,1,1')
+  'encoders get the cursor and the item'() {
+    const got = [], fn = (c, v, more) => { got.push(v, more); w_byte(c, 0) }
+    w(w_array, [7], fn); w(w_array_list, [[8]], fn); w(w_map, [[1, 2]], fn, fn); w(w_map_list, [[[3, 4]]], fn, fn)
+    assert.equal(got.join(), '7,,8,,1,,2,,3,,4,')
+  },
+  'entries that are not pairs throw TypeError, but any iterable is one'() {
+    for (const z of [[1, 2], new Set([1, 2]), U8.of(1, 2), [null], [undefined], [{}], [[1, 2], 3]]) {
+      for (const args of [[w_map, z, encode.enc], [w_map_list, [{}, z], encode.enc], [tag_map, z, encode.enc], [tag_text_map, z, encode.enc]])
+        assert.throws(() => w(...args), TypeError)
+    }
+    assert.bytes(w(w_map, [new Set([1, 2])], encode.enc), 'a10102')
+  },
+  'an iterable whose count is only known at the end'() {
+    const n = 30, each = function * (fn) { for (let i = 0; i < n; i++) yield fn(i) }
+    assert.bytes(w(w_array, each(() => 0), w_int), '981e' + '00'.repeat(n))
+    assert.bytes(w(w_map, each(() => [0, 1]), w_int), 'b81e' + '0001'.repeat(n))
+  },
+  'an array that an encoder changes keeps the count of its header'() {
+    for (const change of [z => z.push(9), z => { z.length = 1 }]) {
+      const z = [1, 2], fn = (c, v) => { change(z); encoder.w_number(c, v ?? 0) }
+      assert.equal(w(w_array, z, fn)[0], 0x82)
+      assert.equal(w(w_array, [[1, 2]], (c, v) => w_array(c, v, w_int)).length, 4)
+    }
+  },
+  'a Map whose size an encoder changes throws TypeError'() {
+    for (const change of [m => m.set({}, 1), m => m.delete(2)]) {
+      const m = new Map([[1, 1], [2, 2]])
+      assert.throws(() => w(w_map, m, w_int, (c, v) => { change(m); w_int(c, v) }), TypeError)
+    }
   },
   'a key in two parts is written twice': () =>
-    assert.bytes(encode.map_list([{ a: 1 }, { a: 2 }], encode.text, encode.int), 'a2616101616102'),
+    assert.bytes(w(w_map_list, [{ a: 1 }, { a: 2 }], w_text, w_int), 'a2616101616102'),
 }
 
-// ind_bytes() and ind_text(): strings in the chunks given
-const { U8 } = encode
+// w_ind_bytes and w_ind_text: strings in the chunks given
 export const indefinite_strings = {
   'no chunks, and empty chunks'() {
-    assert.bytes([...encode.ind_bytes([])], '5fff')
-    assert.bytes([...encode.ind_text([])], '7fff')
-    assert.bytes([...encode.ind_bytes([U8.of(), U8.of(1), U8.of()])], '5f40410140ff')
-    assert.bytes([...encode.ind_text(['', 'a', ''])], '7f60616160ff')
+    assert.bytes(w(w_ind_bytes, []), '5fff')
+    assert.bytes(w(w_ind_text, []), '7fff')
+    assert.bytes(w(w_ind_bytes, [U8.of(), U8.of(1), U8.of()]), '5f40410140ff')
+    assert.bytes(w(w_ind_text, ['', 'a', '']), '7f60616160ff')
   },
   'chunks from any iterable'() {
     const each = function * (...z) { yield * z }
-    assert.bytes([...encode.ind_bytes(each(U8.of(1), U8.of(2).buffer, new DataView(U8.of(3).buffer)))], '5f410141024103ff')
-    assert.bytes([...encode.ind_text(new Set(['a', 'ü']))], '7f616162c3bcff')
-    assert.bytes([...encode.ind_text('a𐅑')], '7f616164f0908591ff') // by character
+    assert.bytes(w(w_ind_bytes, each(U8.of(1), U8.of(2).buffer, new DataView(U8.of(3).buffer))), '5f410141024103ff')
+    assert.bytes(w(w_ind_text, new Set(['a', 'ü'])), '7f616162c3bcff')
+    assert.bytes(w(w_ind_text, 'a𐅑'), '7f616164f0908591ff') // by character
   },
   'chunks keep their size, with a header of the width each needs': () =>
-    assert.bytes([...encode.ind_text(['a'.repeat(24), 'b'])], '7f7818' + '61'.repeat(24) + '6162ff'),
-  'chunks of bytes are not copied'() {
-    const src = seq(2), atom = [...encode.ind_bytes([src])]
-    src.fill(0xee)
-    assert.bytes(atom, '5f42eeeeff')
-  },
+    assert.bytes(w(w_ind_text, ['a'.repeat(24), 'b']), '7f7818' + '61'.repeat(24) + '6162ff'),
   'chunks of another kind throw TypeError'() {
     for (const v of ['a', 1, null, [1], new Uint16Array(1)])
-      assert.throws(() => [...encode.ind_bytes([U8.of(1), v])], TypeError)
+      assert.throws(() => w(w_ind_bytes, [U8.of(1), v]), TypeError)
   },
   'a surrogate pair split between chunks throws TypeError'() {
-    assert.throws(() => [...encode.ind_text(['a\ud800', '\udd51'])], TypeError)
-    assert.bytes([...encode.ind_text(['a', '\ud800\udd51'])], '7f616164f0908591ff')
-  },
-  'lazy: a chunk is only taken when its atom is'() {
-    let taken = 0
-    const it = encode.ind_text({ * [Symbol.iterator]() { while (true) yield `${taken++}` } })
-    assert.equal(it.next().value, encode.h_ind_text)
-    assert.equal(taken, 0)
-    assert.bytes(it.next().value, '6130')
-    assert.equal(taken, 1)
-  },
-  'not an atom unless spread, so it cannot be left out by mistake'() {
-    assert.throws(() => encode.flat_bytes(encode.ind_text(['a'])), TypeError)
-    assert.bytes([encode.tag(1), ...encode.ind_text(['a'])], 'c17f6161ff')
+    assert.throws(() => w(w_ind_text, ['a\ud800', '\udd51']), TypeError)
+    assert.bytes(w(w_ind_text, ['a', '\ud800\udd51']), '7f616164f0908591ff')
   },
   'what is not iterable throws TypeError'() {
-    for (const v of [null, undefined, 1, {}]) assert.throws(() => [...encode.ind_bytes(v)], TypeError)
+    for (const v of [null, undefined, 1, {}]) assert.throws(() => w(w_ind_bytes, v), TypeError)
   },
-  async 'from an async iterable, async'() {
-    const each = async function * (...z) { yield * z }
-    const all = async it => { let z = []; for await (const atom of it) z.push(atom); return z }
-    assert.bytes(await all(encode.ind_bytes(each(U8.of(1, 2), U8.of(3)))), '5f4201024103ff')
-    assert.bytes(await all(encode.ind_text(each('a', 'ü'))), '7f616162c3bcff')
-    assert.bytes(await all(encode.ind_text(each())), '7fff')
-    let err
-    try { await all(encode.ind_bytes(each('a'))) } catch (e) { err = e }
-    assert.ok(err instanceof TypeError)
+  async 'one chunk at a time, from an async iterable, as in docs/atoms.md'() {
+    const { encode_with, w_byte, h_ind_bytes, h_brk } = encoder
+    async function * encode_chunks(source) {
+      yield encode_with(w_byte, h_ind_bytes)
+      for await (const u8 of source) yield encode_with(w_bytes, u8)
+      yield encode_with(w_byte, h_brk)
+    }
+    const got = []
+    for await (const u8 of encode_chunks((async function * () { yield U8.of(1, 2); yield U8.of(3) })())) got.push(u8)
+    assert.bytes(got, '5f4201024103ff')
   },
   'encode does not choose them'() {
-    assert.bytes(encode.encode(['a', U8.of(1)]), '8261614101')
+    assert.bytes(encode(['a', U8.of(1)]), '8261614101')
   },
 }

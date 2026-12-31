@@ -2,7 +2,6 @@
 // ones, and that nothing but a valid key gets through. The JWKs come from an oracle here.
 import * as fc from 'fast-check'
 import * as assert from '../assert.js'
-import { flat_bytes } from '../../src/encoder_core.js'
 import { decode_with, r_any, r_any_std } from '../../src/decoder.js'
 import { jwk_from_cose_key, jwks_from_cose_key_set, cose_key_from_jwk } from '../../src/cose/cose_key.js'
 import { prop } from './arbitraries.js'
@@ -39,12 +38,12 @@ const caught = fn => { try { fn() } catch (err) { return err } }
 export const round_trips = {
   'any key, with kid, alg and key_ops, through bytes': prop(any_key, kid, alg, ops, reader, ({ jwk }, kid, alg, key_ops, r) => {
     const all = key_ops ? { ...jwk, key_ops } : jwk
-    const z = decode_with(r, flat_bytes(cose_key_from_jwk(all, { kid, alg, ...SECRET })))
+    const z = decode_with(r, cose_key_from_jwk(all, { kid, alg, ...SECRET }))
     assert.expect(jwk_from_cose_key(z, SECRET), { jwk: all, kid, alg })
     assert.expect(jwks_from_cose_key_set([z, z], SECRET)[1], { jwk: all, kid, alg })
   }),
   'to the labels of the RFCs': prop(any_key, ({ jwk, cose }) => {
-    const got = decode_with(r_any_std, flat_bytes(cose_key_from_jwk(jwk, SECRET)))
+    const got = decode_with(r_any_std, cose_key_from_jwk(jwk, SECRET))
     assert.expect(got, cose)
     assert.expect(jwk_from_cose_key(cose, SECRET).jwk, jwk)
   }),
@@ -77,7 +76,7 @@ export const anything_else = {
     const m = new Map(pairs)
     assert.ok(!private_labels[m.get(1)].some(k => m.has(k)))
     assert.ok(!['d', 'p', 'q', 'dp', 'dq', 'qi', 'k', 'oth'].some(k => k in res.jwk))
-    const back = decode_with(r_any_std, flat_bytes(cose_key_from_jwk(res.jwk, res)))
+    const back = decode_with(r_any_std, cose_key_from_jwk(res.jwk, res))
     for (const [k, v] of back) assert.expect(v, m.get(k))
   }),
   'a set never drops a secret': prop(fc.array(near, { minLength: 1, maxLength: 4 }), keys => {

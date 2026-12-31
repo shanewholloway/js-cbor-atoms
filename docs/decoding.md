@@ -148,7 +148,7 @@ Keys are the same when a `Map` takes them for the same: also `1` and the float `
 tells apart. Keys that are objects, such as arrays, byte strings and dates, are compared by identity, so never are.
 
 `dups` does not change with the map. An object, a copy by `new Map(m)`, and what `encode` writes have
-only the last of each key. To write all pairs, give `dups` to [`map`](./atoms.md).
+only the last of each key. To write all pairs, give `dups` to [`w_map`](./atoms.md).
 
 ## Building other values
 

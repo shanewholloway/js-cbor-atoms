@@ -3,8 +3,8 @@
 // here; cose_examples.js has the real algorithms.
 import * as assert from '../assert.js'
 import { slow } from '../harness.js'
-import { cat, from_hex, hex_bytes, utf8_text, array, map, tag, bytes_, map_, array_, DUPS_INSIDE, deep_around } from '../cbor.js'
-import { encode, flat_bytes, bytes, int } from '../../src/encoder_core.js'
+import { w, cat, from_hex, hex_bytes, utf8_text, array, map, tag, bytes_, map_, array_, DUPS_INSIDE, deep_around } from '../cbor.js'
+import { encode, w_bytes, w_int } from '../../src/encoder_core.js'
 import { decode, decode_with, r_any, r_any_std, by_tag, lut_basic, Tag } from '../../src/decoder.js'
 import { rtag_bignum } from '../../src/tags.js'
 import { tag_cose_mac0, rtag_cose_mac0, cose_mac0, cose_verify_mac0 } from '../../src/cose/tag_17_COSE_Mac0.js'
@@ -38,9 +38,9 @@ const rejects = async (promise, name, message) => {
 }
 
 /** A message composed by hand, correctly signed whatever its headers are. */
-function message({ n, context }, { prot = from_hex('a10120'), unprot = map(), content = bytes(PAYLOAD), sent = content, aad = u8_of() } = {}) {
-  const data = array(utf8_text(context), cat(bytes(prot)), cat(bytes(aad)), cat(content))
-  return tag(n, array(cat(bytes(prot)), unprot, cat(sent), cat(bytes(cat(KEY, data)))))
+function message({ n, context }, { prot = from_hex('a10120'), unprot = map(), content = w(w_bytes, PAYLOAD), sent = content, aad = u8_of() } = {}) {
+  const data = array(utf8_text(context), w(w_bytes, prot), w(w_bytes, aad), cat(content))
+  return tag(n, array(w(w_bytes, prot), unprot, cat(sent), w(w_bytes, cat(KEY, data))))
 }
 
 
@@ -51,10 +51,10 @@ export const round_trip = for_each(({ n, context, create, verify }) => ({
   async 'the bytes of a message, and what is signed'() {
     const alg = fake()
     const u8 = await create(alg, KEY, PAYLOAD, { kid: KID, aad: AAD })
-    const data = cat(array(utf8_text(context), hex_bytes('a10120'), cat(bytes(AAD)), cat(bytes(PAYLOAD))))
+    const data = array(utf8_text(context), hex_bytes('a10120'), w(w_bytes, AAD), w(w_bytes, PAYLOAD))
     assert.equal(alg.signed.join(), assert.hex(data))
     assert.bytes(u8, assert.hex(
-      tag(n, array(hex_bytes('a10120'), map(4, cat(bytes(KID))), cat(bytes(PAYLOAD)), cat(bytes(cat(KEY, data)))))))
+      tag(n, array(hex_bytes('a10120'), map(4, w(w_bytes, KID)), w(w_bytes, PAYLOAD), w(w_bytes, cat(KEY, data))))))
   },
   async 'gives only protected, unprotected and verified'() {
     const alg = fake()
@@ -87,13 +87,13 @@ export const round_trip = for_each(({ n, context, create, verify }) => ({
   },
   async 'other valid encodings of the message are accepted'() {
     const alg = fake()
-    const sig = cat(KEY, array(utf8_text(context), hex_bytes('a10120'), hex_bytes(''), cat(bytes(PAYLOAD))))
-    const parts = [bytes_(hex_bytes('a1'), hex_bytes('0120')), map_(), bytes_(cat(bytes(PAYLOAD.subarray(0, 2))), cat(bytes(PAYLOAD.subarray(2)))), cat(bytes(sig))]
+    const sig = cat(KEY, array(utf8_text(context), hex_bytes('a10120'), hex_bytes(''), w(w_bytes, PAYLOAD)))
+    const parts = [bytes_(hex_bytes('a1'), hex_bytes('0120')), map_(), bytes_(w(w_bytes, PAYLOAD.subarray(0, 2)), w(w_bytes, PAYLOAD.subarray(2))), w(w_bytes, sig)]
     for (const u8 of [array_(...parts), cat(0xd8, n, array(...parts))])
       assert.expect((await verify(alg, KEY, u8)).verified, PAYLOAD)
   },
   async 'other protected and unprotected headers are given'() {
-    const u8 = message({ n, context }, { prot: map(1, int(-1), 3, 0, 15, map(1, utf8_text('me'))), unprot: map(utf8_text('x'), array(1)) })
+    const u8 = message({ n, context }, { prot: map(1, w(w_int, -1), 3, 0, 15, map(1, utf8_text('me'))), unprot: map(utf8_text('x'), array(1)) })
     const res = await verify(fake(), KEY, u8)
     assert.expect(res.protected, new Map([[1, -1], [3, 0], [15, new Map([[1, 'me']])]]))
     assert.expect(res.unprotected, new Map([['x', [1]]]))
@@ -117,8 +117,8 @@ export const round_trip = for_each(({ n, context, create, verify }) => ({
 export const headers_given = for_each(({ n, context, create, verify }) => ({
   async 'both maps are written, and only the protected one is signed'() {
     const alg = fake(), u8 = await create(alg, KEY, PAYLOAD, { protected: [[3, 'a/b'], ['x', -7]], unprotected: new Map([[5, KID]]), kid: KID })
-    const prot = cat(map(1, cat(int(-1)), 3, utf8_text('a/b'), utf8_text('x'), cat(int(-7))))
-    assert.equal(alg.signed.join(), assert.hex(cat(array(utf8_text(context), cat(bytes(prot)), cat(bytes(u8_of())), cat(bytes(PAYLOAD))))))
+    const prot = map(1, w(w_int, -1), 3, utf8_text('a/b'), utf8_text('x'), w(w_int, -7))
+    assert.equal(alg.signed.join(), assert.hex(array(utf8_text(context), w(w_bytes, prot), w(w_bytes, u8_of()), w(w_bytes, PAYLOAD))))
     const res = await verify(alg, KEY, u8)
     assert.expect(res.protected, new Map([[1, -1], [3, 'a/b'], ['x', -7]]))
     assert.expect(res.unprotected, new Map([[4, KID], [5, KID]]))
@@ -189,7 +189,7 @@ export const tampering = for_each(({ n, context, field, create, verify, tag_x, r
   async 'each changed part, key or aad is a COSE_VerifyError'() {
     const alg = fake(), u8 = await create(alg, KEY, PAYLOAD, { aad: AAD })
     const parts = rtag(decode_with(r_any_std, u8).body)
-    const other = change => flat_bytes(tag_x({ ...parts, ...change }))
+    const other = change => w(tag_x, { ...parts, ...change })
     assert.expect((await verify(alg, KEY, other({}), { aad: AAD })).verified, PAYLOAD)
     for (const change of [
       { protected_bytes: from_hex('a201200300') }, // another header
@@ -233,12 +233,12 @@ const refused = async (kind, u8, name, message, options, alg = fake()) => {
 
 export const refusals = for_each(kind => ({
   async 'truncated at every byte'() {
-    const u8 = message(kind, { unprot: map(4, cat(bytes(KID))) })
+    const u8 = message(kind, { unprot: map(4, w(w_bytes, KID)) })
     for (let i = 0; i < u8.length; i++) await refused(kind, u8.subarray(0, i), 'SyntaxError')
     await kind.verify(fake(), KEY, u8)
   },
   async 'protected headers truncated at every byte'() {
-    const prot = map(1, int(-1), 3, cat(utf8_text('text/plain')))
+    const prot = map(1, w(w_int, -1), 3, cat(utf8_text('text/plain')))
     for (let i = 1; i < prot.length; i++) await refused(kind, message(kind, { prot: prot.subarray(0, i) }), 'SyntaxError')
     await kind.verify(fake(), KEY, message(kind, { prot }))
   },
@@ -265,7 +265,7 @@ export const refusals = for_each(kind => ({
     const but = (i, v) => good.map((g, k) => k === i ? v : g)
     for (const items of [
       [], good.slice(0, 3), [...good, 0],
-      but(0, map(1, int(-1))), but(0, 0xf6), but(0, utf8_text('a')),
+      but(0, map(1, w(w_int, -1))), but(0, 0xf6), but(0, utf8_text('a')),
       but(1, 0xf6), but(1, array()), but(1, array(array(4, 1))), but(1, hex_bytes('a0')), but(1, map(hex_bytes('01'), 1)), but(1, map(0xf5, 1)),
       but(2, 0xf7), but(2, 0xf4), but(2, 0), but(2, utf8_text('a')), but(2, array(hex_bytes('01'))),
       but(3, 0xf6), but(3, 0xf7), but(3, utf8_text('a')),
@@ -277,7 +277,7 @@ export const refusals = for_each(kind => ({
   async 'alg that is missing, unprotected, or not the one expected'() {
     const why = ['RangeError', 'unexpected alg']
     for (const prot of ['', 'a0', 'a10300', 'a10121', 'a10101', 'a101f6', 'a101f7', 'a101622d31', 'a1014120'])
-      for (const unprot of [map(), ...(['', 'a0', 'a10300'].includes(prot) ? [map(1, int(-1))] : [])])
+      for (const unprot of [map(), ...(['', 'a0', 'a10300'].includes(prot) ? [map(1, w(w_int, -1))] : [])])
         await refused(kind, message(kind, { prot: from_hex(prot), unprot }), ...why)
     for (const id of [undefined, null, NaN, '-1', 1, -1n]) {
       await refused(kind, message(kind), ...why, {}, Object.assign(fake(), { id }))
@@ -287,31 +287,31 @@ export const refusals = for_each(kind => ({
   },
   async 'crit, in either map'() {
     const why = ['RangeError', 'crit is not supported']
-    await refused(kind, message(kind, { prot: map(1, int(-1), 2, array(3), 3, 0) }), ...why)
-    await refused(kind, message(kind, { prot: map(1, int(-1), 2, array()) }), ...why)
-    await refused(kind, message(kind, { prot: map(1, int(-1), 2, 0xf6) }), ...why)
+    await refused(kind, message(kind, { prot: map(1, w(w_int, -1), 2, array(3), 3, 0) }), ...why)
+    await refused(kind, message(kind, { prot: map(1, w(w_int, -1), 2, array()) }), ...why)
+    await refused(kind, message(kind, { prot: map(1, w(w_int, -1), 2, 0xf6) }), ...why)
     await refused(kind, message(kind, { unprot: map(2, array(1)) }), ...why)
   },
   async 'the same label in both maps'() {
     for (const [prot, unprot] of [
-      [map(1, int(-1)), map(1, int(-1))],
-      [map(1, int(-1)), map(1, int(-2))],
-      [map(1, int(-1), 4, hex_bytes('01')), map(4, hex_bytes('02'))],
-      [map(1, int(-1), utf8_text('x'), 1), map(5, hex_bytes('01'), utf8_text('x'), 1)],
+      [map(1, w(w_int, -1)), map(1, w(w_int, -1))],
+      [map(1, w(w_int, -1)), map(1, w(w_int, -2))],
+      [map(1, w(w_int, -1), 4, hex_bytes('01')), map(4, hex_bytes('02'))],
+      [map(1, w(w_int, -1), utf8_text('x'), 1), map(5, hex_bytes('01'), utf8_text('x'), 1)],
     ]) await refused(kind, message(kind, { prot, unprot }), 'RangeError', 'label in both header maps')
   },
   async 'duplicate labels in one map, however they are encoded'() {
     for (const dup of [
-      map(1, int(-1), 1, int(-1)), map(1, int(-2), 1, int(-1)), map(1, int(-1), 3, 0, 3, 0),
-      from_hex('a201201801' + '20'), from_hex('bf01200120ff'), map(1, int(-1), utf8_text('x'), 1, utf8_text('x'), 2),
-      map(1, int(-1), 15, map(1, 1, 1, 2)), // also inside a value
+      map(1, w(w_int, -1), 1, w(w_int, -1)), map(1, w(w_int, -2), 1, w(w_int, -1)), map(1, w(w_int, -1), 3, 0, 3, 0),
+      from_hex('a201201801' + '20'), from_hex('bf01200120ff'), map(1, w(w_int, -1), utf8_text('x'), 1, utf8_text('x'), 2),
+      map(1, w(w_int, -1), 15, map(1, 1, 1, 2)), // also inside a value
     ]) await refused(kind, message(kind, { prot: dup }), 'RangeError', 'duplicate label')
     for (const dup of [map(4, 1, 4, 2), map(4, 1, from_hex('1804'), 2), map(15, map(1, 1, 1, 2))])
       await refused(kind, message(kind, { unprot: dup }), 'RangeError', 'duplicate label')
   },
   async 'a duplicate label anywhere inside either header map'() {
     for (const v of DUPS_INSIDE) {
-      await refused(kind, message(kind, { prot: map(1, int(-1), 15, v) }), 'RangeError', 'duplicate label')
+      await refused(kind, message(kind, { prot: map(1, w(w_int, -1), 15, v) }), 'RangeError', 'duplicate label')
       await refused(kind, message(kind, { unprot: map(15, v, 16, 0) }), 'RangeError', 'duplicate label')
     }
     // also when a later value replaces the one that has it
@@ -319,7 +319,7 @@ export const refusals = for_each(kind => ({
   },
   'nesting does not use the call stack': slow(async () => {
     const good = array(...deep_around(map(1, 1)))
-    assert.expect((await kind.verify(fake(), KEY, message(kind, { prot: map(1, int(-1), 15, good) }))).verified, PAYLOAD)
+    assert.expect((await kind.verify(fake(), KEY, message(kind, { prot: map(1, w(w_int, -1), 15, good) }))).verified, PAYLOAD)
     for (const v of deep_around(DUPS_INSIDE[0]))
       await refused(kind, message(kind, { unprot: map(15, v) }), 'RangeError', 'duplicate label')
   }),
@@ -356,7 +356,7 @@ export const detached = for_each(kind => ({
 
 export const while_waiting = for_each(kind => ({
   async 'verified is what was checked, even if the input changes'() {
-    const u8 = message(kind, { prot: map(1, int(-1), 4, cat(bytes(KID))) })
+    const u8 = message(kind, { prot: map(1, w(w_int, -1), 4, w(w_bytes, KID)) })
     const res = await kind.verify({ ...fake(), async verify(key, sig, data) {
       const ok = await fake().verify(key, sig, data)
       u8.fill(0)
@@ -377,7 +377,7 @@ export const while_waiting = for_each(kind => ({
       payload.fill(0); kid.fill(0)
       return sig
     } }, KEY, payload, { kid })
-    assert.bytes(u8, assert.hex(message(kind, { unprot: map(4, cat(bytes(KID))) })))
+    assert.bytes(u8, assert.hex(message(kind, { unprot: map(4, w(w_bytes, KID)) })))
   },
 }))
 
@@ -391,14 +391,14 @@ const entries_of = v => v && typeof v === 'object' && !(v instanceof Uint8Array)
 
 export const converters = for_each(kind => ({
   async 'the same from r_any and r_any_std, by by_tag'() {
-    const u8 = message(kind, { unprot: map(4, cat(bytes(KID)), utf8_text('x'), 1) })
+    const u8 = message(kind, { unprot: map(4, w(w_bytes, KID), utf8_text('x'), 1) })
     for (const [name, r] of Object.entries({ r_any, r_any_std })) {
       const parts = decode_with(r.with({ tag: by_tag(lut_basic, [[kind.n, kind.rtag]]) }), u8)
       assert.equal(Object.keys(parts).join(), `protected_bytes,unprotected,unverified,${kind.field}`, name)
       assert.expect(parts.protected_bytes, from_hex('a10120'))
       assert.expect(parts.unprotected, new Map([[4, KID], ['x', 1]]))
       assert.expect(parts.unverified, PAYLOAD)
-      assert.bytes(kind.tag_x(parts), assert.hex(u8))
+      assert.bytes(w(kind.tag_x, parts), assert.hex(u8))
     }
   },
   'unchecked content is only ever called unverified'() {
@@ -418,13 +418,13 @@ export const converters = for_each(kind => ({
       assert.expect(parts.unprotected, new Map())
       assert.equal(parts.unverified, null)
       assert.equal(parts.protected_bytes.length, 0)
-      assert.bytes(kind.tag_x(parts), assert.hex(u8))
+      assert.bytes(w(kind.tag_x, parts), assert.hex(u8))
     }
   },
   'both forms of empty protected headers are read, and written as they are'() {
     for (const prot of [u8_of(), u8_of(0xa0)]) {
       const u8 = message(kind, { prot })
-      assert.bytes(kind.tag_x(kind.rtag(decode_with(r_any_std, u8).body)), assert.hex(u8))
+      assert.bytes(w(kind.tag_x, kind.rtag(decode_with(r_any_std, u8).body)), assert.hex(u8))
     }
   },
   'a duplicate label in tag 275, which decode leaves as it is, is refused'() {
@@ -463,7 +463,7 @@ export const converters = for_each(kind => ({
   'duplicate labels throw RangeError, where the reader kept them'() {
     const u8 = message(kind, { unprot: map(4, 1, 4, 2) })
     assert.throws(() => kind.rtag(decode_with(r_any_std, u8).body), RangeError)
-    assert.throws(() => kind.tag_x({ protected_bytes: u8_of(), unprotected: [[4, 1], [4, 2]], unverified: null, [kind.field]: u8_of() }), RangeError)
+    assert.throws(() => w(kind.tag_x, { protected_bytes: u8_of(), unprotected: [[4, 1], [4, 2]], unverified: null, [kind.field]: u8_of() }), RangeError)
   },
   'anything else throws TypeError'() {
     const good = decode_with(r_any_std, message(kind)).body
@@ -477,10 +477,10 @@ export const converters = for_each(kind => ({
   },
   'tag_cose_* takes other header values with an encoder, and else throws'() {
     const parts = { protected_bytes: from_hex('a10120'), unprotected: new Map([[33, [KID, KID]]]), unverified: PAYLOAD, [kind.field]: KEY }
-    assert.throws(() => kind.tag_x(parts), TypeError)
-    assert.bytes(kind.tag_x(parts, encode.enc), assert.hex(
-      tag(kind.n, array(hex_bytes('a10120'), map(from_hex('1821'), array(cat(bytes(KID)), cat(bytes(KID)))), cat(bytes(PAYLOAD)), cat(bytes(KEY))))))
+    assert.throws(() => w(kind.tag_x, parts), TypeError)
+    assert.bytes(w(kind.tag_x, parts, encode.enc), assert.hex(
+      tag(kind.n, array(hex_bytes('a10120'), map(from_hex('1821'), array(w(w_bytes, KID), w(w_bytes, KID))), w(w_bytes, PAYLOAD), w(w_bytes, KEY)))))
     for (const bad of [{ protected_bytes: new Map([[1, -1]]) }, { protected_bytes: undefined }, { unprotected: undefined }, { unprotected: new Map([[1.5, 1]]) }, { unverified: undefined }, { [kind.field]: undefined }])
-      assert.throws(() => flat_bytes(kind.tag_x({ ...parts, unprotected: new Map(), ...bad })), TypeError)
+      assert.throws(() => w(kind.tag_x, { ...parts, unprotected: new Map(), ...bad }), TypeError)
   },
 }))

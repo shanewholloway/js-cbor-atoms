@@ -1,13 +1,13 @@
 // What check.js, bench.js and profile.js share: the bytes that all libraries decode, and the reader
 // of what they write.
-import { bind_encoder, by_typenames, obj_types, untagged } from '../src/encoder.js'
+import { bind_encoder, encode_with, by_typenames, obj_types, w_untagged } from '../src/encoder.js'
 import { decode } from '../src/decoder.js'
 import { codec } from './libs/index.js'
 import { data } from './data.js'
 
 export const write = bind_encoder({
-  __proto__: by_typenames, obj_types: [...obj_types, [Object, untagged]],
-})
+  __proto__: by_typenames, obj_types: [...obj_types, [Object, w_untagged]],
+}, encode_with)
 
 export const read = u8 => decode(u8)
 

@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url'
 export const LIBS = {
   'atoms': 'cbor-atoms: `encode` and `decode`, as they come',
   'atoms-core': 'cbor-atoms: `encode` of encoder_core.js, and `r_any_std`, which leaves each tag a `Tag`',
-  'atoms-untagged': 'cbor-atoms: `encode` without tag 275, by `[Object, untagged]`',
+  'atoms-untagged': 'cbor-atoms: `encode` without tag 275, by `[Object, w_untagged]`',
   'atoms-275': 'cbor-atoms: `decode` of what `encode` writes, with tag 275, so that maps become objects',
   'atoms-by-hand': 'cbor-atoms: atoms composed for the shape of each data set, which checks each key',
   'atoms-keys-unchecked': 'the same, but **unsafe**: skips keys without looking at them, to show what they cost',

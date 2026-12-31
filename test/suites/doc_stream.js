@@ -3,8 +3,8 @@ import vectors from '../vectors/appendix_a.json' with {type: 'json'}
 import * as assert from '../assert.js'
 import { slow } from '../harness.js'
 import { expect, hex } from '../assert.js'
-import { cat, from_hex } from '../cbor.js'
-import { flat_bytes, tag_typed_array } from '../../src/encoder.js'
+import { w, cat, from_hex } from '../cbor.js'
+import { tag_typed_array } from '../../src/encoder.js'
 import { cbor_cursor, iter_decode_with, decode, r_any, r_any_std, cbor_explain, Tag } from '../../src/decoder.js'
 import { rtag_cbor } from '../../src/tags.js'
 import { iter_docs } from '../../src/decoder_streams.js'
@@ -126,7 +126,7 @@ export const readers = {
   'without text and bytes, strings in chunks are refused': is_same_for(r_any_std.with({ text: null, bytes: null })),
   async 'typed arrays, also views, stay as they were while the stream goes on'() {
     const list = [Uint8Array.of(1, 2), Float32Array.of(1.5, -2), Int8Array.of(-1), Float64Array.of(0.1), Uint16Array.of(1, 0xfffe, 3)]
-    const u8 = cat(...[1, 2, 3].flatMap(() => list).map(v => flat_bytes(tag_typed_array(v)))), got = []
+    const u8 = cat(...[1, 2, 3].flatMap(() => list).map(v => w(tag_typed_array, v))), got = []
     for (let size = 1; size < 24; size++) {
       function * source() { // uses its chunk again
         const chunk = new Uint8Array(size)

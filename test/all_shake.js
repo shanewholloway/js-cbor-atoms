@@ -9,6 +9,7 @@ import * as assert from './assert.js'
 import * as encoder_core from '../src/encoder_core.js'
 import * as encoder from '../src/encoder.js'
 import * as decoder_core from '../src/decoder_core.js'
+import * as encoder_streams from '../src/encoder_streams.js'
 import * as decoder_streams from '../src/decoder_streams.js'
 import * as decoder from '../src/decoder.js'
 import * as tags from '../src/tags.js'
@@ -20,7 +21,7 @@ import * as cose_key from '../src/cose/cose_key.js'
 import * as decode_diag from '../src/decode_diag.js'
 import { readdir, readFile } from 'node:fs/promises'
 
-const MODULES = { encoder_core, encoder, decoder_core, decoder_streams, decoder, tags, tag_16_COSE_Encrypt0, tag_17_COSE_Mac0, tag_18_COSE_Sign1, tag_61_CWT, cose_key, decode_diag }
+const MODULES = { encoder_core, encoder, encoder_streams, decoder_core, decoder_streams, decoder, tags, tag_16_COSE_Encrypt0, tag_17_COSE_Mac0, tag_18_COSE_Sign1, tag_61_CWT, cose_key, decode_diag }
 
 const path_of = module => `./src/${/COSE|CWT|^cose_/.test(module) ? 'cose/' : ''}${module}.js`
 
@@ -64,35 +65,33 @@ export const unused_imports = Object.fromEntries(
 // Byte budgets, for each export on its own
 
 const ENCODER = {
-  U8: 40, AB: 40, DV: 40, bool: 60, neg_zero: 75, inf: 75, pos_inf: 80, neg_inf: 75, nan: 75,
-  f16: 160, f32: 185, f64: 210, float: 330,
-  mval: 350, tag: 505, int: 385, h_arr: 415, h_map: 415, simple: 435,
-  array: 470, array_list: 515, map: 590, map_list: 590, untagged: 1250, text: 525, bytes: 555, as_bytes: 580, flat_bytes: 600,
-  ind_bytes: 750, ind_text: 745,
-  mbig: 460, bigint: 500, number: 660,
-  Tag: 285, Simple: 65, tag_any: 1420,
-  obj: 1090, obj_types: 1875, by_typenames: 2720,
-  bind_encoder: 925, encode: 3325, default: 3325,
+  U8: 40, AB: 40, DV: 35, as_bytes: 345,
+  WCursor: 505, encode_with: 660, w_byte: 60, w_raw: 240, w_bool: 90, w_null: 85, w_undefined: 85, w_simple: 285,
+  w_head: 230, w_bighead: 370, w_int: 275, w_bigint: 410, w_tag: 275, wh_arr: 255, wh_map: 255,
+  w_f16: 205, w_f32: 205, w_f64: 200, w_float: 310, w_number: 635,
+  w_text: 545, w_bytes: 480, w_ind_bytes: 620, w_ind_text: 690,
+  w_array: 465, w_array_list: 510, w_map: 565, w_map_list: 660, w_untagged: 1375,
+  Tag: 285, Simple: 60, tag_any: 1630, w_obj: 1175, obj_types: 2085, by_typenames: 3015, bind_encoder: 485, encode: 3830,
+  default: 3830,
 }
 const DECODER = {
   cbor_cursor: 135, r_end: 80, r_peek: 50,
   r_head: 280, rh_arr: 400, rh_map: 405, r_tag: 405,
   r_int: 400, r_bytes: 510, r_text: 570, r_ind_bytes: 745, r_ind_text: 805, r_bool: 275, r_float: 435,
   r_array: 470, r_map: 590, r_pairs: 495, r_skip: 460, r_raw: 520,
-  r_next: 1840, rdr_with: 2040, r_any_std: 2590, decode_with: 260, iter_decode_with: 215,
-  CBORMap: 170, Tag: 285, Simple: 65, as_map: 185, as_obj: 65, as_text: 60, as_blob: 60, as_bytes: 580,
+  r_next: 1840, rdr_with: 2040, r_any_std: 2455, decode_with: 260, iter_decode_with: 215,
+  CBORMap: 170, Tag: 285, Simple: 65, as_map: 185, as_obj: 65, as_text: 60, as_blob: 60, as_bytes: 345,
   scan: 580, cbor_explain: 550,
 }
 // the common tags are exported by encoder.js and decoder.js too
 const TAG_ENCODER = {
-  tag_self_describe: 55, tag_uri: 555, tag_cbor: 585, tag_dt_str: 630,
-  tag_date_str: 730, tag_date_epoch: 555, tag_cbor_seq: 585, tag_set: 505, tag_map: 625, tag_text_map: 820, tag_uuid: 710,
-  tag_base64url: 535, tag_base64: 535, tag_base16: 535, tag_base64url_text: 550, tag_base64_text: 550,
-  tag_dt_epoch: 715, tag_typed_array: 735, tag_bignum: 695,
+  tag_self_describe: 375, tag_uri: 580, tag_cbor: 515, tag_dt_str: 670, tag_date_str: 755, tag_date_epoch: 450,
+  tag_cbor_seq: 515, tag_set: 500, tag_map: 610, tag_text_map: 885, tag_uuid: 685, tag_base64url: 515, tag_base64: 515,
+  tag_base16: 515, tag_base64url_text: 575, tag_base64_text: 575, tag_dt_epoch: 770, tag_typed_array: 880, tag_bignum: 815,
 }
 const TAG_DECODER = {
-  Tag: 285, by_tag: 210, by_tag_common: 1640, rtag_dt_str: 360, rtag_dt_epoch: 255, rtag_bignum: 230, rtag_cbor: 2870,
-  rtag_uri: 120, rtag_typed_array: 675, rtag_date_str: 205, rtag_date_epoch: 225, rtag_cbor_seq: 2820, rtag_set: 100, rtag_map: 90, rtag_text_map: 215, rtag_uuid: 240,
+  Tag: 285, by_tag: 210, by_tag_common: 1640, rtag_dt_str: 360, rtag_dt_epoch: 255, rtag_bignum: 230, rtag_cbor: 2745,
+  rtag_uri: 120, rtag_typed_array: 675, rtag_date_str: 205, rtag_date_epoch: 225, rtag_cbor_seq: 2700, rtag_set: 100, rtag_map: 90, rtag_text_map: 215, rtag_uuid: 240,
   rtag_base64url: 180, rtag_base64: 135, rtag_base16: 150, rtag_base64url_text: 120, rtag_base64_text: 70,
   lut_basic: 850, lut_date: 375, lut_byte_encodings: 355, lut_typed_array: 900, rtag_self_describe: 40,
 }
@@ -106,23 +105,24 @@ const BUDGETS = {
   encoder: {
     ...ENCODER,
     ...COMMON_ENCODER,
-    obj_types: 2565, by_typenames: 3500,
-    encode: 4090, default: 4090,
+    obj_types: 2820, by_typenames: 3790,
+    encode: 4605, default: 4605,
   },
   decoder_core: DECODER,
+  encoder_streams: { WRopeCursor: 975, aiter_encode_items: 1175, encode_rope_with: 1155, encode_rope: 5145, default: 5145 },
   decoder_streams: { iter_atoms: 1035, iter_docs: 1115 },
   decoder: { ...DECODER, 
-    decode_with: 260, iter_decode_with: 215, r_any: 4040, decode: 4280, iter_decode: 4245, default: 4280,
+    decode_with: 260, iter_decode_with: 215, r_any: 3975, decode: 4225, iter_decode: 4185, default: 4225,
     ...COMMON_DECODER },
   tags: TAGS,
-  tag_16_COSE_Encrypt0: { tag_cose_encrypt0: 1575, rtag_cose_encrypt0: 1370, cose_encrypt0: 2960, cose_decrypt0: 5275 },
-  tag_17_COSE_Mac0: { tag_cose_mac0: 1580, rtag_cose_mac0: 1375, cose_mac0: 2570, cose_verify_mac0: 4980 },
-  tag_18_COSE_Sign1: { tag_cose_sign1: 1585, rtag_cose_sign1: 1380, cose_sign1: 2580, cose_verify1: 4985 },
-  tag_61_CWT: { cwt_payload: 2710, cwt_claims: 4200, tag_cwt: 50, untag_cwt: 735 },
-  cose_key: { jwk_from_cose_key: 3130, jwks_from_cose_key_set: 3330, cose_key_from_jwk: 3550 },
+  tag_16_COSE_Encrypt0: { tag_cose_encrypt0: 2220, rtag_cose_encrypt0: 1370, cose_encrypt0: 3280, cose_decrypt0: 5890 },
+  tag_17_COSE_Mac0: { tag_cose_mac0: 2225, rtag_cose_mac0: 1375, cose_mac0: 2870, cose_verify_mac0: 5580 },
+  tag_18_COSE_Sign1: { tag_cose_sign1: 2235, rtag_cose_sign1: 1380, cose_sign1: 2875, cose_verify1: 5585 },
+  tag_61_CWT: { cwt_payload: 3145, cwt_claims: 4150, tag_cwt: 480, untag_cwt: 710 },
+  cose_key: { jwk_from_cose_key: 3130, jwks_from_cose_key_set: 3330, cose_key_from_jwk: 4285 },
   decode_diag: { iter_diag: 6800, diag: 6860, diag_ansi: 7010, diag_console: 7230, diag_log: 7650, diag_tags: 1580 },
 }
-const CONSTANT_BUDGET = 35 // p1, v_true, h_brk...
+const CONSTANT_BUDGET = 35 // h_brk...
 
 const is_constant = v => typeof v === 'number'
 
@@ -149,16 +149,16 @@ export const budgets = Object.fromEntries(Object.entries(MODULES).map(([module, 
 const ENCODES = ['by_typenames', 'encode', 'default']
 // feature -> [text in the bundle, the only encoder.js exports with it]
 const FEATURES = {
-  'UTF-8 encoding': ['TextEncoder', ['text', 'ind_text', 'tag_dt_str', 'tag_uri', 'tag_text_map', 'untagged', 'tag_any', 'obj', 'obj_types', ...ENCODES]],
+  'UTF-8 encoding': ['TextEncoder', ['w_text', 'w_ind_text', 'tag_dt_str', 'tag_uri', 'tag_text_map', 'w_untagged', 'tag_any', 'w_obj', 'obj_types', ...ENCODES]],
   'simple values of decode': ['.simple)', ['obj_types', ...ENCODES]],
   'typed array tags': ['BigUint64Array', ['tag_typed_array', 'obj_types', ...ENCODES]],
   'date strings': ['toISOString', ['tag_dt_str', 'obj_types', ...ENCODES]],
   'epoch dates': ['getTime', ['tag_dt_epoch']],
   'dates without a time': ['Temporal', []],
   'bignums and UUIDs': ['fromHex', []],
-  'half floats': ['setFloat16', ['f16']],
+  'half floats': ['setFloat16', ['w_f16']],
   'encoding by typeof': ['symbol:', ENCODES],
-  'object traversal': ['Object.keys', ['map', 'map_list', 'tag_map', 'tag_text_map', 'untagged', 'tag_any', 'obj', 'obj_types', ...ENCODES]],
+  'object traversal': ['Object.keys', ['w_map', 'w_map_list', 'tag_map', 'tag_text_map', 'w_untagged', 'tag_any', 'w_obj', 'obj_types', ...ENCODES]],
 }
 // the same, for tags.js: encoders, then decoders, which are never in one another; but
 // `Temporal` is in both
@@ -304,13 +304,13 @@ export const features = {
 // Pointed imports against the whole
 
 export const comparisons = {
-  async 'int is under a fifth of encode'() {
+  async 'w_int is under a quarter of encode, also with encode_with'() {
     for (const module of ['encoder_core', 'encoder'])
-      under(await size_of(module, 'int'), await size_of(module, 'encode') / 5, `${module} int`)
+      under(await size_of(module, 'w_int', 'encode_with'), await size_of(module, 'encode') / 4, `${module} w_int`)
   },
   async 'a hand-composed message is under half of encode'() {
-    const size = await size_of('encoder_core', 'int', 'text', 'bytes', 'map', 'flat_bytes')
-    under(size, await size_of('encoder_core', 'encode') / 2, 'int, text, bytes, map and flat_bytes')
+    const size = await size_of('encoder_core', 'w_int', 'w_text', 'w_bytes', 'w_map', 'encode_with')
+    under(size, await size_of('encoder_core', 'encode') / 2, 'w_int, w_text, w_bytes, w_map and encode_with')
   },
   async 'reading a known shape is under 1060 B'() {
     const size = await size_of('decoder_core', 'cbor_cursor', 'r_tag', 'rh_arr', 'r_map', 'r_int', 'r_bytes', 'r_skip', 'r_end')
@@ -332,8 +332,9 @@ export const comparisons = {
   async 'through index.js costs the same as from each module'() {
     for (const [used, module, name] of [
       ['encode', 'encoder', 'encode'], ['decode', 'decoder', 'decode'],
-      ['encoder.int', 'encoder_core', 'int'], ['decoder.r_int', 'decoder_core', 'r_int'],
+      ['encoder.w_int', 'encoder_core', 'w_int'], ['decoder.r_int', 'decoder_core', 'r_int'],
       ['tags.rtag_uri', 'tags', 'rtag_uri'], ['diag.diag', 'decode_diag', 'diag'],
+      ['encoder_streams.aiter_encode_items', 'encoder_streams', 'aiter_encode_items'],
       ['decoder_streams.iter_docs', 'decoder_streams', 'iter_docs'],
     ]) {
       const code = await bundle(`import { ${used.split('.')[0]} } from './src/index.js'; globalThis.x=[${used}]`)
@@ -349,13 +350,18 @@ export const comparisons = {
 const run = code => new Function('globalThis', `${code}\nreturn globalThis.x`)({})
 const VALUE = { a: [1, -1.5, 'ü', null], b: new Map([[Uint8Array.of(1), 2n]]) }
 export const still_works = {
-  async 'int'() {
-    const [int] = run(await bundle_of('encoder_core', 'int'))
-    assert.bytes(int(1000), '1903e8')
+  async 'w_int'() {
+    const [encode_with, w_int] = run(await bundle_of('encoder_core', 'encode_with', 'w_int'))
+    assert.bytes(encode_with(w_int, 1000), '1903e8')
   },
-  async 'text'() {
-    const [text] = run(await bundle_of('encoder_core', 'text'))
-    assert.bytes(text('ü'), '62c3bc')
+  async 'w_text, at a cursor of its own'() {
+    const [w_text, WCursor] = run(await bundle_of('encoder_core', 'w_text', 'WCursor')), c = new WCursor(new Uint8Array())
+    w_text(c, 'ü'); w_text(c, 'abc')
+    assert.bytes(c.u8.subarray(0, c.i), '62c3bc63616263')
+  },
+  async 'w_float'() {
+    const [encode_with, w_float] = run(await bundle_of('encoder_core', 'encode_with', 'w_float'))
+    assert.bytes(encode_with(w_float, 1.1), 'fb3ff199999999999a')
   },
   async 'encode, from both encoders'() {
     for (const module of ['encoder_core', 'encoder']) {
@@ -409,7 +415,7 @@ export const still_works = {
   async 'COSE_Key, from separate bundles'() {
     const jwk = { kty: 'oct', k: 'AQID' }, options = { secret: true }
     const [write] = run(await bundle_of('cose_key', 'cose_key_from_jwk'))
-    const u8 = encoder_core.flat_bytes(write(jwk, options))
+    const u8 = write(jwk, options)
     for (const name of ['jwk_from_cose_key', 'jwks_from_cose_key_set']) {
       const [read] = run(await bundle_of('cose_key', name)), z = decoder.default(u8), is_set = name.includes('jwks')
       assert.expect([read(is_set ? [z] : z, options)].flat()[0].jwk, jwk)

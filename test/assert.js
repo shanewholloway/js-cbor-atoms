@@ -18,31 +18,27 @@ export function equal(actual, expected, msg) {
     fail(msg ?? `expected ${String(expected)}, got ${String(actual)}`)
 }
 
-/**
- * Reference serializer for CBOR_Atom (byte | Uint8Array | nested arrays).
- * Deliberately independent of the library's flat_bytes, so encoder tests
- * don't fail when only the flattening code is broken.
- */
-export function atom_bytes(atom, out = [], path = 'atom') {
-  if (typeof atom === 'number') {
-    if (!Number.isInteger(atom) || atom < 0 || atom > 255)
-      fail(`${path} is not a byte (0..255): ${atom}`)
-    out.push(atom)
-  } else if (atom instanceof Uint8Array) {
-    for (const b of atom) out.push(b)
-  } else if (Array.isArray(atom)) {
-    atom.forEach((a, i) => atom_bytes(a, out, `${path}[${i}]`))
+/** The bytes, as an array, of a byte, a Uint8Array, or nested arrays of them. */
+export function flat(v, out = [], path = 'value') {
+  if (typeof v === 'number') {
+    if (!Number.isInteger(v) || v < 0 || v > 255)
+      fail(`${path} is not a byte (0..255): ${v}`)
+    out.push(v)
+  } else if (v instanceof Uint8Array) {
+    for (const b of v) out.push(b)
+  } else if (Array.isArray(v)) {
+    v.forEach((a, i) => flat(a, out, `${path}[${i}]`))
   } else {
-    fail(`${path} is not a CBOR_Atom: ${typeof atom === 'bigint' ? atom + 'n' : Object.prototype.toString.call(atom)}`)
+    fail(`${path} is not bytes: ${typeof v === 'bigint' ? v + 'n' : Object.prototype.toString.call(v)}`)
   }
   return out
 }
 
-/** Assert that a CBOR_Atom serializes to exactly `expected_hex`. */
+/** Assert that bytes, as `flat` takes them, are exactly `expected_hex`. */
 export function bytes(actual, expected_hex, msg) {
   const prefix = msg ? msg + ': ' : ''
   let got
-  try { got = hex(atom_bytes(actual)) }
+  try { got = hex(flat(actual)) }
   catch (err) { fail(prefix + err.message) }
   if (got !== expected_hex.toLowerCase())
     fail(`${prefix}expected 0x${expected_hex}, got 0x${got}`)

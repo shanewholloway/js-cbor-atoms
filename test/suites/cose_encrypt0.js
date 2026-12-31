@@ -2,8 +2,8 @@
 // IV, and that content is only given once it was decrypted. cose_encrypt0_examples.js has the
 // real algorithms.
 import * as assert from '../assert.js'
-import { cat, from_hex, hex_bytes, utf8_text, array, map, tag, bytes_, map_, array_, DUPS_INSIDE } from '../cbor.js'
-import { encode, flat_bytes, bytes, int } from '../../src/encoder_core.js'
+import { w, cat, from_hex, hex_bytes, utf8_text, array, map, tag, bytes_, map_, array_, DUPS_INSIDE } from '../cbor.js'
+import { encode, w_bytes, w_int } from '../../src/encoder_core.js'
 import { decode_with, r_any, r_any_std, by_tag, lut_basic } from '../../src/decoder.js'
 import { tag_cose_encrypt0, rtag_cose_encrypt0, cose_encrypt0, cose_decrypt0 } from '../../src/cose/tag_16_COSE_Encrypt0.js'
 
@@ -43,13 +43,13 @@ const rejects = async (promise, name, message) => {
   return err
 }
 
-const enc_structure = (prot, aad = u8_of()) => array(utf8_text('Encrypt0'), cat(bytes(prot)), cat(bytes(aad)))
-const IV_HEADER = [5, cat(bytes(IV))]
+const enc_structure = (prot, aad = u8_of()) => array(utf8_text('Encrypt0'), w(w_bytes, prot), w(w_bytes, aad))
+const IV_HEADER = [5, w(w_bytes, IV)]
 
 /** A message composed by hand, correctly encrypted with `iv` whatever its headers are. */
 function message({ prot = ALG, unprot = map(...IV_HEADER), iv = IV, content = PAYLOAD, sent, aad } = {}) {
-  const ciphertext = cat(bytes(seal(KEY, content, { iv, aad: enc_structure(prot, aad) })))
-  return tag(16, array(cat(bytes(prot)), unprot, sent ?? ciphertext))
+  const ciphertext = w(w_bytes, seal(KEY, content, { iv, aad: enc_structure(prot, aad) }))
+  return tag(16, array(w(w_bytes, prot), unprot, sent ?? ciphertext))
 }
 const CIPHERTEXT = seal(KEY, PAYLOAD, { iv: IV, aad: enc_structure(ALG) })
 
@@ -67,7 +67,7 @@ export const round_trip = {
   async 'the bytes of a message, and what is authenticated'() {
     const alg = fake(), u8 = await cose_encrypt0(alg, KEY, PAYLOAD, { iv: IV, kid: KID, aad: AAD })
     assert.expect(alg.seen, [{ data: PAYLOAD, iv: IV, aad: enc_structure(ALG, AAD) }])
-    assert.bytes(u8, assert.hex(message({ unprot: map(4, cat(bytes(KID)), ...IV_HEADER), aad: AAD })))
+    assert.bytes(u8, assert.hex(message({ unprot: map(4, w(w_bytes, KID), ...IV_HEADER), aad: AAD })))
   },
   async 'gives only protected, unprotected and verified'() {
     const alg = fake(), u8 = await cose_encrypt0(alg, KEY, PAYLOAD, { iv: IV, kid: KID, aad: AAD })
@@ -98,13 +98,13 @@ export const round_trip = {
     assert.expect((await cose_decrypt0(fake(), KEY, message().subarray(1))).verified, PAYLOAD)
   },
   async 'other valid encodings of the message are accepted'() {
-    const parts = [bytes_(hex_bytes('a1'), hex_bytes('0120')), map_(5, bytes_(cat(bytes(IV)))),
-      bytes_(cat(bytes(CIPHERTEXT.subarray(0, 2))), cat(bytes(CIPHERTEXT.subarray(2))))]
+    const parts = [bytes_(hex_bytes('a1'), hex_bytes('0120')), map_(5, bytes_(w(w_bytes, IV))),
+      bytes_(w(w_bytes, CIPHERTEXT.subarray(0, 2)), w(w_bytes, CIPHERTEXT.subarray(2)))]
     for (const u8 of [array_(...parts), cat(0xd8, 16, array(...parts))])
       assert.expect((await cose_decrypt0(fake(), KEY, u8)).verified, PAYLOAD)
   },
   async 'other protected and unprotected headers are given'() {
-    const u8 = message({ prot: map(1, int(-1), 3, 0), unprot: map(...IV_HEADER, utf8_text('x'), array(1)) })
+    const u8 = message({ prot: map(1, w(w_int, -1), 3, 0), unprot: map(...IV_HEADER, utf8_text('x'), array(1)) })
     const res = await cose_decrypt0(fake(), KEY, u8)
     assert.expect(res.protected, new Map([[1, -1], [3, 0]]))
     assert.expect(res.unprotected, new Map([[5, IV], ['x', [1]]]))
@@ -133,7 +133,7 @@ export const round_trip = {
     for (let id = -65534; id <= -65529; id++) {
       const alg = fake(id), why = ['RangeError', 'alg is not authenticated']
       await rejects(cose_encrypt0(alg, KEY, PAYLOAD), ...why)
-      await refused(message({ prot: map(1, cat(int(id))) }), ...why, {}, alg)
+      await refused(message({ prot: map(1, w(w_int, id)) }), ...why, {}, alg)
       assert.equal(alg.calls, 0)
     }
     for (const id of [-65535, -65528, '-65530']) await cose_encrypt0(fake(id), KEY, PAYLOAD)
@@ -275,7 +275,7 @@ export const tampering = {
   async 'each changed part, key or aad is a COSE_VerifyError'() {
     const alg = fake(), u8 = await cose_encrypt0(alg, KEY, PAYLOAD, { iv: IV, aad: AAD })
     const parts = rtag_cose_encrypt0(decode_with(r_any_std, u8).body), { ciphertext } = parts
-    const other = change => flat_bytes(tag_cose_encrypt0({ ...parts, ...change }))
+    const other = change => w(tag_cose_encrypt0, { ...parts, ...change })
     assert.expect((await cose_decrypt0(alg, KEY, other({}), { aad: AAD })).verified, PAYLOAD)
     for (const change of [
       { protected_bytes: from_hex('a201200300') }, // another header
@@ -316,7 +316,7 @@ export const refusals = {
     await cose_decrypt0(fake(), KEY, u8)
   },
   async 'protected headers truncated at every byte'() {
-    const prot = map(1, int(-1), 3, cat(utf8_text('text/plain')))
+    const prot = map(1, w(w_int, -1), 3, cat(utf8_text('text/plain')))
     for (let i = 1; i < prot.length; i++) await refused(message({ prot: prot.subarray(0, i) }), 'SyntaxError')
     await cose_decrypt0(fake(), KEY, message({ prot }))
   },
@@ -342,7 +342,7 @@ export const refusals = {
     const but = (i, v) => good.map((g, k) => k === i ? v : g)
     for (const items of [
       [], good.slice(0, 2), [...good, 0], [...good, hex_bytes('01')], [...good, array()],
-      but(0, map(1, int(-1))), but(0, 0xf6), but(0, utf8_text('a')),
+      but(0, map(1, w(w_int, -1))), but(0, 0xf6), but(0, utf8_text('a')),
       but(1, 0xf6), but(1, array()), but(1, array(array(...IV_HEADER))), but(1, hex_bytes('a0')), but(1, map(...IV_HEADER, 0xf5, 1)),
       but(2, 0xf7), but(2, 0xf4), but(2, 0), but(2, utf8_text('a')), but(2, array(hex_bytes('01'))),
     ]) await refused(tag(16, array(...items)), 'TypeError')
@@ -353,7 +353,7 @@ export const refusals = {
   async 'alg that is missing, unprotected, or not the one expected'() {
     const why = ['RangeError', 'unexpected alg']
     for (const prot of ['', 'a0', 'a10300', 'a10121', 'a10101', 'a101f6', 'a101f7', 'a101622d31', 'a1014120'])
-      for (const unprot of [map(...IV_HEADER), ...(['', 'a0', 'a10300'].includes(prot) ? [map(1, int(-1), ...IV_HEADER)] : [])])
+      for (const unprot of [map(...IV_HEADER), ...(['', 'a0', 'a10300'].includes(prot) ? [map(1, w(w_int, -1), ...IV_HEADER)] : [])])
         await refused(message({ prot: from_hex(prot), unprot }), ...why)
     for (const id of [undefined, null, NaN, '-1', 1, -1n])
       for (const prot of [ALG, u8_of(), from_hex('a101f7')])
@@ -361,20 +361,20 @@ export const refusals = {
   },
   async 'crit, in either map'() {
     const why = ['RangeError', 'crit is not supported']
-    await refused(message({ prot: map(1, int(-1), 2, array(3), 3, 0) }), ...why)
+    await refused(message({ prot: map(1, w(w_int, -1), 2, array(3), 3, 0) }), ...why)
     await refused(message({ unprot: map(2, array(1), ...IV_HEADER) }), ...why)
   },
   async 'the same label in both maps, also the IV'() {
     for (const [prot, unprot] of [
-      [ALG, map(1, int(-1), ...IV_HEADER)],
-      [map(1, int(-1), ...IV_HEADER), map(...IV_HEADER)],
-      [map(1, int(-1), 5, 0xf6), map(...IV_HEADER)],
+      [ALG, map(1, w(w_int, -1), ...IV_HEADER)],
+      [map(1, w(w_int, -1), ...IV_HEADER), map(...IV_HEADER)],
+      [map(1, w(w_int, -1), 5, 0xf6), map(...IV_HEADER)],
     ]) await refused(message({ prot, unprot }), 'RangeError', 'label in both header maps')
   },
   async 'duplicate labels in one map, also the IV'() {
     const why = ['RangeError', 'duplicate label']
-    await refused(message({ prot: map(1, int(-1), 1, int(-1)) }), ...why)
-    await refused(message({ prot: map(1, int(-1), ...IV_HEADER, ...IV_HEADER) }), ...why)
+    await refused(message({ prot: map(1, w(w_int, -1), 1, w(w_int, -1)) }), ...why)
+    await refused(message({ prot: map(1, w(w_int, -1), ...IV_HEADER, ...IV_HEADER) }), ...why)
     await refused(message({ unprot: map(...IV_HEADER, ...IV_HEADER) }), ...why)
     await refused(message({ unprot: map(5, hex_bytes('00'), from_hex('1805'), IV_HEADER[1]) }), ...why)
     await refused(message({ unprot: map(...IV_HEADER, 15, map(1, 1, 1, 2)) }), ...why)
@@ -387,33 +387,33 @@ export const refusals = {
 
 export const received_iv = {
   async 'in the protected headers, it is accepted'() {
-    const prot = map(1, int(-1), ...IV_HEADER), alg = fake()
+    const prot = map(1, w(w_int, -1), ...IV_HEADER), alg = fake()
     const res = await cose_decrypt0(alg, KEY, message({ prot, unprot: map() }))
     assert.expect(res, { protected: new Map([[1, -1], [5, IV]]), unprotected: new Map(), verified: PAYLOAD })
     assert.expect(alg.seen[0].iv, IV)
   },
   async 'missing, or null'() {
-    for (const unprot of [map(), map(4, cat(bytes(KID))), map(utf8_text('5'), IV_HEADER[1]), map(5, 0xf6), map(5, 0xf7)])
+    for (const unprot of [map(), map(4, w(w_bytes, KID)), map(utf8_text('5'), IV_HEADER[1]), map(5, 0xf6), map(5, 0xf7)])
       await refused(message({ unprot }), 'RangeError', 'no iv')
-    await refused(message({ prot: map(1, int(-1), 5, 0xf6), unprot: map() }), 'RangeError', 'no iv')
+    await refused(message({ prot: map(1, w(w_int, -1), 5, 0xf6), unprot: map() }), 'RangeError', 'no iv')
   },
   async 'of the wrong length'() {
     for (const iv of [u8_of(), IV.slice(1), cat(IV, 0), new Uint8Array(12)]) {
-      const header = [5, cat(bytes(iv))], why = ['RangeError', 'iv of the wrong length']
+      const header = [5, w(w_bytes, iv)], why = ['RangeError', 'iv of the wrong length']
       await refused(message({ iv, unprot: map(...header) }), ...why)
-      await refused(message({ iv, prot: map(1, int(-1), ...header), unprot: map() }), ...why)
+      await refused(message({ iv, prot: map(1, w(w_int, -1), ...header), unprot: map() }), ...why)
     }
   },
   async 'of the wrong type'() {
     for (const v of [0, 4, 0xf4, utf8_text('text'), array(1, 2, 3, 4), array(IV_HEADER[1]), map()]) {
       await refused(message({ unprot: map(5, v) }), 'TypeError')
-      await refused(message({ prot: map(1, int(-1), 5, v), unprot: map() }), 'TypeError')
+      await refused(message({ prot: map(1, w(w_int, -1), 5, v), unprot: map() }), 'TypeError')
     }
   },
   async 'a Partial IV, in either map, with an IV or without'() {
     const why = ['RangeError', 'Partial IV is not supported'], partial = [6, hex_bytes('01')]
     for (const unprot of [map(...partial), map(...IV_HEADER, ...partial), map(...IV_HEADER, 6, 0xf6)]) await refused(message({ unprot }), ...why)
-    for (const unprot of [map(), map(...IV_HEADER)]) await refused(message({ prot: map(1, int(-1), ...partial), unprot }), ...why)
+    for (const unprot of [map(), map(...IV_HEADER)]) await refused(message({ prot: map(1, w(w_int, -1), ...partial), unprot }), ...why)
   },
 }
 
@@ -447,7 +447,7 @@ export const detached = {
 
 export const while_waiting = {
   async 'changing the input changes nothing for decrypt, nor what is protected'() {
-    const u8 = message({ prot: map(1, int(-1), 4, cat(bytes(KID))), aad: AAD }), aad = AAD.slice(), alg = fake()
+    const u8 = message({ prot: map(1, w(w_int, -1), 4, w(w_bytes, KID)), aad: AAD }), aad = AAD.slice(), alg = fake()
     const res = await cose_decrypt0({ ...alg, async decrypt(...z) {
       u8.fill(0); aad.fill(0)
       await null
@@ -457,8 +457,8 @@ export const while_waiting = {
     assert.expect(res.protected.get(4), KID)
   },
   async 'the same for detached ciphertext, and an IV that is protected'() {
-    const u8 = message({ prot: map(1, int(-1), ...IV_HEADER), unprot: map(), sent: 0xf6 }), alg = fake()
-    const ciphertext = seal(KEY, PAYLOAD, { iv: IV, aad: enc_structure(map(1, int(-1), ...IV_HEADER)) })
+    const u8 = message({ prot: map(1, w(w_int, -1), ...IV_HEADER), unprot: map(), sent: 0xf6 }), alg = fake()
+    const ciphertext = seal(KEY, PAYLOAD, { iv: IV, aad: enc_structure(map(1, w(w_int, -1), ...IV_HEADER)) })
     const res = await cose_decrypt0({ ...alg, async decrypt(key, data, z) {
       u8.fill(0); ciphertext.fill(0)
       const plain = await alg.decrypt(key, data, z)
@@ -477,7 +477,7 @@ export const while_waiting = {
       z.iv.fill(0); data.fill(0)
       return sealed
     } }, KEY, payload, { kid, aad, async iv() { spoil(); return iv } })
-    assert.bytes(u8, assert.hex(message({ unprot: map(4, cat(bytes(KID)), ...IV_HEADER), aad: AAD })))
+    assert.bytes(u8, assert.hex(message({ unprot: map(4, w(w_bytes, KID), ...IV_HEADER), aad: AAD })))
   },
   async 'the input is not changed, even when alg changes what it is given'() {
     const spoils = fn => async (key, data, z) => { const out = await fn(key, data, z); for (const u8 of [data, z.iv, z.aad]) u8.fill(0); return out }
@@ -498,14 +498,14 @@ export const converters = {
     for (const r of [r_any, r_any_std]) {
       const parts = decode_with(r.with({ tag: by_tag(lut_basic, [[16, rtag_cose_encrypt0]]) }), u8)
       assert.expect(parts, { protected_bytes: ALG, unprotected: new Map([[5, IV], ['x', 1]]), ciphertext: CIPHERTEXT })
-      assert.bytes(tag_cose_encrypt0(parts), assert.hex(u8))
+      assert.bytes(w(tag_cose_encrypt0, parts), assert.hex(u8))
     }
   },
   'an empty map, and detached ciphertext'() {
     for (const prot of [u8_of(), u8_of(0xa0)]) for (const r of [r_any, r_any_std]) {
       const u8 = message({ prot, unprot: map(), sent: 0xf6 }), z = decode_with(r, u8), parts = rtag_cose_encrypt0(z.body)
       assert.expect(parts, { protected_bytes: prot, unprotected: new Map(), ciphertext: null })
-      assert.bytes(tag_cose_encrypt0(parts), assert.hex(u8))
+      assert.bytes(w(tag_cose_encrypt0, parts), assert.hex(u8))
     }
   },
   'duplicate labels throw RangeError, where the reader kept them'() {
@@ -513,7 +513,7 @@ export const converters = {
     assert.throws(() => rtag_cose_encrypt0(decode_with(r_any_std, u8).body), RangeError)
     assert.throws(() => rtag_cose_encrypt0(decode_with(r_any, u8).body), RangeError)
     for (const v of DUPS_INSIDE) assert.throws(() => rtag_cose_encrypt0(decode_with(r_any, message({ unprot: map(15, v) })).body), RangeError)
-    assert.throws(() => tag_cose_encrypt0({ protected_bytes: u8_of(), unprotected: [[4, 1], [4, 2]], ciphertext: null }), RangeError)
+    assert.throws(() => w(tag_cose_encrypt0, { protected_bytes: u8_of(), unprotected: [[4, 1], [4, 2]], ciphertext: null }), RangeError)
   },
   'anything else throws TypeError'() {
     const good = decode_with(r_any_std, message()).body
@@ -526,10 +526,10 @@ export const converters = {
   },
   'other header values need an encoder, and parts of the wrong type throw'() {
     const parts = { protected_bytes: ALG, unprotected: new Map([[33, [KID]]]), ciphertext: PAYLOAD }
-    assert.throws(() => tag_cose_encrypt0(parts), TypeError)
-    assert.bytes(tag_cose_encrypt0(parts, encode.enc), assert.hex(
-      tag(16, array(hex_bytes('a10120'), map(from_hex('1821'), array(cat(bytes(KID)))), cat(bytes(PAYLOAD))))))
+    assert.throws(() => w(tag_cose_encrypt0, parts), TypeError)
+    assert.bytes(w(tag_cose_encrypt0, parts, encode.enc), assert.hex(
+      tag(16, array(hex_bytes('a10120'), map(from_hex('1821'), array(w(w_bytes, KID))), w(w_bytes, PAYLOAD)))))
     for (const bad of [{ protected_bytes: new Map([[1, -1]]) }, { unprotected: undefined }, { unprotected: new Map([[1.5, 1]]) }, { ciphertext: undefined }])
-      assert.throws(() => flat_bytes(tag_cose_encrypt0({ ...parts, unprotected: new Map(), ...bad })), TypeError)
+      assert.throws(() => w(tag_cose_encrypt0, { ...parts, unprotected: new Map(), ...bad }), TypeError)
   },
 }

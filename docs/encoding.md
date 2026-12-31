@@ -8,7 +8,7 @@ structure, composing [atoms](./atoms.md) gives a smaller bundle.
 `encode` comes in two modules with the same names, so switching is only a change
 of import path:
 
-- `cbor-atoms/encoder_core.js` is the smaller one. It has `tag(n)` to write any tag
+- `cbor-atoms/encoder_core.js` is the smaller one. It has `w_tag` to write any tag
   header, but no specific tags. Its `encode` writes a tag only for a [`Tag`](./decoding.md#tags). So
   it writes again whatever `r_any_std` of `decoder_core.js` gives.
 - `cbor-atoms/encoder.js` is a superset. It adds the [`tag_*` encoders](./tags.md) of common tags,
@@ -38,8 +38,8 @@ as `encoder`:
 ```js
 import { encode, decode, encoder } from 'cbor-atoms'
 
-decode(encode([1, 2]))                  // [1, 2]
-encoder.flat_bytes(encoder.int(1000))   // 19 03 e8
+decode(encode([1, 2]))                     // [1, 2]
+encoder.encode_with(encoder.w_int, 1000)   // 19 03 e8
 ```
 
 ## How values are encoded
@@ -86,9 +86,9 @@ keys, `tag_text_map` can write them in that tag too. It does not check the keys,
 text: 1 becomes `'1'`.
 
 ```js
-import { bind_encoder, by_typenames, obj_types, tag_text_map } from 'cbor-atoms/encoder.js'
+import { bind_encoder, encode_with, by_typenames, obj_types, tag_text_map } from 'cbor-atoms/encoder.js'
 
-const encode = bind_encoder({ __proto__: by_typenames, obj_types: [...obj_types, [Map, tag_text_map]] })
+const encode = bind_encoder({ __proto__: by_typenames, obj_types: [...obj_types, [Map, tag_text_map]] }, encode_with)
 
 encode(new Map([[1, true]]))   // d9 01 13 a1 61 31 f5
 ```
@@ -98,9 +98,9 @@ object as a map without it. To have the other tags of `encoder.js` but not this 
 encoder for plain objects, with an entry for `Object`:
 
 ```js
-import { bind_encoder, by_typenames, obj_types, untagged } from 'cbor-atoms/encoder.js'
+import { bind_encoder, encode_with, by_typenames, obj_types, w_untagged } from 'cbor-atoms/encoder.js'
 
-const encode = bind_encoder({ __proto__: by_typenames, obj_types: [...obj_types, [Object, untagged]] })
+const encode = bind_encoder({ __proto__: by_typenames, obj_types: [...obj_types, [Object, w_untagged]] }, encode_with)
 
 encode({a: {b: 1}})   // a1 61 61 a1 61 62 01
 ```
@@ -114,13 +114,13 @@ The entry is only for plain objects, also those without a prototype. Instances o
 decoder. You can import those of the common tags, such as `tag_dt_epoch` for tag 1, from
 `cbor-atoms/encoder.js` too.
 
-They return atoms, so finish with `flat_bytes`. For any other tag, use `tag(n)`,
-where `n` may be a `BigInt`:
+They are [atoms](./atoms.md), which write at a cursor, so use them with `encode_with`. For any other tag, use
+`w_tag(c, n)`:
 
 ```js
-import { flat_bytes, tag_dt_epoch } from 'cbor-atoms/encoder.js'
+import { encode_with, tag_dt_epoch } from 'cbor-atoms/encoder.js'
 
-flat_bytes(tag_dt_epoch(new Date(0)))   // c1 00
+encode_with(tag_dt_epoch, new Date(0))   // c1 00
 ```
 
 `encode` writes a [`Tag`](./decoding.md#tags), as readers give for a tag that they don't convert, with its
@@ -161,14 +161,15 @@ in at least 32 bits, strings in one piece, and only the last of any
 ### The content of a tag
 
 The content of a tag should often have no tag of its own, but `encode.enc` of `encoder.js`
-gives a plain object tag 275, and an encoder of your own may add tags to others. `untagged(v, fn)`
+gives a plain object tag 275, and an encoder of your own may add tags to others. `w_untagged(c, v, fn)`
 writes a `Map`, plain object, array or `Uint8Array` without one. What is inside it, and any other value,
 is encoded by `fn`:
 
 ```js
-import { flat_bytes, encode, tag, untagged } from 'cbor-atoms/encoder.js'
+import { encode_with, encode, w_tag, w_untagged } from 'cbor-atoms/encoder.js'
 
-flat_bytes(tag(1001), untagged({a: {}}, encode.enc))   // d9 03 e9 a1 61 61 d9 01 13 a0
+const tag_time = (c, v) => { w_tag(c, 1001); w_untagged(c, v, encode.enc) }
+encode_with(tag_time, {a: {}})   // d9 03 e9 a1 61 61 d9 01 13 a0
 ```
 
 `tag_any` uses it for the `body` of a `Tag`. So [encoders of your own](#your-own-types) for a `Map`,
@@ -176,13 +177,45 @@ plain object, array or `Uint8Array`, such as one that sorts the keys of a `Map`,
 content of a decoded tag, only for what is inside it. Nor is an entry of `0`: `[Map, 0]` does not refuse
 a `Map` directly in a tag.
 
-`untagged` writes an instance of a subclass of `Map`, `Array` or `Uint8Array` as its base class, even
-if the subclass has an entry of its own. To use that entry, call `fn(v)` instead.
+`w_untagged` writes an instance of a subclass of `Map`, `Array` or `Uint8Array` as its base class, even
+if the subclass has an entry of its own. To use that entry, call `fn(c, v)` instead.
 
-Use `untagged` only inside a tag, or in `obj_types` for one of those four, such as
-`[Object, untagged]`. It is not an `object` handler for `bind_encoder`: there, it calls itself without
+Use `w_untagged` only inside a tag, or in `obj_types` for one of those four, such as
+`[Object, w_untagged]`. It is not an `object` handler for `bind_encoder`: there, it calls itself without
 end for any other class, such as a `Set`: a `RangeError` in some engines, such as that of Node.js, but
-Bun hangs. An entry such as `[Set, untagged]` throws `TypeError`.
+Bun hangs. An entry such as `[Set, w_untagged]` throws `TypeError`.
+
+## Streams
+
+`aiter_encode_items` encodes items one after the other, from any iterable, sync or async, as chunks of bytes:
+
+```js
+import { encode } from 'cbor-atoms/encoder.js'
+import { aiter_encode_items } from 'cbor-atoms/encoder_streams.js'
+
+let body = ReadableStream.from(aiter_encode_items(encode.enc, [1, 'a', [2]]))   // 01 61 61 81 02
+```
+
+The first argument is the encoder of an item: `encode.enc` for any value, or [atoms](./atoms.md) of your own.
+[`iter_docs`](./decoding.md#streams) reads the items again.
+
+- A chunk comes when it is full, by default at 64 kB, so items wait until then. For a source that is slow, give a cursor
+  with a smaller size, `new WRopeCursor(1024)`, as the third argument; the least is 128. Or encode each item by `encode`.
+- An encoder or source that throws ends it, and the items that were waiting are lost.
+
+`encode_rope` gives the bytes of `encode` as a list of chunks. It takes less time and memory for long strings, as
+nothing is copied to a larger buffer:
+
+```js
+import { encode_rope } from 'cbor-atoms/encoder_streams.js'
+
+let chunks = encode_rope({a: 'x'.repeat(1e6)})   // [Uint8Array, ...]
+let blob = new Blob(chunks)
+```
+
+`encode_rope_with` does the same for atoms of your own, as `encode_with`.
+
+Each chunk has a buffer of its own, so it can be transferred. A string of the size or longer is one chunk.
 
 ## Your own types
 
@@ -191,40 +224,43 @@ Bun hangs. An entry such as `[Set, untagged]` throws `TypeError`.
 `[class, encoder]` pairs:
 
 ```js
-import { bind_encoder, by_typenames, obj_types, tag, text } from 'cbor-atoms/encoder_core.js'
+import { bind_encoder, encode_with, by_typenames, obj_types, w_tag, w_text } from 'cbor-atoms/encoder_core.js'
 
 const encode = bind_encoder({
   __proto__: by_typenames,
   obj_types: [
     ...obj_types,
-    [URL, o => [tag(32), text(o.href)]],
+    [URL, (c, o) => { w_tag(c, 32); w_text(c, o.href) }],
   ],
-})
+}, encode_with)
 
 encode(new URL('http://a.example/'))   // d8 20 71 68 74 74 70 ...
 ```
 
-Each encoder is called as `(o, fn)` and returns an atom; call `fn` to encode a
-nested value. Subclasses use the encoder of their nearest base class in the list,
+The second argument runs the encoder: `encode_with` gives a Uint8Array, and `encode_rope_with`, for
+[streams](#streams), a list of chunks.
+
+Each encoder is called as `(c, o, fn)`, and writes one item at the [cursor](./atoms.md#the-cursor) `c`; call
+`fn(c, v)` to encode a nested value. Subclasses use the encoder of their nearest base class in the list,
 later pairs replace earlier ones, and `0` in place of an encoder makes a class
 unsupported, except [directly in a decoded tag](#the-content-of-a-tag) for `Map`,
-`Array` and `Uint8Array`. To write a class as a plain object, use `map`:
-`[Point, map]`; or `tag_text_map` of `encoder.js`, for one in tag 275.
+`Array` and `Uint8Array`. To write a class as a plain object, use `w_map`:
+`[Point, w_map]`; or `tag_text_map` of `encoder.js`, for one in tag 275.
 
 Bind once and keep the result, rather than binding for each value. To extend the
 encoder with tags, import the same names from `cbor-atoms/encoder.js`.
 
 You can also override the handlers of `by_typenames`, which are named by `typeof`:
-`number(v, fn)`, `object(o, fn)` and so on. Use `super`, e.g. `super.object(o, fn)`,
+`number(c, v, fn)`, `object(c, o, fn)` and so on. Use `super`, e.g. `super.object(c, o, fn)`,
 for the values you don't handle.
 
 Every encoder, including the `encode` of both modules, has an `enc`, which is the same
-without the final `flat_bytes`. Use it to compose with other atoms:
+as an atom. Use it to compose with others:
 
 ```js
-import { flat_bytes, encode, tag } from 'cbor-atoms/encoder_core.js'
+import { encode_with, encode, w_tag } from 'cbor-atoms/encoder_core.js'
 
-flat_bytes(tag(41), encode.enc([1, 2]))   // d8 29 82 01 02, a homogeneous array
+encode_with(c => { w_tag(c, 41); encode.enc(c, [1, 2]) })   // d8 29 82 01 02, a homogeneous array
 ```
 
 ### Smaller bundles
@@ -233,9 +269,9 @@ Leave out `by_typenames` to bundle only the handlers you name. Any other type, e
 `null`, throws `TypeError`:
 
 ```js
-import { bind_encoder, int, text, array } from 'cbor-atoms/encoder_core.js'
+import { bind_encoder, encode_with, w_int, w_text, w_array } from 'cbor-atoms/encoder_core.js'
 
-const encode = bind_encoder({ number: int, string: text, object: array })
+const encode = bind_encoder({ number: w_int, string: w_text, object: w_array }, encode_with)
 
 encode(['a', 1])   // 82 61 61 01
 ```

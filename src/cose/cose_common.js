@@ -1,8 +1,8 @@
-import { U8, _u8, _type_error, _is_plain, I } from '../codec_common.js'
-import { flat_bytes, tag, h_arr3, h_arr4, v_null, int, text, bytes, map } from '../encoder_core.js'
+import { U8, _u8, _type_error, _is_plain } from '../codec_common.js'
+import { encode_with, w_head, w_int, w_text, w_bytes, w_raw, w_null, w_map, wh_arr } from '../encoder_core.js'
 import { cbor_cursor, r_peek, r_tag, r_end, decode_with, r_any_std, Tag } from '../decoder_core.js'
 
-/** @import { CBOR_Atom } from '../encoder_core.js' */
+/** @import { CBOR_WCursor, CBOR_Writer } from '../encoder_core.js' */
 
 // What COSE_Mac0, COSE_Sign1, COSE_Encrypt0 and COSE_Key (RFC 9052) share; use those modules,
 // not this one. Signing, MACs and encryption are always supplied by the caller, as a `COSE_Alg`
@@ -70,12 +70,12 @@ import { cbor_cursor, r_peek, r_tag, r_end, decode_with, r_any_std, Tag } from '
  * @typedef {{
  *   protected?: COSE_Headers | [any, any][],
  *   unprotected?: COSE_Headers | [any, any][],
- *   fn?: (v: any) => CBOR_Atom,
+ *   fn?: CBOR_Writer,
  *   kid?: COSE_Bytes,
  * }} COSE_HeaderOptions
  *   `protected` and `unprotected` are headers to write, by label, but not `alg`, which is
  *   always written from the algorithm. ONLY THE `protected` ONES ARE AUTHENTICATED: anyone can
- *   change the others on the way; and neither is secret. `fn` encodes their values, by default
+ *   change the others on the way; and neither is secret. `fn` writes their values, by default
  *   only bytes, text and integers; for any value, use `encode.enc` of encoder_core.js. `kid` is a hint for which
  *   key to use, written as an unprotected header.
  */
@@ -175,15 +175,18 @@ function _check_both(prot, unprot) {
 const cose_map = z => _headers(_no_dups(
   Array.isArray(z) && z.every(kv => Array.isArray(kv) && 2 === kv.length) ? _unique_map(z) : z))
 
-/** @type {(v: any) => CBOR_Atom} */
-const _label = v => 'string' === typeof v ? text(v) : Number.isSafeInteger(v) ? int(v) : _type_error()
+/** @type {CBOR_Writer} */
+const _label = (c, v) => 'string' === typeof v ? w_text(c, v) : Number.isSafeInteger(v) ? w_int(c, v) : _type_error()
 
 /**
- * Encoder for the values of simple headers: byte strings, text and integers.
- * @type {(v: any) => CBOR_Atom}
+ * Writes the values of simple headers: byte strings, text and integers.
+ * @type {CBOR_Writer}
  * @throws {TypeError} for anything else
  */
-const cose_value = v => v instanceof U8 ? bytes(v) : _label(v)
+const cose_value = (c, v) => v instanceof U8 ? w_bytes(c, v) : _label(c, v)
+
+/** @type {(z: COSE_Headers, fn: CBOR_Writer) => Uint8Array} */
+const _enc_map = (z, fn) => encode_with(c => w_map(c, z, _label, fn))
 
 
 //////////////////////////////////////////////////////
@@ -210,20 +213,26 @@ function _parts(z, size, as_headers=_headers) {
 const cose_parts = (z, size=4) => _parts(z, size, cose_map)
 
 /**
- * Atoms of a tagged message. `unprot` is the header map, already encoded. `sig` is one item, or
+ * Writes a tagged message. `unprot` is the header map, already encoded. `sig` is one item, or
  * none.
- * @type {(n: number, prot: COSE_Bytes, unprot: CBOR_Atom, content: COSE_Bytes | null, ...sig: COSE_Bytes[]) => CBOR_Atom}
+ * @type {(c: CBOR_WCursor, n: number, prot: COSE_Bytes, unprot: Uint8Array, content: COSE_Bytes | null, ...sig: COSE_Bytes[]) => void}
  */
-const cose_message = (n, prot, unprot, content, ...sig) =>
-  [tag(n), h_arr3 + sig.length, bytes(prot), unprot, null === content ? v_null : bytes(content), sig.map(v => bytes(v))]
+const w_cose_message = (c, n, prot, unprot, content, ...sig) => {
+  w_head(c, 6, n)
+  wh_arr(c, 3 + sig.length)
+  w_bytes(c, prot)
+  w_raw(c, unprot)
+  null === content ? w_null(c) : w_bytes(c, content)
+  for (let v of sig) w_bytes(c, v)
+}
 
 /**
- * Atoms of a tagged message, from parts that are already signed or encrypted.
- * @type {(n: number, z: {protected_bytes: COSE_Bytes, unprotected: COSE_Headers | [any, any][]},
- *   fn: ((v: any) => CBOR_Atom) | undefined, content: COSE_Bytes | null, ...sig: COSE_Bytes[]) => CBOR_Atom}
+ * Writes a tagged message, from parts that are already signed or encrypted.
+ * @type {(c: CBOR_WCursor, n: number, z: {protected_bytes: COSE_Bytes, unprotected: COSE_Headers | [any, any][]},
+ *   fn: CBOR_Writer | undefined, content: COSE_Bytes | null, ...sig: COSE_Bytes[]) => void}
  */
-const cose_atoms = (n, z, fn=cose_value, content, ...sig) =>
-  cose_message(n, z.protected_bytes, map(_unique_map([...z.unprotected]), _label, fn), content, ...sig)
+const w_cose_parts = (c, n, z, fn=cose_value, content, ...sig) =>
+  w_cose_message(c, n, z.protected_bytes, _enc_map(_unique_map([...z.unprotected]), fn), content, ...sig)
 
 /**
  * The headers of a new message, checked and encoded: the protected ones, and the entries of the
@@ -234,13 +243,13 @@ const cose_atoms = (n, z, fn=cose_value, content, ...sig) =>
  * @returns {[prot: Uint8Array, unprot: [Uint8Array, Uint8Array][]]}
  */
 function cose_headers(id, {protected: p=[], unprotected: u=[], fn=cose_value, kid}, reserved=[]) {
-  _label(id) // throws for one that is not valid, which `fn` might take
+  encode_with(_label, id) // throws for one that is not valid, which `fn` might take
   p = _unique_map([[HDR_ALG, id], ...p])
   if (undefined !== kid) u = [[HDR_KID, _u8(kid)], ...u]
   u = _unique_map([...u])
   _check_both(p, u)
   for (let k of reserved) if (p.has(k) || u.has(k)) _refuse('iv is an option, not a header')
-  return [flat_bytes(map(p, _label, fn)), [...u].map(([k,v]) => [flat_bytes(_label(k)), flat_bytes(fn(v))])]
+  return [_enc_map(p, fn), [...u].map(([k,v]) => [encode_with(_label, k), encode_with(fn, v)])]
 }
 
 /**
@@ -250,7 +259,13 @@ function cose_headers(id, {protected: p=[], unprotected: u=[], fn=cose_value, ki
  * @type {(context: string, prot: Uint8Array, aad: COSE_Bytes, content: COSE_Bytes) => [data: Uint8Array, content: Uint8Array]}
  */
 function _to_sign(context, prot, aad, content) {
-  let data = flat_bytes(h_arr4, text(context), bytes(prot), bytes(aad), bytes(content))
+  let data = encode_with(c => {
+    wh_arr(c, 4)
+    w_text(c, context)
+    w_bytes(c, prot)
+    w_bytes(c, aad)
+    w_bytes(c, content)
+  })
   return [data, data.subarray(data.length - content.byteLength)]
 }
 
@@ -269,7 +284,7 @@ async function cose_create(n, context, alg, key, payload, {aad=new U8(0), detach
   let [prot, unprot] = cose_headers(alg.id, headers)
   let [data, content] = _to_sign(context, prot, aad, payload)
   let sig = await alg.sign(key, data)
-  return flat_bytes(cose_message(n, prot, map(unprot, I), detached ? null : content, sig))
+  return encode_with(c => w_cose_message(c, n, prot, encode_with(c => w_map(c, unprot, w_raw)), detached ? null : content, sig))
 }
 
 /**
@@ -354,6 +369,6 @@ async function cose_iv(iv, byte_length) {
 
 export {
   _refuse, _label, has_dups, HDR_IV, HDR_PARTIAL_IV,
-  cose_map, cose_value, cose_parts, cose_message, cose_atoms, cose_headers, cose_not_authentic,
+  cose_map, cose_value, cose_parts, w_cose_message, w_cose_parts, cose_headers, cose_not_authentic,
   cose_create, cose_open, cose_check, cose_as_iv, cose_iv,
 }

@@ -1,8 +1,9 @@
 // Properties of tag_61_CWT.js: round trips of any claims, and that what is accepted follows from
 // the rules of RFC 7519 §4.1, by an oracle here.
+import { cat, w } from '../cbor.js'
 import * as fc from 'fast-check'
 import * as assert from '../assert.js'
-import { flat_bytes, map, array, int, text, bytes, number } from '../../src/encoder_core.js'
+import { w_map, w_array, w_int, w_text, w_bytes, w_number } from '../../src/encoder_core.js'
 import { encode } from '../../src/encoder.js'
 import { cwt_payload, cwt_claims, tag_cwt, untag_cwt } from '../../src/cose/tag_61_CWT.js'
 import { prop } from './arbitraries.js'
@@ -35,13 +36,13 @@ export const round_trips = {
     assert.bytes(cwt_payload({ exp: null, ...got }), assert.hex(u8))
   }),
   'to the labels of the RFC': prop(claims, ({ others, ...z }) => {
-    const value = v => typeof v === 'string' ? text(v) : typeof v === 'number' ? number(v) : Array.isArray(v) ? array(v, text) : bytes(v)
-    const want = map(Object.entries(z).sort(by_label).map(([k, v]) => [NAMES.indexOf(k) + 1, v]), int, value)
-    assert.bytes(cwt_payload({ exp: null, ...z }), assert.hex(flat_bytes(want)))
+    const value = (c, v) => typeof v === 'string' ? w_text(c, v) : typeof v === 'number' ? w_number(c, v) : Array.isArray(v) ? w_array(c, v, w_text) : w_bytes(c, v)
+    const want = w(w_map, Object.entries(z).sort(by_label).map(([k, v]) => [NAMES.indexOf(k) + 1, v]), w_int, value)
+    assert.bytes(cwt_payload({ exp: null, ...z }), assert.hex(want))
   }),
   'tag 61': prop(cti, u8 => {
-    const token = flat_bytes(0xd2, bytes(u8))
-    assert.expect(untag_cwt(flat_bytes(tag_cwt(token))), token)
+    const token = cat(0xd2, w(w_bytes, u8))
+    assert.expect(untag_cwt(w(tag_cwt, token)), token)
   }),
 }
 
@@ -69,7 +70,7 @@ const TYPES = [is_text, is_text, v => is_text(v) || Array.isArray(v), finite, fi
 export const any_map = {
   'gives claims of the right types, or a known error': prop(fc.array(fc.tuple(fc.oneof(fc.integer({ min: 0, max: 9 }), str), item), { maxLength: 5 }), pairs => {
     let z
-    const err = caught(() => { z = cwt_claims(flat_bytes(map(pairs, encode.enc)), { exp: null, now: 0 }) })
+    const err = caught(() => { z = cwt_claims(w(w_map, pairs, encode.enc), { exp: null, now: 0 }) })
     if (err) return assert.ok(['TypeError', 'RangeError', 'CWT_ClaimsError', 'CWT_ExpiredError'].includes(err.name), err.name)
     const m = new Map(pairs)
     assert.equal(m.size, pairs.length)

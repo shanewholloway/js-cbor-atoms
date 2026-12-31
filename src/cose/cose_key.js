@@ -1,8 +1,8 @@
 import { U8, _type_error } from '../codec_common.js'
-import { int, bytes, array, map } from '../encoder_core.js'
+import { encode_with, w_int, w_bytes, w_array, w_map } from '../encoder_core.js'
 import { _refuse, _label, cose_map } from './cose_common.js'
 
-/** @import { CBOR_Atom } from '../encoder_core.js' */
+/** @import { CBOR_Writer } from '../encoder_core.js' */
 /** @import { COSE_Bytes } from './cose_common.js' */
 
 // COSE_Key, RFC 9052 §7, to and from JWK, RFC 7517, which WebCrypto imports and exports. There
@@ -182,6 +182,9 @@ function jwks_from_cose_key_set(z, options) {
   })
 }
 
+/** @type {CBOR_Writer<number[]>} */
+const _w_ints = (c, v) => w_array(c, v, w_int)
+
 /** Bytes from base64url in its only valid form, RFC 7515 §2: also no padding or spaces. */
 function _from_b64(/** @type {any} */ v) {
   if ('string' !== typeof v) _type_error()
@@ -198,7 +201,7 @@ function _from_b64(/** @type {any} */ v) {
  * @param {COSE_JWK} jwk
  * @param {COSE_KeyOptions & {kid?: COSE_Bytes, alg?: number | string}} [options] `kid` and `alg` to
  *   write in the key; `alg` as in the registry of COSE algorithms, in place of the one in `jwk`
- * @returns {CBOR_Atom}
+ * @returns {Uint8Array} the encoded key. For a COSE_KeySet, write an array of them by `w_raw`
  * @throws {TypeError} for anything but an object, and a member or option of the wrong type
  * @throws {RangeError} for a key that holds a secret, without `secret`; and for one that is not
  *   valid or not supported, as `jwk_from_cose_key`, or has a restriction that would be lost
@@ -214,17 +217,17 @@ function cose_key_from_jwk(jwk, options={}) {
   if (undefined !== jwk.ext && true !== jwk.ext) _refuse('ext has no equal in COSE')
   if (undefined === alg && undefined !== jwk.alg && jwk.alg !== crv?.[1]) _refuse('alg of a JWK is not converted: give it as an option')
 
-  let /** @type {[number, CBOR_Atom][]} */ z = [[1, int(type[0])]]
-  if (undefined !== kid) z.push([2, bytes(kid)])
-  if (undefined !== alg) z.push([3, _label(alg)])
-  if (undefined !== jwk.key_ops) z.push([4, array(_key_ops(jwk.key_ops, op => {
+  let /** @type {[number, [CBOR_Writer, any]][]} */ z = [[1, [w_int, type[0]]]]
+  if (undefined !== kid) z.push([2, [w_bytes, kid]])
+  if (undefined !== alg) z.push([3, [_label, alg]])
+  if (undefined !== jwk.key_ops) z.push([4, [_w_ints, _key_ops(jwk.key_ops, op => {
     let n = 1 + _OPS.indexOf(op)
     return 4 === type[0] && n && n < 3 ? n + 8 : n
-  }), int)])
-  if (crv) z.push([-1, int(crv[0])])
+  })]])
+  if (crv) z.push([-1, [w_int, crv[0]]])
   for (let [label, , u8] of _fields(type, crv?.[3], (_, name) => undefined === get(name) ? undefined : 'oth' === name || _from_b64(get(name))))
-    z.push([label, bytes(u8)])
-  return map(z, int, v => v)
+    z.push([label, [w_bytes, u8]])
+  return encode_with(c => w_map(c, z, w_int, (c, [fn, v]) => fn(c, v)))
 }
 
 export { jwk_from_cose_key, jwks_from_cose_key_set, cose_key_from_jwk }

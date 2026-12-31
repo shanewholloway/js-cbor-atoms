@@ -2,7 +2,7 @@
 import vectors from '../vectors/appendix_a.json' with {type: 'json'}
 import * as assert from '../assert.js'
 import { slow } from '../harness.js'
-import { from_hex, cat, tag, array, hex_bytes } from '../cbor.js'
+import { w, from_hex, cat, tag, array, hex_bytes } from '../cbor.js'
 import { encode } from '../../src/encoder.js'
 import { tag_cbor } from '../../src/tags.js'
 import {
@@ -270,7 +270,7 @@ export const embedded = {
   },
   'nested, with more after it'() {
     const inner = EMBED('01')
-    assert.equal(diag1(array(tag_cbor(cat(inner, 2)), 3), { width: 200 }),
+    assert.equal(diag1(array(w(tag_cbor, cat(inner, 2)), 3), { width: 200 }),
       '[/tag/ 24 (<< /embedded CBOR, 5 bytes/ /tag/ 24 (<< /embedded CBOR, 1 byte/ 1 >>), 2 >>), 3]')
   },
   'max_bytes is for the strings inside'() {

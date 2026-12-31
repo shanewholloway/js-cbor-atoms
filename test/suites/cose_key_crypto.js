@@ -4,8 +4,8 @@
 import examples from '../vectors/cose_examples.json' with {type: 'json'}
 import * as assert from '../assert.js'
 import { skip } from '../harness.js'
-import { cat, from_hex, hex_bytes, array, map } from '../cbor.js'
-import { flat_bytes, bytes, int } from '../../src/encoder_core.js'
+import { w, cat, from_hex, hex_bytes, array, map } from '../cbor.js'
+import { w_bytes, w_int } from '../../src/encoder_core.js'
 import { cbor_cursor, decode_with, r_any, r_any_std } from '../../src/decoder.js'
 import { cose_sign1, cose_verify1 } from '../../src/cose/tag_18_COSE_Sign1.js'
 import { cose_mac0, cose_verify_mac0 } from '../../src/cose/tag_17_COSE_Mac0.js'
@@ -68,7 +68,7 @@ const CONVERTED = ['kty', 'crv', 'x', 'y', 'n', 'e', 'd', 'p', 'q', 'dp', 'dq', 
 async function convert(key, id) {
   const exported = await subtle.exportKey('jwk', key), is_secret = key.type !== 'public'
   const kid = utf8('k1'), { alg: _, ...jwk } = exported
-  const write = options => flat_bytes(cose_key_from_jwk(jwk, { kid, alg: id, ...options }))
+  const write = options => cose_key_from_jwk(jwk, { kid, alg: id, ...options })
   if (is_secret) assert.equal(assert.throws(write).message, 'cose: key holds a secret')
   const u8 = write(is_secret ? SECRET : {})
 
@@ -111,7 +111,7 @@ export const real_keys = Object.fromEntries(Object.entries(ALGS).map(([name, [, 
 export const key_ops_are_enforced_by_the_import = {
   async 'for a public key'() {
     const jwk = await subtle.exportKey('jwk', generated['P-256, ECDSA'][1]), alg = { name: 'ECDSA', namedCurve: 'P-256' }
-    const of_ops = ops => jwk_from_cose_key(decode_with(r_any, flat_bytes(cose_key_from_jwk({ ...jwk, alg: undefined, key_ops: ops })))).jwk
+    const of_ops = ops => jwk_from_cose_key(decode_with(r_any, cose_key_from_jwk({ ...jwk, alg: undefined, key_ops: ops }))).jwk
     await subtle.importKey('jwk', of_ops(['verify']), alg, false, ['verify'])
     await rejects(subtle.importKey('jwk', of_ops(['encrypt']), alg, false, ['verify']))
     await rejects(subtle.importKey('jwk', of_ops([]), alg, false, ['verify']))
@@ -152,7 +152,7 @@ const PRIVATE_SET = [ // C.7.2
   [[1, 4], kid('our-secret2'), [-1, h('849b5786457c1491be3a76dcea6c4271')]],
   [[1, 4], kid('018c0ae5-4d9b-471b-bfd6-eef314bc7037'), [-1, h(OUR_SECRET)]],
 ]
-const encoded = pairs => map(...pairs.flat().map(v => cat(typeof v === 'number' ? int(v) : bytes(v))))
+const encoded = pairs => map(...pairs.flat().map(v => cat(typeof v === 'number' ? w(w_int, v) : w(w_bytes, v))))
 const same_key = (got, pairs) => // written in another order, so compared by label
   assert.expect([...decode_with(r_any_std, got)].sort((a, b) => a[0] - b[0]), [...pairs].sort((a, b) => a[0] - b[0]))
 const ec = jwk => ({ name: 'ECDSA', namedCurve: jwk.crv })
@@ -165,7 +165,7 @@ export const keys_of_RFC_9052 = {
     assert.equal(keys.length, 4)
     for (const [i, { jwk, kid }] of keys.entries()) {
       await subtle.importKey('jwk', jwk, ec(jwk), false, ['verify'])
-      same_key(flat_bytes(cose_key_from_jwk(jwk, { kid })), PUBLIC_SET[i])
+      same_key(cose_key_from_jwk(jwk, { kid }), PUBLIC_SET[i])
     }
   },
   async 'private keys'() {
@@ -177,7 +177,7 @@ export const keys_of_RFC_9052 = {
     for (const [i, { jwk, kid }] of keys.entries()) {
       await (jwk.k ? subtle.importKey('jwk', jwk, { name: 'HMAC', hash: 'SHA-256' }, false, ['verify'])
         : subtle.importKey('jwk', jwk, ec(jwk), false, ['sign']))
-      same_key(flat_bytes(cose_key_from_jwk(jwk, { kid, ...SECRET })), PRIVATE_SET[i])
+      same_key(cose_key_from_jwk(jwk, { kid, ...SECRET }), PRIVATE_SET[i])
     }
   },
   async 'key "11" verifies the message of C.2.1, found by its kid'() {
@@ -209,7 +209,7 @@ const example_keys = new Map(Object.entries(examples).flatMap(([p, { input }]) =
 const ECDSA = { 'P-256': [-7, 256], 'P-384': [-35, 384], 'P-521': [-36, 512] }
 export const keys_of_the_examples = {
   ...Object.fromEntries([...example_keys].map(([json, p]) => [p, () => {
-    const jwk = JSON.parse(json), z = decode_with(r_any, flat_bytes(cose_key_from_jwk(jwk, SECRET)))
+    const jwk = JSON.parse(json), z = decode_with(r_any, cose_key_from_jwk(jwk, SECRET))
     assert.throws(() => cose_key_from_jwk(jwk), RangeError)
     assert.throws(() => jwk_from_cose_key(z), RangeError)
     assert.expect(jwk_from_cose_key(z, SECRET), { jwk, kid: undefined, alg: undefined })
@@ -222,7 +222,7 @@ export const keys_of_the_examples = {
     let count = 0
     for (const p of Object.keys(examples).filter(p => /ecdsa-sig-0[1-3]|eddsa-sig-01|sign-pass-0[23]|CWT.A_3/.test(p))) {
       const { input, output } = examples[p], { d, ...jwk } = jwk_of(input.sign0.key)
-      const back = jwk_from_cose_key(decode_with(r_any, flat_bytes(cose_key_from_jwk(jwk)))).jwk
+      const back = jwk_from_cose_key(decode_with(r_any, cose_key_from_jwk(jwk))).jwk
       const [id, bits] = ECDSA[jwk.crv] ?? [-8]
       const params = bits ? { name: 'ECDSA', hash: `SHA-${input.sign0.alg === 'ES512' ? 512 : bits}` } : 'Ed25519'
       const key = await subtle.importKey('jwk', back, bits ? ec(back) : 'Ed25519', false, ['verify'])

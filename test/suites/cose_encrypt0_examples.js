@@ -4,8 +4,8 @@
 // Every example must be accounted for here, so a refreshed file with new ones fails loudly.
 import examples from '../vectors/cose_encrypt0_examples.json' with {type: 'json'}
 import * as assert from '../assert.js'
-import { cat, from_hex, utf8_text } from '../cbor.js'
-import { encode, flat_bytes } from '../../src/encoder_core.js'
+import { w, from_hex, utf8_text } from '../cbor.js'
+import { encode } from '../../src/encoder_core.js'
 import { decode_with, r_any_std } from '../../src/decoder_core.js'
 import { tag_cose_encrypt0, rtag_cose_encrypt0, cose_encrypt0, cose_decrypt0 } from '../../src/cose/tag_16_COSE_Encrypt0.js'
 import { ccm } from '../aes_ccm.js'
@@ -132,7 +132,7 @@ export const created_the_same = tests_for(async ({ u8, alg, raw, iv, aad, payloa
 export const written_back_the_same = tests_for(({ u8 }) => {
   const z = decode_with(r_any_std, u8)
   assert.equal(z.tag, 16)
-  assert.bytes(flat_bytes(tag_cose_encrypt0(rtag_cose_encrypt0(z.body), encode.enc)), assert.hex(u8))
+  assert.bytes(w(tag_cose_encrypt0, rtag_cose_encrypt0(z.body), encode.enc), assert.hex(u8))
 })([...passes, ...PARTIAL_IV, ...NO_CRYPTO])
 
 export const coverage = {

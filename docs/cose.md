@@ -171,9 +171,9 @@ here, and by `jwk_from_cose_key`. A label that is a bignum, tag 2 or 3, throws `
 reader [converts those](./tags.md#bignums) and it is of 2^53 or more, or below -2^53. `cose_verify1`
 and the others that read the message themselves refuse those.
 
-`tag_cose_sign1` is the reverse: it writes such parts as atoms, with `protected_bytes` as they are. It
+`tag_cose_sign1` is the reverse: it writes such parts, as an [atom](./atoms.md), with `protected_bytes` as they are. It
 supports header values that are bytes, text or integers; for others, pass an encoder such as
-`encode.enc` as the second argument.
+`encode.enc` as the last argument: `encode_with(c => tag_cose_sign1(c, parts, encode.enc))`.
 
 ## Encryption
 
@@ -457,14 +457,14 @@ Test the `name` of the error:
 ### Tag 61
 
 A token may have tag 61 around it, to mark it as a CWT where that is not known otherwise. `tag_cwt`
-adds it, as an [atom](./atoms.md). As verifying takes only the tag of the message itself, take it off
+writes it, and then the token, as an [atom](./atoms.md). As verifying takes only the tag of the message itself, take it off
 first:
 
 ```js
-import { flat_bytes } from 'cbor-atoms/encoder_core.js'
+import { encode_with } from 'cbor-atoms/encoder_core.js'
 import { tag_cwt, untag_cwt } from 'cbor-atoms/cose/tag_61_CWT.js'
 
-let u8 = flat_bytes(tag_cwt(token))
+let u8 = encode_with(tag_cwt, token)
 let { verified } = await cose_verify1(Ed25519, publicKey, untag_cwt(u8))
 ```
 
@@ -501,7 +501,7 @@ A COSE_Key is a key as a CBOR map. WebCrypto can't import one, but does import a
 |---|---|
 | `jwk_from_cose_key(map, options)` | gives `{ jwk, kid, alg }`, from a map that you read |
 | `jwks_from_cose_key_set(array, options)` | an array of the same, from a COSE_KeySet |
-| `cose_key_from_jwk(jwk, { kid, alg })` | the COSE_Key, as an [atom](./atoms.md) |
+| `cose_key_from_jwk(jwk, { kid, alg })` | the COSE_Key, as bytes |
 
 This verifies a COSE_Sign1 with a public key that was received as a COSE_Key:
 
@@ -531,12 +531,13 @@ over a channel that you trust, never from the message that it verifies.
 And this writes the key that the other side needs:
 
 ```js
-import { flat_bytes } from 'cbor-atoms/encoder_core.js'
 import { cose_key_from_jwk } from 'cbor-atoms/cose/cose_key.js'
 
 let jwk = await subtle.exportKey('jwk', publicKey)
-let cose_key = flat_bytes(cose_key_from_jwk(jwk, { kid, alg: Ed25519.id }))
+let cose_key = cose_key_from_jwk(jwk, { kid, alg: Ed25519.id })
 ```
+
+For a COSE_KeySet, write several as they are, in an array: `encode_with(c => w_array(c, cose_keys, w_raw))`.
 
 `jwk_from_cose_key` takes what `decode` and `r_any_std` read, but not an object, which can't have
 integer keys, as `decode` gives for a map in tag 275. It throws `RangeError` for a duplicate label, also in a
@@ -548,7 +549,7 @@ Private and symmetric keys throw, in every direction, unless you ask for them wi
 
 ```js
 let { jwk } = jwk_from_cose_key(map, { secret: true })
-let atom = cose_key_from_jwk(jwk, { kid, alg, secret: true })
+let cose_key = cose_key_from_jwk(jwk, { kid, alg, secret: true })
 ```
 
 So a private key can't go out where you meant to send a public one. It is an error, and not a public

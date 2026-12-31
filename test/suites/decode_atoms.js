@@ -1,11 +1,8 @@
 // decoder_core.js: reading data of a known shape, from what the encoding atoms write.
 import * as assert from '../assert.js'
 import { slow } from '../harness.js'
-import { from_hex } from '../cbor.js'
-import {
-  flat_bytes, U8, h_arr2, h_map1, int, bytes, text, bool, tag, array, map, f16, f32, f64,
-  mval, v_null, h_ind_array, h_brk, encode,
-} from '../../src/encoder_core.js'
+import { cat, w, from_hex } from '../cbor.js'
+import { U8, w_int, w_bytes, w_text, w_bool, w_tag, w_array, w_map, w_f16, w_f32, w_f64, w_head, h_ind_array, h_brk, encode } from '../../src/encoder_core.js'
 import { encode as encode_tagged } from '../../src/encoder.js'
 import {
   cbor_cursor, r_end, r_peek, r_head, rh_arr, rh_map, r_tag, r_int, r_bytes, r_text, r_bool, r_float,
@@ -14,7 +11,7 @@ import {
 } from '../../src/decoder_core.js'
 
 // Read one item, which must be all of the input
-const read = (fn, ...atoms) => read_from(fn, flat_bytes(...atoms))
+const read = (fn, ...atoms) => read_from(fn, cat(...atoms))
 const read_from = (fn, u8) => {
   const c = cbor_cursor(u8), v = fn(c)
   r_end(c)
@@ -26,77 +23,77 @@ const INTS = [0, 23, 24, 255, 256, 65535, 65536, 2**32-1, 2**32, Number.MAX_SAFE
 
 export const items = {
   'r_int at every width'() {
-    for (const v of INTS) { same(r_int, int(v), v); same(r_int, int(-v), v ? -v : 0) }
-    same(r_int, int(Number.MIN_SAFE_INTEGER), Number.MIN_SAFE_INTEGER)
+    for (const v of INTS) { same(r_int, w(w_int, v), v); same(r_int, w(w_int, -v), v ? -v : 0) }
+    same(r_int, w(w_int, Number.MIN_SAFE_INTEGER), Number.MIN_SAFE_INTEGER)
   },
   'r_int beyond the safe integers throws TypeError'() {
-    for (const m of [0, 0x20]) assert.throws(() => read(r_int, mval(m, 2**53)), TypeError)
+    for (const m of [0, 0x20]) assert.throws(() => read(r_int, w(w_head, m, 2**53)), TypeError)
   },
   'r_bytes and r_raw are views of the input, not copies'() {
-    const u8 = flat_bytes(bytes(U8.of(1, 2)))
+    const u8 = w(w_bytes, U8.of(1, 2))
     for (const [fn, want] of [[r_bytes, '0102'], [r_raw, '420102']]) {
       const v = read_from(fn, u8)
       assert.bytes(v, want)
       assert.equal(v.buffer, u8.buffer)
     }
   },
-  'r_text': () => { for (const v of ['', 'IETF', '水', '\ufeffa', 'x'.repeat(300)]) same(r_text, text(v), v) },
-  'r_bool': () => { for (const v of [true, false]) same(r_bool, bool(v), v) },
+  'r_text': () => { for (const v of ['', 'IETF', '水', '\ufeffa', 'x'.repeat(300)]) same(r_text, w(w_text, v), v) },
+  'r_bool': () => { for (const v of [true, false]) same(r_bool, w(w_bool, v), v) },
   'r_float at every width': () => {
-    for (const v of [1.5, -0, Infinity, NaN]) for (const f of [f16, f32, f64]) same(r_float, f(v), v)
-    same(r_float, f64(0.1), 0.1)
+    for (const v of [1.5, -0, Infinity, NaN]) for (const f of [w_f16, w_f32, w_f64]) same(r_float, w(f, v), v)
+    same(r_float, w(w_f64, 0.1), 0.1)
   },
 }
 
 export const containers = {
-  'r_array': () => assert.equal(read(c => r_array(c, r_int), array([1, 2, 300], int)).join(), '1,2,300'),
+  'r_array': () => assert.equal(read(c => r_array(c, r_int), w(w_array, [1, 2, 300], w_int)).join(), '1,2,300'),
   'r_map reads keys and values with kfn alone': () =>
-    assert.equal([...read(c => r_map(c, r_int), map([[1, 2], [3, 4]], int))].join(), '1,2,3,4'),
+    assert.equal([...read(c => r_map(c, r_int), w(w_map, [[1, 2], [3, 4]], w_int))].join(), '1,2,3,4'),
   'r_map gives vfn the key'() {
     const z = read(c => r_map(c, r_int, (c, k) => 1 === k ? r_text(c) : r_skip(c)),
-      map([[1, 'a'], [2, 'b']], int, text))
+      w(w_map, [[1, 'a'], [2, 'b']], w_int, w_text))
     assert.equal(z.get(1), 'a')
     assert.ok(z.has(2) && undefined === z.get(2))
   },
   'r_pairs keeps order and duplicate keys'() {
     const pairs = [[2, 'b'], [1, 'a'], [2, 'c']]
-    const got = read(c => r_pairs(c, r_int, r_text), map(pairs, int, text))
+    const got = read(c => r_pairs(c, r_int, r_text), w(w_map, pairs, w_int, w_text))
     assert.equal(JSON.stringify(got), JSON.stringify(pairs))
   },
   'r_pairs: kfn alone, and vfn given the key'() {
-    const atom = map([[1, 2], [3, 4]], int)
+    const atom = w(w_map, [[1, 2], [3, 4]], w_int)
     assert.equal(read(c => r_pairs(c, r_int), atom).join(), '1,2,3,4')
     assert.equal(read(c => r_pairs(c, r_int, (c, k) => k * r_int(c)), atom).join(), '1,2,3,12')
   },
   'array and map readers do not take each other'() {
-    assert.throws(() => read(c => r_array(c, r_int), map([[1, 2]], int)), TypeError)
-    for (const fn of [r_map, r_pairs]) assert.throws(() => read(c => fn(c, r_int), array([1, 2], int)), TypeError)
+    assert.throws(() => read(c => r_array(c, r_int), w(w_map, [[1, 2]], w_int)), TypeError)
+    for (const fn of [r_map, r_pairs]) assert.throws(() => read(c => fn(c, r_int), w(w_array, [1, 2], w_int)), TypeError)
   },
   'headers return the count or tag number'() {
-    const c = cbor_cursor(flat_bytes(tag(24), h_arr2, h_map1))
+    const c = cbor_cursor(cat(w(w_tag, 24), 0x82, 0xa1))
     assert.equal(r_tag(c), 24)
     assert.equal(rh_arr(c, 2), 2)
     assert.equal(rh_map(c), 1)
   },
   'headers must match the number given'() {
-    for (const [fn, atom] of [[rh_arr, h_arr2], [rh_map, h_map1], [r_tag, tag(3)]])
-      for (const n of [0, 4]) assert.throws(() => fn(cbor_cursor(flat_bytes(atom)), n), TypeError)
+    for (const [fn, atom] of [[rh_arr, 0x82], [rh_map, 0xa1], [r_tag, w(w_tag, 3)]])
+      for (const n of [0, 4]) assert.throws(() => fn(cbor_cursor(cat(atom)), n), TypeError)
   },
 }
 
-const NESTED = [h_arr2, map([['a', [1, 2]]], text, v => array(v, int)), tag(1), f64(1.1)]
+const NESTED = [0x82, w(w_map, [['a', [1, 2]]], w_text, (c, v) => w_array(c, v, w_int)), w(w_tag, 1), w(w_f64, 1.1)]
 
 export const any_item = {
   'r_skip moves past nested items'() {
-    const c = cbor_cursor(flat_bytes(NESTED, 7))
+    const c = cbor_cursor(cat(NESTED, 7))
     r_skip(c)
     assert.equal(r_int(c), 7)
   },
   'r_skip does not recurse'() { read(r_skip, new U8(1e5).fill(0x81), 0) },
   'r_raw has the bytes of the item'() {
-    const c = cbor_cursor(flat_bytes(5, NESTED, 7))
+    const c = cbor_cursor(cat(5, NESTED, 7))
     r_int(c)
-    assert.equal(assert.hex(r_raw(c)), assert.hex(flat_bytes(NESTED)))
+    assert.equal(assert.hex(r_raw(c)), assert.hex(cat(NESTED)))
     assert.equal(r_peek(c), 0)
   },
 }
@@ -113,11 +110,11 @@ const one = res => r_std.with(res)
 export const r_any_ = {
   // values are checked in decode_value.js and props/decode.js
   'in place of a reader, given a key or not'() {
-    const z = read(c => r_map(c, r_std), map([[1, 'a'], ['b', [2]]], v => encode.enc(v)))
+    const z = read(c => r_map(c, r_std), w(w_map, [[1, 'a'], ['b', [2]]], encode.enc))
     assert.equal(z.get(1), 'a')
     assert.equal(z.get('b')[0], 2)
     // keys are not taken for a limit
-    assert.equal(read(c => r_map(c, r_int, r_std), map([[0, [[7]]]], int, v => encode.enc(v))).get(0)[0][0], 7)
+    assert.equal(read(c => r_map(c, r_int, r_std), w(w_map, [[0, [[7]]]], w_int, encode.enc)).get(0)[0][0], 7)
   },
   'map keys of any kind are not taken for options'() {
     for (const k of [0, 'map', null, undefined, U8.of(1), [1], new Map([[1, 2]])]) {
@@ -129,14 +126,14 @@ export const r_any_ = {
     const fn = one({ tag: z => `tag ${z.tag} ${z.body}` })
     const z = read(fn, encode_tagged(new Map([['a', [new Map([['b', [new Date(0)]]])]]])))
     assert.equal(z.get('a')[0].get('b')[0], 'tag 0 1970-01-01T00:00:00.000Z')
-    assert.equal(read(fn, tag(7), tag(8), 0xf5), 'tag 7 tag 8 true')
+    assert.equal(read(fn, w(w_tag, 7), w(w_tag, 8), 0xf5), 'tag 7 tag 8 true')
   },
   'null and undefined results are used'() {
     for (const v of [null, undefined]) {
       const f = () => v, fn = one({ tag: f, text: f, bytes: f })
-      for (const atom of [[tag(7), 1], [0x5f, 0xff], [0x7f, 0x61, 0x61, 0xff]])
+      for (const atom of [[w(w_tag, 7), 1], [0x5f, 0xff], [0x7f, 0x61, 0x61, 0xff]])
         assert.equal(read(fn, atom), v)
-      assert.equal(read(one({ tag: f }), h_arr2, tag(7), 1, 2).join(), ',2')
+      assert.equal(read(one({ tag: f }), 0x82, w(w_tag, 7), 1, 2).join(), ',2')
     }
   },
   'simple values are always a Simple'() {
@@ -147,20 +144,20 @@ export const r_any_ = {
         assert.expect(read(fn, b), new Simple(n))
   },
   'results not replaced are the defaults'() {
-    const z = read(one({ text: z => z.length }), tag(7), h_map1, text('a'), 0xe0)
+    const z = read(one({ text: z => z.length }), w(w_tag, 7), 0xa1, w(w_text, 'a'), 0xe0)
     assert.expect(z, new Tag(7, new Map([['a', new Simple(0)]])))
     for (const fn of [one(), one({}), r_std])
-      assert.equal(JSON.stringify(read(fn, 0x7f, text('a'), 0xff)), '"a"')
+      assert.equal(JSON.stringify(read(fn, 0x7f, w(w_text, 'a'), 0xff)), '"a"')
   },
   'maps and arrays are always a Map and an array'() {
     const other = { array: () => assert.fail('called'), map: () => assert.fail('called') }
     for (const fn of [r_std, one(other), rdr_with({ tag: z => z, ...other })])
-      assert.expect(read(fn, h_arr2, 1, h_map1, 1, 2), [1, new Map([[1, 2]])])
+      assert.expect(read(fn, 0x82, 1, 0xa1, 1, 2), [1, new Map([[1, 2]])])
   },
   'open is given each array as it starts, where its header ends, the major type, and the argument'() {
     const got = [], zs = []
     const open = (z, i1, m, n) => { zs.push(z); assert.equal(z.length, 0); got.push(`${m}:${typeof n} ${n}@${i1}`) }
-    const v = read(one({ open }), h_arr2, tag(24), 5, h_map1, 1, 2)
+    const v = read(one({ open }), 0x82, w(w_tag, 24), 5, 0xa1, 1, 2)
     assert.equal(got.join(), '4:number 2@1,6:number 24@3,5:number 1@5')
     assert.ok(zs[0] === v)
     assert.expect(zs[1], [v[0].body])
@@ -171,16 +168,16 @@ export const r_any_ = {
   },
   'with keeps what it is not given, and changes nothing it is made from'() {
     const a = r_any_std.with({ tag: z => z.body }), b = a.with({ text: z => z.length })
-    const u8 = flat_bytes(tag(7), 0x7f, text('a'), text('b'), 0xff)
+    const u8 = cat(w(w_tag, 7), 0x7f, w(w_text, 'a'), w(w_text, 'b'), 0xff)
     assert.equal(read(b, u8), 2)
     assert.equal(read(a, u8), 'ab')
     assert.expect(read(r_std, u8), new Tag(7, 'ab'))
-    assert.equal(read(rdr_with({ tag: z => z.tag }), tag(7), 1), 7)
+    assert.equal(read(rdr_with({ tag: z => z.tag }), w(w_tag, 7), 1), 7)
   },
   'every reader makes a Tag, and passes tag_error on as it is'() {
     for (const tag_error of [undefined, null, () => assert.fail('called')]) {
       const calls = [], res = { tag: (...args) => { calls.push(args); return 0 }, tag_error }
-      for (const fn of [r_std.with(res), rdr_with(res)]) assert.equal(read(fn, tag(7), 1), 0)
+      for (const fn of [r_std.with(res), rdr_with(res)]) assert.equal(read(fn, w(w_tag, 7), 1), 0)
       for (const [z, ...rest] of calls) {
         assert.expect(z, new Tag(7, 1))
         assert.ok(2 === rest.length && rest[0] === tag_error && rest[1] === false)
@@ -188,7 +185,7 @@ export const r_any_ = {
       assert.equal(calls.length, 2)
     }
     // which those that convert nothing don't call
-    assert.expect(read(r_std.with({ tag_error: () => assert.fail('called') }), tag(1), text('a')), new Tag(1, 'a'))
+    assert.expect(read(r_std.with({ tag_error: () => assert.fail('called') }), w(w_tag, 1), w(w_text, 'a')), new Tag(1, 'a'))
     assert.ok(!('error' in new Tag(1, 2)))
   },
   'tag is given whether its content is directly a tag, whatever that was converted to'() {
@@ -267,7 +264,7 @@ export const r_any_ = {
     }
   },
   'moves past exactly one item'() {
-    const c = cbor_cursor(flat_bytes(NESTED, 7))
+    const c = cbor_cursor(cat(NESTED, 7))
     r_std(c)
     assert.equal(r_int(c), 7)
   },
@@ -285,7 +282,7 @@ const events = (u8, i) => [...scan(r_any_std, u8, i)].map(e => `${e.maj} ${e.i0}
 
 export const scan_ = {
   'yields containers as they start, and items as they complete': () =>
-    assert.equal(events(flat_bytes(NESTED)), [
+    assert.equal(events(cat(NESTED)), [
       'array0 0-1 null', 'map0 1-2 null', 'text 2-4 "a"', 'array0 4-5 null', 'uint 5-6 1', 'uint 6-7 2',
       'array 4-7 [1,2]', 'map 1-7 {"map":[["a",[1,2]]]}', 'tag0 7-8 null', 'float 8-17 1.1',
       'tag 7-17 {"tag":1,"body":1.1}', 'array 0-17 [{"map":[["a",[1,2]]]},{"tag":1,"body":1.1}]'].join('; ')),
@@ -296,9 +293,9 @@ export const scan_ = {
     ]) assert.equal(events(U8.from(b)), want)
   },
   'the start of a container has the array that becomes its value'() {
-    const es = [...scan(r_any_std, flat_bytes(h_arr2, 1, 2))]
+    const es = [...scan(r_any_std, cat(0x82, 1, 2))]
     assert.equal(es[0].z, es.at(-1).v)
-    const ts = [...scan(r_any_std, flat_bytes(tag(24), 0))]
+    const ts = [...scan(r_any_std, cat(w(w_tag, 24), 0))]
     assert.expect(ts[0].z, [ts.at(-1).v.body])
   },
   'the start has the argument of the header, as n: a tag number or a count'() {
@@ -316,7 +313,7 @@ export const scan_ = {
   'the reader chooses what is built, from the same z, but not open'() {
     let opened = 0
     const r_scan = one({ tag: z => z.body, text: z => z.length, open: () => opened++ })
-    const es = [...scan(r_scan, flat_bytes(h_map1, 1, tag(7), 0x7f, text('a'), text('b'), 0xff))]
+    const es = [...scan(r_scan, cat(0xa1, 1, w(w_tag, 7), 0x7f, w(w_text, 'a'), w(w_text, 'b'), 0xff))]
     assert.equal(es.map(e => e.maj).join(), 'map0,uint,tag0,text0,text,text,text,tag,map')
     assert.equal(es.at(-3).v, 2)
     assert.equal(es.at(-2).v, 2)
@@ -325,7 +322,7 @@ export const scan_ = {
     assert.equal(opened, 0)
   },
   'z has only complete pairs while a map is read'() {
-    const seen = [], it = scan(r_any_std, flat_bytes(h_map1 + 1, 1, 2, 3, 4)), { z } = it.next().value
+    const seen = [], it = scan(r_any_std, cat(0xa2, 1, 2, 3, 4)), { z } = it.next().value
     for (const e of it) seen.push(`${e.maj} ${JSON.stringify(z)}`)
     assert.equal(seen.join('; '), 'uint []; uint []; uint [[1,2]]; uint [[1,2]]; map [[1,2],[3,4]]')
   },
@@ -344,7 +341,7 @@ export const scan_ = {
     for (const r_scan of [undefined, null, {}]) assert.throws(() => scan(r_scan, U8.of(1)).next(), TypeError)
   },
   'scans do not share state'() {
-    const u8 = flat_bytes(NESTED), a = scan(r_any_std, u8), b = scan(r_any_std, u8), got = [[], []]
+    const u8 = cat(NESTED), a = scan(r_any_std, u8), b = scan(r_any_std, u8), got = [[], []]
     for (let x, y; x = a.next(), y = b.next(), !x.done;) { got[0].push(x.value); got[1].push(y.value) }
     for (const es of got) assert.equal(JSON.stringify(es), JSON.stringify([...scan(r_any_std, u8)]))
   },
@@ -376,7 +373,7 @@ export const errors = {
   },
   'have the same from every reader of one item'() {
     for (const [name, atom] of Object.entries(SAMPLES)) {
-      const u8 = flat_bytes(0, atom)
+      const u8 = cat(0, atom)
       for (const fn of [READERS[name] ?? r_std, r_std, r_skip, r_raw]) for (let n = 1; n < u8.length; n++) {
         const c = cbor_cursor(u8.subarray(0, n), 1), err = thrown(() => fn(c))
         if (!err) continue // only a header is read
@@ -389,7 +386,7 @@ export const errors = {
   'have the start of their own item, whatever the cursor read before'() {
     // each after a string and an int, so that a start left from those would show
     for (const [name, atom] of Object.entries(SAMPLES)) {
-      const u8 = flat_bytes(text('ab'), 7, atom), fn = READERS[name] ?? r_std
+      const u8 = cat(w(w_text, 'ab'), 7, atom), fn = READERS[name] ?? r_std
       for (let n = 4; n < u8.length; n++) {
         const c = cbor_cursor(u8.subarray(0, n))
         r_text(c); r_int(c)
@@ -448,9 +445,9 @@ export const errors = {
     for (const mine of [new Error('mine'), new SyntaxError('mine'), 'mine', null]) {
       const f = () => { throw mine }
       for (const [res, ...atoms] of [
-        [{ open: f }, 0x80, 0xa0, [tag(7), 1], [h_arr2, 1, 2], [0x5f, 0xff]],
-        [{ tag: f, text: f, bytes: f }, [tag(7), 1], [h_arr2, tag(7), 1, 2], [0x5f, 0xff], [0x7f, 0xff]],
-      ]) for (const atom of atoms) assert.ok(thrown(() => one(res)(cbor_cursor(flat_bytes(atom)))) === mine)
+        [{ open: f }, 0x80, 0xa0, [w(w_tag, 7), 1], [0x82, 1, 2], [0x5f, 0xff]],
+        [{ tag: f, text: f, bytes: f }, [w(w_tag, 7), 1], [0x82, w(w_tag, 7), 1, 2], [0x5f, 0xff], [0x7f, 0xff]],
+      ]) for (const atom of atoms) assert.ok(thrown(() => one(res)(cbor_cursor(cat(atom)))) === mine)
       assert.equal(mine?.i0, undefined)
     }
   },
@@ -458,19 +455,19 @@ export const errors = {
 
 const READERS = { r_int, r_bytes, r_text, r_bool, r_float, rh_arr, rh_map, r_tag }
 const SAMPLES = {
-  r_int: int(1000), r_bytes: bytes(U8.of(1)), r_text: text('a'), r_bool: bool(true),
-  r_float: f32(1), rh_arr: h_arr2, rh_map: h_map1, r_tag: tag(1), null: v_null,
+  r_int: w(w_int, 1000), r_bytes: w(w_bytes, U8.of(1)), r_text: w(w_text, 'a'), r_bool: w(w_bool, true),
+  r_float: w(w_f32, 1), rh_arr: 0x82, rh_map: 0xa1, r_tag: w(w_tag, 1), null: 0xf6,
 }
 
 export const rejects = {
   ...Object.fromEntries(Object.entries(READERS).map(([name, fn]) =>
     [`${name} throws TypeError for other kinds`, () => {
       for (const [k, atom] of Object.entries(SAMPLES))
-        if (k !== name) assert.throws(() => fn(cbor_cursor(flat_bytes(atom))), TypeError, `${name} accepts ${k}`)
+        if (k !== name) assert.throws(() => fn(cbor_cursor(cat(atom))), TypeError, `${name} accepts ${k}`)
     }])),
   'every truncation throws SyntaxError'() {
     for (const [name, atom] of [...Object.entries(SAMPLES), ['r_skip', NESTED], ['r_std', NESTED]]) {
-      const u8 = flat_bytes(atom), fn = { r_std, ...READERS }[name] ?? r_skip
+      const u8 = cat(atom), fn = { r_std, ...READERS }[name] ?? r_skip
       for (let n = 0; n < u8.length; n++) assert.throws(() => fn(cbor_cursor(u8.slice(0, n))), SyntaxError, `${name} ${n}`)
     }
   },
@@ -480,7 +477,7 @@ export const rejects = {
   },
   'after truncated input, the cursor is past the end by the bytes needed at least'() {
     for (const [name, atom] of Object.entries(SAMPLES)) {
-      const u8 = flat_bytes(atom), fn = READERS[name] ?? r_std
+      const u8 = cat(atom), fn = READERS[name] ?? r_std
       let n = 0, c
       for (;;) {
         c = cbor_cursor(u8.subarray(0, n))
@@ -490,7 +487,7 @@ export const rejects = {
     }
   },
   'a view does not read past its end': () =>
-    assert.throws(() => r_float(cbor_cursor(flat_bytes(f64(1)).subarray(0, 5))), SyntaxError),
+    assert.throws(() => r_float(cbor_cursor(w(w_f64, 1).subarray(0, 5))), SyntaxError),
   'indefinite lengths and reserved info throw SyntaxError'() {
     for (const b of [0x1c, 0x5d, 0x9e, h_ind_array, h_brk])
       for (const fn of [r_head, r_skip]) assert.throws(() => fn(cbor_cursor(U8.of(b, 1, h_brk))), SyntaxError)

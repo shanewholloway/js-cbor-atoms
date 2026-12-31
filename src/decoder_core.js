@@ -2,12 +2,12 @@ import {
   _dv, _type_error, _utf8dec, _cbor_err, _skip, I, as_bytes, as_obj, CBORMap, Tag, Simple,
 } from './codec_common.js'
 
-// Reading atoms: the reverse of the atoms in encoder_core.js, for data whose shape you
-// know. Each reads one thing and moves the cursor past it: `r_int` reads what `int`
-// writes, and `rh_arr` the header that `h_arr` writes. A bundle has only the readers you
+// Reading atoms: the reverse of those in encoder_core.js, for data whose shape you
+// know. Each reads one thing and moves the cursor past it: `r_int` reads what `w_int`
+// writes, and `rh_arr` the header that `wh_arr` writes. A bundle has only the readers you
 // name; `r_any_std` is the one for parts of unknown shape, or `r_any` of decoder.js.
 //
-//     let c = cbor_cursor(flat_bytes(h_arr2, int(1), text('a')))
+//     let c = cbor_cursor(Uint8Array.of(0x82, 1, 0x61, 0x61))
 //     rh_arr(c, 2); r_int(c); r_text(c); r_end(c)    // 2, 1, 'a'
 //
 // `r_bytes` and `r_raw` do not copy: they return views (`subarray`) of the input. Do
@@ -290,7 +290,7 @@ function r_array(c, fn) {
 
 /**
  * Map, as `r_map`, but as an array of `[key, value]` pairs: keeps duplicate keys, and
- * can be given to `map` to write it back.
+ * can be given to `w_map` to write it back.
  *
  *     r_pairs(c, r_text, r_int)             // [['a', 1]]
  *
@@ -398,8 +398,7 @@ const r_raw = c => {
 const as_map = z => new CBORMap(z)
 
 /**
- * String from the chunks of a text string, for `text` of a `res`. Not the encoder `text`,
- * which gives an atom.
+ * String from the chunks of a text string, for `text` of a `res`.
  *
  *     as_text([...r_ind_text(c)])
  *
@@ -575,7 +574,7 @@ const _by_major = ['uint','nint','bytes','text','array','map','tag','simple','li
  * those inside it. Lazy: errors are thrown, as by `r_any_std`, only after the events before
  * them. Ignores what follows the item; the last event has its end, as `i1`.
  *
- *     for (let e of scan(r_any_std, flat_bytes(h_arr2, int(1), text('a')))) ...
+ *     for (let e of scan(r_any_std, Uint8Array.of(0x82, 1, 0x61, 0x61))) ...
  *     // {maj: 'array0', i0: 0, i1: 1, z: [], n: 2}
  *     // {maj: 'uint', i0: 1, i1: 2, v: 1}
  *     // {maj: 'text', i0: 2, i1: 4, v: 'a'}

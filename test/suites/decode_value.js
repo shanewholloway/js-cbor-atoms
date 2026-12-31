@@ -2,8 +2,8 @@
 import vectors from '../vectors/appendix_a.json' with {type: 'json'}
 import * as assert from '../assert.js'
 import { expect } from '../assert.js'
-import { from_hex } from '../cbor.js'
-import { encode, flat_bytes, map, tag } from '../../src/encoder_core.js'
+import { cat, w, from_hex } from '../cbor.js'
+import { encode, w_map, w_bighead } from '../../src/encoder_core.js'
 import { encode as encode_tags } from '../../src/encoder.js'
 import decode_map, {
   decode, decode_with, iter_decode, iter_decode_with, cbor_cursor, r_any, r_any_std,
@@ -346,7 +346,7 @@ export const tags = {
       'a201020103', 'a2616101616102', 'bfff', 'c100', 'c0f6', 'd82061' + '61', 'd9010280', 'd90103a0', 'd90113a0', 'd90113a10102', 'c1fb7ff8000000000000', 'c600',
       'e0', 'f820', 'f4', 'f6', 'f7', 'f97c00', 'f97e00', 'fb7fefffffffffffff']
     for (const n of [...Array(300).keys(), 1004, 55799, 2n ** 64n - 1n]) for (const item of items) {
-      const u8 = flat_bytes(tag(n), from_hex(item))
+      const u8 = cat(w(w_bighead, 6, BigInt(n)), from_hex(item))
       const v = decode(u8)
       if (v instanceof Tag) assert.equal(v.tag, n)
     }
@@ -469,7 +469,7 @@ export const dups = {
   },
   'can be written again as they were'() {
     for (const h of ['a201020103', 'a4010203046161050106', 'a3616101616102616102'])
-      assert.equal(assert.hex(flat_bytes(map(decode(from_hex(h)).dups, encode.enc))), h)
+      assert.equal(assert.hex(w(w_map, decode(from_hex(h)).dups, encode.enc)), h)
   },
   'with tag 275, are bad content, so in the body'() {
     const v = decode(from_hex('d90113a2616101616102'))

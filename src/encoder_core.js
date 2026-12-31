@@ -1,42 +1,35 @@
-import { U8, AB, DV, _u8, _is_plain, flat_bytes, Tag, Simple } from './codec_common.js'
-export { U8, AB, DV, flat_bytes, as_bytes, Tag, Simple } from './codec_common.js'
+import { U8, AB, DV, _u8, _dv, _type_error, _is_plain, _item, Tag, Simple } from './codec_common.js'
+export { U8, AB, DV, as_bytes, Tag, Simple } from './codec_common.js'
 
-
-// Everything but specific tags: `tag(n)` writes any tag header, and `encode` a `Tag` that
-// was read, but nothing here chooses one. encoder.js is a superset, with the same names, that
-// adds `tag_*` helpers, and teaches `encode` about Dates, URLs, typed arrays, and tags for Sets
-// and plain objects.
+// Writing atoms: the reverse of those in decoder_core.js. Each writes one thing at the cursor, and
+// moves it past that: `w_int` writes what `r_int` reads, and `wh_arr` the header that `rh_arr` reads.
+// `encode_with` gives the bytes. A bundle has only the writers you name; `encode` is for any value.
+//
+//     encode_with(c => { wh_arr(c, 2); w_int(c, 1); w_text(c, 'a') })    // 82 01 61 61
+//
+// Everything but specific tags: `w_tag` writes any tag header, and `encode` a `Tag` that was read,
+// but nothing here chooses one. encoder.js is a superset, with the same names, that adds `tag_*`
+// helpers, and teaches `encode` about Dates, URLs, typed arrays, and tags for Sets and plain objects.
 
 /**
- * @typedef {import('./codec_common.js').CBOR_Byte} CBOR_Byte
- * @typedef {import('./codec_common.js').CBOR_Atom} CBOR_Atom
- * @typedef {import('./codec_common.js').CBOR_Part} CBOR_Part
+ * @typedef {{u8: Uint8Array, i: number, adv: (n: number) => number, buf: (u8: Uint8Array, owned?: boolean) => void}} CBOR_WCursor
+ *   Where to write next: at index `i` of `u8`. `adv` may replace both, so read them again after each
+ *   writer. `encode_with` supplies one; or make your own, a `WCursor`, or a `WRopeCursor`
+ *   of encoder_streams.js for chunks. `buf` writes bytes, which it may keep when they are `owned`.
+ */
+/**
+ * @template [T=any]
+ * @typedef {(c: CBOR_WCursor, v: T) => void} CBOR_Writer
+ *   Writes `v` as exactly one item, and moves the cursor past it.
  */
 /**
  * @typedef {{readonly tag: number | bigint, body: any, error?: any}} CBOR_Tag
  *   What `tag_any` needs of a `Tag`: the tag number, and its content. Its `error` is not used.
  */
 
-// The following constants are valid single-point CBOR values, except the `h_*`
-// headers. `h_arr1` .. `h_arr4` must be followed by that many items, and `h_map1` ..
-// `h_map4` by that many key/value pairs; `h_arr0` and `h_map0` are complete, as the
-// empty array and map. The others are the pieces of indefinite-length items: `ind_bytes`
-// and `ind_text` assemble those of strings, and the rest is left to the caller, see
-// "Indefinite-length items" in docs/atoms.md.
+// For `w_byte`: the pieces of items of indefinite length. `w_ind_bytes` and `w_ind_text` write
+// strings with them, and the rest is left to the caller, see "Indefinite-length items" in docs/atoms.md
 export const
-  v0=0,v_zero=0,
-  p1=1,p2=2,p3=3,p4=4,p5=5,p6=6,p7=7,p8=8,p9=9,p10=10,p11=11,p12=12,p13=13,p14=14,p15=15,p16=16,p17=17,p18=18,p19=19,p20=20,p21=21,p22=22,p23=23,
-  n1=32,n2=33,n3=34,n4=35,n5=36,n6=37,n7=38,n8=39,n9=40,n10=41,n11=42,n12=43,n13=44,n14=45,n15=46,n16=47,n17=48,n18=49,n19=50,n20=51,n21=52,n22=53,n23=54,n24=55,
-  v_false=0xf4,
-  v_true=0xf5,
-  v_null=0xf6,
-  v_undefined=0xf7,
-  v_bytes0=0x40, // empty byte string
-  v_text0=0x60, // empty text string
-  h_arr0=0x80, // empty array
-  h_arr1=0x81,h_arr2=0x82,h_arr3=0x83,h_arr4=0x84, // headers for arrays (tuples) of 1..4 items
-  h_map0=0xa0, // empty map
-  h_map1=0xa1,h_map2=0xa2,h_map3=0xa3,h_map4=0xa4, // headers for maps of 1..4 pairs
   h_ind_bytes=0x5f, // header for indefinite byte string
   h_ind_text=0x7f, // header for indefinite text string
   h_ind_array=0x9f, // header for indefinite array
@@ -45,152 +38,376 @@ export const
 
 
 //////////////////////////////////////////////////////
-// Integers, tags, and length-prefixed structures
+// The cursor
 
-// Numbers are written into these 8 bytes, which all calls share, and copied out at once. Apart, as
-// bundlers keep a view made from the `buffer` of another, even when it is not used
-const _ab8 = /* @__PURE__ */ new AB(8)
-const _dv8 = /* @__PURE__ */ new DV(_ab8), _b8 = /* @__PURE__ */ new U8(_ab8)
-
-// The first 4 or 8 of them, after the header `h`. The `set*` call is an argument, `_`, so that a
-// `valueOf` of the caller runs before it writes, and nothing between that and the copy.
-/** @type {(h: CBOR_Byte, _: void) => CBOR_Byte[]} */
-const _num4 = (h, _) => [h, _b8[0], _b8[1], _b8[2], _b8[3]]
-/** @type {(h: CBOR_Byte, _: void) => CBOR_Byte[]} */
-const _num8 = (h, _) => [h, _b8[0], _b8[1], _b8[2], _b8[3], _b8[4], _b8[5], _b8[6], _b8[7]]
+// The buffer of the last cursor that is finished, for the next one that is made: so never of two at once
+let /** @type {Uint8Array[]} */ _spare = []
+const _none = /* @__PURE__ */ new U8()
 
 /**
- * Major type header with argument `v`, using the shortest width.
- * @param {number} m major type, pre-shifted (0x00, 0x20, ... 0xe0)
- * @param {number} v argument, 0 .. 2**64-1 (safe integers are exact)
- * @returns {CBOR_Atom}
+ * A cursor with one buffer, which it replaces by a larger one when it is full. Without `u8`, it makes its
+ * own; else it writes to that from index `i`, for as long as there is room. Writing a float adds a `dv` to it.
+ * @template [R=Uint8Array] what `fin` gives
  */
-const mval = (m,v) =>
-  (v < 24) ? m|v // 0-byte width (inline)
-  : (v <= 0xff) ? [m|24, v] // 1-byte width
-  : (v <= 0xffff) ? [m|25, v>>8, v&0xff] // 2-byte width
-  : (v <= 0xffffffff) ? _num4(m|26, _dv8.setUint32(0, v)) // 4-byte width
-  : _num8(m|27, _dv8.setBigUint64(0, BigInt(v))) // 8-byte width
+class WCursor {
+  /** @param {Uint8Array} [u8] @param {number} [i] */
+  constructor(u8, i=0) {
+    this._reuse = !u8
+    this.u8 = u8 ?? this._take()
+    this.i = i
+  }
 
+  /**
+   * Moves past `n` bytes, making room for them, and returns the index they start at. Take `c.u8` only
+   * after this, which may replace it.
+   * @param {number} n
+   * @returns {number}
+   */
+  adv(n) {
+    let {i} = this
+    if ((this.i = n += i) > this.u8.length) {
+      let u8 = new U8(2*n)
+      u8.set(this.u8)
+      this.u8 = u8
+    }
+    return i
+  }
 
-/**
- * Integer (major type 0 or 1). Domain: safe integers; unchecked for speed.
- * Use `bigint` for BigInt values.
- * @type {(v: number) => CBOR_Atom}
- */
-const int = v => (v >= 0) ? mval(0,v) // unsigned (or zero) integer
-                          : mval(32,-1-v) // negative integer
+  /**
+   * Writes all of `u8`, as it is. `owned` says that nobody else uses it any more: a `WRopeCursor` may
+   * then keep it, where this always copies.
+   * @param {Uint8Array} u8
+   * @param {boolean} [owned]
+   */
+  buf(u8, owned) {
+    let i = this.adv(u8.length)
+    this.u8.set(u8, i)
+  }
 
-/**
- * Boolean simple value: `v_true` (0xf5) when `v` is truthy, else `v_false` (0xf4).
- * @type {(v: unknown) => CBOR_Byte}
- */
-const bool = v => v ? v_true : v_false
+  // The spare buffer, or a new one: no larger than 64, as V8 is several times slower to make those
+  _take() { return _spare.pop() ?? new U8(64) }
 
-/**
- * Undefined simple value (0xf7), whatever `v` is; the encoding for values
- * with no CBOR form (functions, symbols) as well as undefined itself.
- * @type {(v?: unknown) => CBOR_Byte}
- */
-const undef = v => v_undefined
-
-/**
- * Simple value (major type 7) by number: a single byte for 0..23, two bytes
- * for 32..255. 20..23 are false, true, null and undefined, the same bytes as
- * `v_false` .. `v_undefined`. 24..31 are not well-formed (RFC 8949 §3.3).
- * `encode` writes a `Simple` by it.
- * @param {number} n integer, 0..23 or 32..255
- * @returns {CBOR_Atom}
- * @throws {RangeError} for any other value
- */
-function simple(n) {
-  if (n !== (n & 0xff) || (n >= 24 && n < 32)) throw new RangeError() // simple() expects 0..23 or 32..255
-  return mval(0xe0, n)
+  /**
+   * A copy of what was written.
+   * @returns {R}
+   */
+  fin() {
+    let {u8, i, _reuse} = this, z = new U8(u8.subarray(0, i)) // `slice` of a Node Buffer doesn't copy
+    this.i = 0; this.u8 = _none // free the memory and ensure this cursor can't write to it any more
+    // reuse buffers of up to 1 MB, but not in place of a larger one
+    if (_reuse && u8.length <= 2**20 && !(_spare[0]?.length >= u8.length)) {
+      _spare[0] = u8.fill(0, 0, i+99) // `w_text` may leave up to 65 bytes after the cursor
+    }
+    return /** @type {any} */ (z)
+  }
 }
 
 /**
- * Tag header (major type 6) for tag number `n`, 0 .. 2n**64n-1n, as a number or a BigInt.
- * Follow it with exactly one data item, the tag content: `[tag(1), int(t)]`.
- * @type {(n: number | bigint) => CBOR_Atom}
- * @throws {RangeError} for any other number, also a negative or fractional one
+ * The bytes that `w_fn` writes for `v`, as a new Uint8Array; the reverse of `decode_with`.
+ *
+ *     encode_with(w_int, 500)                                // 19 01 f4
+ *     encode_with((c, v) => w_array(c, v, w_int), [1, 2])    // 82 01 02
+ *
+ * `w_fn` must write before it returns, so it can't be async, and only to the cursor it is given. It may
+ * use `encode_with` and `encode` itself, for the bytes of something else: each call has a cursor of its
+ * own. To go on after an error, catch it around an `encode_with` for just that part, and write what that
+ * gives by `w_raw`.
+ * @template [T=undefined]
+ * @param {(c: CBOR_WCursor, v: T) => void} w_fn
+ * @param {T} [v]
+ * @returns {Uint8Array}
+ * @throws {TypeError} when `w_fn` writes nothing
  */
-const tag = n => mbig(0xc0, n < 0 || Number(n) % 1 ? Infinity : n) // which mbig() refuses
+function encode_with(w_fn, v) {
+  let c = new WCursor
+  _item(c, w_fn, v)
+  return c.fin()
+}
 
 /**
- * Any `Tag`, written again: its number, and its `body`, encoded by `fn`. Bad content is kept, and
- * the `error` not written. What `encode` uses.
- *
- *     encode(decode(u8, {tag: z => z}))    // with all the tags of `u8`
- *
- * The content is written by `untagged`, without a tag of its own. So encoders of your own for a Map,
- * array, Uint8Array or plain object are not used for `body` itself, only for what is inside it. And
- * when `body` was converted from tag 259 or 275, directly inside this one, that tag is lost.
- *
- * @param {CBOR_Tag} v
- * @param {(v: any) => CBOR_Atom} fn encoder of the content, as for `untagged`
- * @returns {CBOR_Atom}
+ * One byte as it is, such as `h_brk`.
+ * @type {CBOR_Writer<number>}
  */
-const tag_any = (v, fn) => [tag(v.tag), untagged(v.body, fn)]
+const w_byte = (c, b) => {
+  let i = c.adv(1)
+  c.u8[i] = b
+}
+
+/**
+ * Bytes as they are, with no header: items that are encoded already, unchecked. `w_bytes` writes a
+ * byte string.
+ * @type {CBOR_Writer<Uint8Array | ArrayBuffer | DataView>}
+ * @throws {TypeError} when `v` is not a Uint8Array, ArrayBuffer or DataView
+ */
+const w_raw = (c, v) => c.buf(_u8(v))
 
 
 //////////////////////////////////////////////////////
-// Arrays
+// Integers, tags, and simple values
+
+/** @type {() => never} */
+const _range_error = () => { throw new RangeError }
 
 /**
- * Definite-length array header (major type 4) for `z` items, or `z.length` (for
- * a Set, `z.size`). Follow it with exactly that many encoded items.
- * @param {number | {length: number} | {size: number}} z the count, or the items to count
- * @returns {CBOR_Atom}
+ * Header of major type `m`, 0..7, with argument `n`, in the shortest form.
+ * @type {(c: CBOR_WCursor, m: number, n: number) => void}
+ * @throws {RangeError} for NaN, and 2**64 or more. Otherwise unchecked, for speed: `n` must be an
+ *   integer, and not negative
  */
-const h_arr = z => mval(0x80, 'number' === typeof z ? z : 
-  /** @type {any} */ (z).length ?? /** @type {any} */ (z).size)
+const w_head = (c, m, n) => {
+  let k = n <= 23 ? n : n <= 0xff ? 24 : n <= 0xffff ? 25 : n <= 0xffffffff ? 26 : n < 2**64 ? 27 : _range_error()
+  let w = k > 23 ? 1 << k-24 : 0, i = c.adv(w+1), {u8} = c
+  u8[i] = m<<5 | k
+  for (; w; n /= 256) u8[i + w--] = n // which takes the lowest 8 bits of the integer part
+}
 
 /**
- * Array of items that are encoded already: one atom for each.
- * @type {(atoms: readonly CBOR_Atom[]) => CBOR_Atom}
+ * As `w_head`, for an argument that is a BigInt, 0 .. 2n**64n-1n.
+ * @type {(c: CBOR_WCursor, m: number, n: bigint) => void}
+ * @throws {RangeError} beyond that
  */
-const _array = atoms => [h_arr(atoms), atoms]
+const w_bighead = (c, m, n) => {
+  let hi = Number(n >> 32n), lo = Number(n & 0xffffffffn)
+  w_head(c, m, hi < 0 ? NaN : hi ? hi * 2**32 : lo) // refuses NaN, and 2**64 or more
+  if (hi) for (let i = c.i; lo; lo >>>= 8) c.u8[--i] = lo // its lowest bytes are 0 so far
+}
 
 /**
- * Definite-length array (major type 4): the header plus each item of `z`
- * encoded by `fn`, which must return exactly one data item per call.
+ * Integer (major type 0 or 1). Domain: safe integers; unchecked for speed.
+ * Use `w_bigint` for BigInt values.
+ * @type {CBOR_Writer<number>}
+ */
+const w_int = (c, v) => v >= 0 ? w_head(c, 0, +v) : w_head(c, 1, -1-v)
+
+/**
+ * Integer (major type 0 or 1) from a BigInt in the 64-bit argument range, -2n**64n .. 2n**64n-1n.
+ * For larger values, see `tag_bignum` in tags.js.
+ * @type {CBOR_Writer<bigint>}
+ * @throws {RangeError} outside the 64-bit argument range
+ */
+const w_bigint = (c, v) => v < 0n ? w_bighead(c, 1, -1n-v) : w_bighead(c, 0, v)
+
+/**
+ * Tag header (major type 6) for tag number `n`. Write exactly one item next, the tag content:
+ * `w_tag(c, 1); w_int(c, t)`. For numbers above 2**53 - 1, use `w_bighead(c, 6, n)`.
+ * @type {(c: CBOR_WCursor, n: number) => void}
+ * @throws {RangeError} for a negative or fractional number
+ * @throws {TypeError} for a BigInt
+ */
+const w_tag = (c, n) => w_head(c, 6, n >= 0 && 0 === n % 1 ? n : NaN) // which it refuses
+
+/**
+ * Boolean: true when `v` is truthy.
+ * @type {CBOR_Writer<unknown>}
+ */
+const w_bool = (c, v) => w_byte(c, v ? 0xf5 : 0xf4)
+
+/** @type {(c: CBOR_WCursor) => void} */
+const w_null = c => w_byte(c, 0xf6)
+
+/**
+ * Undefined, whatever is given besides the cursor: what `encode` writes for values with no CBOR form,
+ * functions and symbols, as well as undefined itself.
+ * @type {(c: CBOR_WCursor, v?: unknown) => void}
+ */
+const w_undefined = c => w_byte(c, 0xf7)
+
+/**
+ * Simple value (major type 7) by number: a single byte for 0..23, two bytes
+ * for 32..255. 20..23 are false, true, null and undefined. 24..31 are not well-formed (RFC 8949 §3.3).
+ * `encode` writes a `Simple` by it.
+ * @type {CBOR_Writer<number>}
+ * @throws {RangeError} for any other value
+ */
+const w_simple = (c, n) => w_head(c, 7, n !== (n & 0xff) || n >= 24 && n < 32 ? NaN : n) // which it refuses
+
+
+//////////////////////////////////////////////////////
+// Floating point numbers
+
+/**
+ * A view of the buffer, kept on the buffer itself: so it is made once for each, also for the spare one, and
+ * goes with it when `adv` replaces it. Only for floats: integers are no faster by it.
+ * @type {(c: CBOR_WCursor) => DataView}
+ */
+const _view = c => {
+  let u8 = /** @type {any} */ (c.u8)
+  return u8.dv ??= _dv(u8)
+}
+
+/**
+ * Double-precision float (0xfb + 8 bytes).
+ * @type {CBOR_Writer<number>}
+ */
+const w_f64 = (c, v) => {
+  let i = c.adv(9)
+  c.u8[i] = 0xfb
+  _view(c).setFloat64(i+1, v)
+}
+
+/**
+ * Single-precision float (0xfa + 4 bytes); rounds to nearest.
+ * @type {CBOR_Writer<number>}
+ */
+const w_f32 = (c, v) => {
+  let i = c.adv(5)
+  c.u8[i] = 0xfa
+  _view(c).setFloat32(i+1, v)
+}
+
+/**
+ * Half-precision float (0xf9 + 2 bytes); rounds to nearest.
+ * Requires `DataView.prototype.setFloat16` (ES2025).
  *
- *     array([1, 2, 3], int)            // 83 01 02 03
- *     array(new Set(['a']), text)      // 81 61 61
+ * Policy: f16 is NEVER chosen automatically -- not by `w_float()`, nor by any
+ * other writer in this library. It is emitted only when the caller asks for it
+ * by calling `w_f16()` directly. This is a deliberate design decision, not a
+ * missing optimization; do not "fix" `w_float()` to try f16 first.
+ * @type {CBOR_Writer<number>}
+ */
+const w_f16 = (c, v) => {
+  let i = c.adv(3)
+  c.u8[i] = 0xf9
+  _view(c).setFloat16(i+1, v)
+}
+
+/**
+ * Float as f32 when exactly representable, otherwise f64.
+ * By design this never selects f16, even when f16 would be exact and shorter;
+ * f16 is explicit-only (see `w_f16`).
+ * @type {CBOR_Writer<number>}
+ */
+const w_float = (c, v) =>
+  (v === v && v !== Math.fround(v))
+    ? w_f64(c, v)  // needs 8-byte double
+    : w_f32(c, v); // needs 4-byte float; f16 is explicit only
+
+/**
+ * Any JavaScript number, in its most natural CBOR form: a safe integer as
+ * `w_int` (major type 0 or 1); anything else -- fractions, unsafe integers, NaN, ±Infinity, and -0, to
+ * keep its sign -- by `w_float`, which picks f32 when exact, else f64, and never f16.
+ * @type {CBOR_Writer<number>}
+ */
+const w_number = (c, v) => Number.isSafeInteger(v) && !Object.is(v, -0) ? w_int(c, v) : w_float(c, v)
+
+
+//////////////////////////////////////////////////////
+// Bytes and Strings support
+
+/**
+ * Byte string (major type 2). Other typed arrays are rejected: RFC 8746 gives them their own
+ * tags, so encoding their raw bytes here would lose meaning.
+ * @type {CBOR_Writer<Uint8Array | ArrayBuffer | DataView>}
+ * @throws {TypeError} when `v` is not a Uint8Array, ArrayBuffer or DataView
+ */
+const w_bytes = (c, v) => {
+  v = _u8(v)
+  w_head(c, 2, v.byteLength)
+  c.buf(v)
+}
+
+const _utf8enc = /* @__PURE__ */ new TextEncoder()
+/**
+ * Text string (major type 3), UTF-8 encoded. Other values are converted to
+ * a string first.
+ * @type {CBOR_Writer<string>}
+ * @throws {TypeError} for lone surrogates, which UTF-8 cannot represent
+ */
+function w_text(c, v) {
+  v = ''+v // .toString()
+  let n = v.length, i0, k = 0, b
+  if (n < 64) { // short, so likely ASCII: faster than by TextEncoder
+    c.i = i0 = c.adv(n+2) // room for all of it, so that `i0` stays in this buffer
+    w_head(c, 3, n)
+    let i = c.adv(n), {u8} = c
+    while (k < n && (b = v.charCodeAt(k)) < 128) u8[i + k++] = b
+    if (k === n) return
+    c.i = i0 // is not: write it again
+  }
+  if (!v.isWellFormed()) _type_error() // expects well-formed UTF-16
+  let u8 = _utf8enc.encode(v)
+  w_head(c, 3, u8.length)
+  c.buf(u8, true)
+}
+
+/** @type {<T>(c: CBOR_WCursor, h: number, chunks: Iterable<T>, fn: CBOR_Writer<T>) => void} */
+const _ind = (c, h, chunks, fn) => {
+  w_byte(c, h)
+  for (let v of chunks) fn(c, v)
+  w_byte(c, h_brk)
+}
+
+/**
+ * Byte string of indefinite length, with each of `chunks` written by `w_bytes`: not split nor merged.
+ * Never chosen by `encode`. For chunks that are not all there yet, see docs/atoms.md.
+ *
+ *     encode_with(w_ind_bytes, [U8.of(1, 2), U8.of(3)])    // 5f 42 01 02 41 03 ff
+ *
+ * @type {CBOR_Writer<Iterable<Uint8Array | ArrayBuffer | DataView>>}
+ * @throws {TypeError} for a chunk that `w_bytes` rejects
+ */
+const w_ind_bytes = (c, chunks) => _ind(c, h_ind_bytes, chunks, w_bytes)
+
+/**
+ * Text string of indefinite length, with each of `chunks` written by `w_text`; otherwise
+ * as `w_ind_bytes`. A string is iterable, by character: give `[s]` for one chunk.
+ *
+ *     encode_with(w_ind_text, ['strea', 'ming'])           // 7f 65 .. 64 .. ff
+ *
+ * @type {CBOR_Writer<Iterable<string>>}
+ * @throws {TypeError} for a chunk with lone surrogates, so also when a surrogate pair is split
+ *   between two: each chunk must be valid UTF-8 on its own
+ */
+const w_ind_text = (c, chunks) => _ind(c, h_ind_text, chunks, w_text)
+
+
+//////////////////////////////////////////////////////
+// Arrays and Maps
+
+/**
+ * Definite-length array header (major type 4) for `n` items. Write exactly that many next.
+ * @type {(c: CBOR_WCursor, n: number) => void}
+ */
+const wh_arr = (c, n) => w_head(c, 4, n)
+
+/**
+ * Definite-length map header (major type 5) for `n` key/value pairs. Write exactly that many keys
+ * and values next, alternating.
+ * @type {(c: CBOR_WCursor, n: number) => void}
+ */
+const wh_map = (c, n) => w_head(c, 5, n)
+
+/**
+ * Definite-length array (major type 4): the header, then each item of `z` written by `fn`, which
+ * must write exactly one data item per call.
+ *
+ *     w_array(c, [1, 2, 3], w_int)            // 83 01 02 03
+ *     w_array(c, new Set(['a']), w_text)      // 81 61 61
  *
  * @template T
- * @param {readonly T[] | ReadonlySet<T>} z the items, in iteration order
- * @param {(v: T) => CBOR_Atom} fn item encoder
- * @returns {CBOR_Atom}
+ * @param {CBOR_WCursor} c
+ * @param {Iterable<T>} z the items, in iteration order
+ * @param {CBOR_Writer<T>} fn item writer
+ * @throws {TypeError} when `z` is not iterable, and when `fn` writes nothing
  */
-const array = (z, fn) => _array([...z].map(v => fn(v))) // only `v`, as `fn` may take more
+const w_array = (c, z, fn) => {
+  let list = Array.isArray(z) ? z : [...z], n = list.length
+  wh_arr(c, n)
+  for (let i = 0; i < n; i++) _item(c, fn, list[i]) // always `n`, even if `fn` changes `z`; faster than for-of
+}
 
 /**
  * One definite-length array (major type 4) of the items of every part of `list`, in order,
- * as `array` for one.
+ * as `w_array` for one.
  *
- *     array_list([[1, 2], new Set([3])], int)    // 83 01 02 03
+ *     w_array_list(c, [[1, 2], new Set([3])], w_int)    // 83 01 02 03
  *
  * @template T
+ * @param {CBOR_WCursor} c
  * @param {Iterable<Iterable<T>>} list
- * @param {(v: T) => CBOR_Atom} fn item encoder
- * @returns {CBOR_Atom}
+ * @param {CBOR_Writer<T>} fn item writer
  */
-const array_list = (list, fn) => array([...list].flatMap(z => [...z]), fn)
-
-
-//////////////////////////////////////////////////////
-// Maps
-
-/**
- * Definite-length map header (major type 5) for `z` key/value pairs, or
- * `z.length` (for a Map, `z.size`). Follow it with exactly that many keys and
- * values, alternating.
- * @param {number | {length: number} | {size: number}} z the count, or the entries to count
- * @returns {CBOR_Atom}
- */
-const h_map = z => mval(0xa0, 'number' === typeof z ? z : 
-  /** @type {any} */ (z).length ?? /** @type {any} */ (z).size)
+const w_array_list = (c, list, fn) => w_array(c, [...list].flatMap(z => [...z]), fn)
 
 /**
  * @template K, V
@@ -199,273 +416,113 @@ const h_map = z => mval(0xa0, 'number' === typeof z ? z :
  */
 
 /**
- * One map of the entries of every part of `list`: its header, then each key and value.
- * `in` throws TypeError for null, and anything but an object.
- * @type {(list: Iterable<any>, kfn: (k: any) => CBOR_Atom, vfn: (v: any) => CBOR_Atom) => CBOR_Atom}
- */
-const _map = (list, kfn, vfn) => {
-  let k, v, n = 0, /** @type {CBOR_Atom[]} */ res = [0] // replaced by the header, once counted
-  for (let z of list)
-    if (Symbol.iterator in z) for ([k, v] of z) n++, res.push(kfn(k), vfn(v))
-    else for (k of Object.keys(z)) n++, res.push(kfn(k), vfn(z[k]))
-  res[0] = h_map(n)
-  return res
-}
-
-/**
- * Definite-length map (major type 5): the header plus, for each `[key, value]`
- * entry of `z`, `kfn(key)` then `vfn(value)`. Each must return exactly one data
- * item per call. Without `vfn`, `kfn` encodes both keys and values. Entries are
+ * Definite-length map (major type 5): the header, then, for each `[key, value]`
+ * entry of `z`, the key by `kfn` and the value by `vfn`. Each must write exactly one data
+ * item per call. Without `vfn`, `kfn` writes both keys and values. Entries are
  * written in iteration order; no sorting (by design, see "Map key order" in
  * docs/atoms.md) or duplicate-key check.
  *
- *     map(new Map([[1, 2]]), int)                   // a1 01 02
- *     map(new Map([[1, 'a']]), int, text)           // a1 01 61 61
- *     map({a: 1}, text, int)                        // a1 61 61 01
+ *     w_map(c, new Map([[1, 2]]), w_int)                   // a1 01 02
+ *     w_map(c, new Map([[1, 'a']]), w_int, w_text)         // a1 01 61 61
+ *     w_map(c, {a: 1}, w_text, w_int)                      // a1 61 61 01
  *
  * @template K, V
+ * @param {CBOR_WCursor} c
  * @param {CBOR_Entries<K, V>} z the entries: a Map, pairs, or an object, for its own
  *   enumerable string keys
- * @param {(k: K) => CBOR_Atom} kfn key encoder, and value encoder without `vfn`
- * @param {(v: V) => CBOR_Atom} [vfn] value encoder, by default `kfn`
- * @returns {CBOR_Atom}
- * @throws {TypeError} when `z` is not an object
+ * @param {CBOR_Writer<K>} kfn key writer, and value writer without `vfn`
+ * @param {CBOR_Writer<V>} [vfn] value writer, by default `kfn`
+ * @throws {TypeError} when `z` is not an object, has an entry that is not iterable, as a pair is, or
+ *   is a Map whose size changes meanwhile, and when
+ *   `kfn` or `vfn` writes nothing
  */
-const map = (z, kfn, vfn=/** @type {any} */ (kfn)) =>
-  _map([z], kfn, vfn)
+const w_map = (c, z, kfn, vfn=/** @type {any} */ (kfn)) => {
+  let pairs = Symbol.iterator in z // throws TypeError for null, and anything but an object
+  let /** @type {any} */ list = !pairs ? Object.keys(z) : z instanceof Map ? z : [.../** @type {any} */ (z)] // a Map as it is, for speed
+  let n = list.size ?? list.length
+  wh_map(c, n)
+  for (let e of list) {
+    if (!n--) _type_error() // added to the Map meanwhile
+    let [k, v] = pairs ? e : [e, /** @type {any} */ (z)[e]] // throws TypeError for what is no pair
+    _item(c, kfn, k)
+    _item(c, vfn, v)
+  }
+  if (n) _type_error() // removed from it
+}
 
 /**
  * One definite-length map (major type 5) of the entries of every part of `list`, in order, as
- * `map` for one.
+ * `w_map` for one.
  *
- *     map_list([{a: 1}, new Map([['b', 2]])], text, int)    // a2 61 61 01 61 62 02
+ *     w_map_list(c, [{a: 1}, new Map([['b', 2]])], w_text, w_int)    // a2 61 61 01 61 62 02
  *
  * Does not merge: a key that is in two parts is written twice, which is not valid CBOR. When
- * that may happen, merge them first: `map({...a, ...b}, text, fn)`.
+ * that may happen, merge them first: `w_map(c, {...a, ...b}, w_text, fn)`.
  *
  * @template K, V
+ * @param {CBOR_WCursor} c
  * @param {Iterable<CBOR_Entries<K, V>>} list
- * @param {(k: K) => CBOR_Atom} kfn key encoder, and value encoder without `vfn`
- * @param {(v: V) => CBOR_Atom} [vfn] value encoder, by default `kfn`
- * @returns {CBOR_Atom}
+ * @param {CBOR_Writer<K>} kfn key writer, and value writer without `vfn`
+ * @param {CBOR_Writer<V>} [vfn] value writer, by default `kfn`
  * @throws {TypeError} for a part that is not an object
  */
-const map_list = (list, kfn, vfn=/** @type {any} */ (kfn)) => _map(list, kfn, vfn)
-
-
-//////////////////////////////////////////////////////
-// Bytes and Strings support
-
-/**
- * Byte string (major type 2). No bytes are copied: the atom references the
- * bytes of `z` (an ArrayBuffer or DataView is wrapped in a Uint8Array view of
- * the same memory), so changes to `z` before serialization show up in the
- * output. Pass a copy, e.g. `z.slice()`, if you need a snapshot. Other typed
- * arrays are rejected: RFC 8746 gives them their own tags, so encoding their
- * raw bytes here would lose meaning.
- *
- * Gives an atom, header included. For a plain Uint8Array, without a header, see
- * `flat_bytes`, which serializes atoms, and `as_bytes`, which joins parts.
- * @param {Uint8Array | ArrayBuffer | DataView} z
- * @returns {CBOR_Atom}
- * @throws {TypeError} when `z` is not a Uint8Array, ArrayBuffer or DataView
- */
-const bytes = z => (z = _u8(z), [mval(0x40, z.byteLength), z])
-
-
-const _utf8enc = /* @__PURE__ */ new TextEncoder()
-/**
- * Text string (major type 3), UTF-8 encoded. Other values are converted to
- * a string first. Gives an atom; `as_text` in decoder_core.js gives a string, from chunks.
- * @param {string} v
- * @returns {CBOR_Atom}
- * @throws {TypeError} for lone surrogates, which UTF-8 cannot represent
- */
-function text(v) {
-  v = ''+v // .toString()
-  if (!v) return 0x60
-  if (1 === v.length && v < '\x80') return [0x61, v.charCodeAt(0)] // ASCII, faster than by TextEncoder
-  if (!v.isWellFormed()) throw new TypeError() // text() expects well-formed UTF-16
-  let z = _utf8enc.encode(v)
-  return [mval(0x60, z.byteLength), z]
-}
-
-// Strings of indefinite length, as the atoms to write in order: header, chunks, break
-/** @type {(chunks: Iterable<any>, hdr: CBOR_Byte, enc: (v: any) => CBOR_Atom) => Generator<CBOR_Atom, void, unknown>} */
-function * _iter(chunks, hdr, enc) {
-  yield hdr
-  for (let c of chunks) yield enc(c)
-  yield h_brk
-}
-
-/** @type {(chunks: AsyncIterable<any>, hdr: CBOR_Byte, enc: (v: any) => CBOR_Atom) => AsyncGenerator<CBOR_Atom, void, unknown>} */
-async function * _aiter(chunks, hdr, enc) {
-  yield hdr
-  for await (let c of chunks) yield enc(c)
-  yield h_brk
-}
-
-/** @type {(chunks: any, hdr: CBOR_Byte, enc: (v: any) => CBOR_Atom) => any} */
-const _indef = (chunks, hdr, enc) =>
-  (chunks[Symbol.asyncIterator] ? _aiter : _iter)(chunks, hdr, enc)
-
-/**
- * @template T
- * @typedef {{
- *   (chunks: AsyncIterable<T>): AsyncGenerator<CBOR_Atom, void, unknown>,
- *   (chunks: Iterable<T>): Generator<CBOR_Atom, void, unknown>,
- * }} CBOR_IndEncoder
- *   Yields the atoms of a string of indefinite length, as its chunks are taken: async when
- *   `chunks` is an async iterable, else sync.
- */
-
-/**
- * Byte string of indefinite length, with each of `chunks` written by `bytes`: not copied,
- * nor split or merged. Never chosen by `encode`. A generator of atoms, not an atom: spread
- * it to compose, or write each as it comes.
- *
- *     flat_bytes(...ind_bytes([U8.of(1, 2), U8.of(3)]))    // 5f 42 01 02 41 03 ff
- *     for await (let atom of ind_bytes(stream)) write(flat_bytes(atom))
- *
- * It throws TypeError, when it gets there, for a chunk that `bytes` rejects.
- * @type {CBOR_IndEncoder<Uint8Array | ArrayBuffer | DataView>}
- */
-const ind_bytes = chunks => _indef(chunks, h_ind_bytes, bytes)
-
-/**
- * Text string of indefinite length, with each of `chunks` written by `text`; otherwise
- * as `ind_bytes`. A string is iterable, by character: give `[s]` for one chunk.
- *
- *     flat_bytes(...ind_text(['strea', 'ming']))          // 7f 65 .. 64 .. ff
- *
- * It throws TypeError, when it gets there, for a chunk with lone surrogates, so also when
- * a surrogate pair is split between two: each chunk must be valid UTF-8 on its own.
- * @type {CBOR_IndEncoder<string>}
- */
-const ind_text = chunks => _indef(chunks, h_ind_text, text)
-
-//////////////////////////////////////////////////////
-// BigInt support
-
-/**
- * Integer (major type 0 or 1) from a BigInt in the 64-bit argument range.
- * For larger values, see `tag_bignum` in tags.js.
- * @param {bigint} v -2n**64n .. 2n**64n-1n
- * @returns {CBOR_Atom}
- * @throws {RangeError} outside the 64-bit argument range
- */
-const bigint = v => (v >= 0n) ? mbig(0, v) : mbig(32, -1n-v)
-
-/**
- * Major type header with argument `v`, a BigInt or a number, using the shortest width.
- * @param {number} m major type, pre-shifted (0x00, 0x20, ... 0xe0)
- * @param {number | bigint} v argument, 0 .. 2n**64n-1n; a number as for `mval`
- * @returns {CBOR_Atom}
- * @throws {RangeError} beyond the 64-bit argument range
- */
-function mbig(m, v) {
-  if (v > 0xffffffffffffffffn) throw new RangeError() // exceeds 64-bit CBOR argument
-  // `mval` needs a number up to 32 bits, and takes either above that
-  return mval(m, v <= 0xffffffffn ? Number(v) : /** @type {number} */ (v))
-}
-
-
-//////////////////////////////////////////////////////
-// Floating point numbers
-
-// The following constants are valid multi-point CBOR values. Functions, for a new array each time
-export const 
-  /** @type {(v?: unknown) => CBOR_Byte[]} */
-  neg_zero = v=>[0xfa,0x80,0,0,0],
-  /** @type {(v?: unknown) => CBOR_Byte[]} */
-  inf = v=>[0xfa,0x7f,0x80,0,0],
-  pos_inf = inf,
-  /** @type {(v?: unknown) => CBOR_Byte[]} */
-  neg_inf = v=>[0xfa,0xff,0x80,0,0],
-  /** @type {(v?: unknown) => CBOR_Byte[]} */
-  nan = v=>[0xfa,0x7f,0xc0,0,0];
-
-/**
- * Double-precision float (0xfb + 8 bytes).
- * @type {(v: number) => CBOR_Byte[]}
- */
-const f64 = v => _num8(0xfb, _dv8.setFloat64(0, v))
-
-/**
- * Single-precision float (0xfa + 4 bytes); rounds to nearest.
- * @type {(v: number) => CBOR_Byte[]}
- */
-const f32 = v => _num4(0xfa, _dv8.setFloat32(0, v))
-
-/**
- * Half-precision float (0xf9 + 2 bytes); rounds to nearest.
- * Requires `DataView.prototype.setFloat16` (ES2025).
- *
- * Policy: f16 is NEVER chosen automatically -- not by `float()`, nor by any
- * other atom in this library. It is emitted only when the caller asks for it
- * by calling `f16()` directly. This is a deliberate design decision, not a
- * missing optimization; do not "fix" `float()` to try f16 first.
- * @type {(v: number) => CBOR_Byte[]}
- */
-const f16 = v => (_dv8.setFloat16(0, v), [0xf9, _b8[0], _b8[1]])
-
-/**
- * Float as f32 when exactly representable, otherwise f64.
- * By design this never selects f16, even when f16 would be exact and shorter;
- * f16 is explicit-only (see `f16`).
- * @type {(v: number) => CBOR_Byte[]}
- */
-const float = v =>
-  (v === v && v !== Math.fround(v))
-    ? f64(v)  // needs 8-byte double
-    : f32(v); // needs 4-byte float; f16 is explicit only
-
-/**
- * Any JavaScript number, in its most natural CBOR form: a safe integer as
- * `int` (major type 0 or 1); -0 as `neg_zero()`, keeping its sign; anything
- * else -- fractions, unsafe integers, NaN, ±Infinity -- via `float()`, which
- * picks f32 when exact, else f64, and never f16.
- * @type {(v: number) => CBOR_Atom}
- */
-const number = v => Number.isSafeInteger(v)
-  ? (Object.is(v,-0) ? neg_zero() : int(v))
-  : float(v);
-
+const w_map_list = (c, list, kfn, vfn) =>
+  w_map(c, [...list].flatMap((/** @type {any} */ z) => Symbol.iterator in z ? [...z] : Object.entries(z)), kfn, vfn)
 
 
 //////////////////////////////////////////////////////
 // All together
 
 /**
- * `v` without a tag of its own, for the content of a tag that says what it is: a Map as `map`,
- * a Uint8Array as `bytes`, an array as `array`, and a plain object as a map with text keys.
+ * `v` without a tag of its own, for the content of a tag that says what it is: a Map by `w_map`,
+ * a Uint8Array by `w_bytes`, an array by `w_array`, and a plain object as a map with text keys.
  * Anything else is given to `fn`, and so is what is inside these.
  *
- *     [tag(1001), untagged({a: {}}, encode.enc)]    // d9 03e9 a1 61 61 a0, or d9 0113 a0 in it by encoder.js
+ *     w_tag(c, 1001); w_untagged(c, {a: {}}, encode.enc)    // d9 03e9 a1 61 61 a0, or d9 0113 a0 in it by encoder.js
  *
  * So encoders of your own for those four, in `obj_types` or for `object`, are not used for `v`
  * itself, but are for what is inside it. Nor is an entry of 0, so it does not refuse `v`. An
  * instance of a subclass of Map, Array or Uint8Array is written as its base class, even if the
- * subclass has its own entry: to use that, call `fn(v)` instead.
+ * subclass has its own entry: to use that, call `fn(c, v)` instead.
  *
- * As an entry for Object, `[Object, untagged]`, it writes plain objects without the tag that
+ * As an entry for Object, `[Object, w_untagged]`, it writes plain objects without the tag that
  * encoder.js has for them, at every level. Use it only inside a tag, or as an entry for those four. As the `object` handler
  * of `bind_encoder` it calls itself without end for any other class, such as a Set: a
- * RangeError, or a hang in engines with tail calls. As an entry for one, `[Set, untagged]`, it
+ * RangeError, or a hang in engines with tail calls. As an entry for one, `[Set, w_untagged]`, it
  * throws TypeError.
+ * @param {CBOR_WCursor} c
  * @param {any} v
- * @param {(v: any) => CBOR_Atom} fn encoder of what is inside `v`, or of any other `v`
- * @returns {CBOR_Atom}
+ * @param {CBOR_Writer} fn writes what is inside `v`, or any other `v`
  */
-const untagged = (v, fn) =>
-  v instanceof Map ? map(v, fn)
-  : v instanceof U8 ? bytes(v)
-  : Array.isArray(v) ? array(v, fn)
-  : _is_plain(v) ? map(v, text, fn)
-  : fn(v)
+const w_untagged = (c, v, fn) =>
+  v instanceof Map ? w_map(c, v, fn)
+  : v instanceof U8 ? w_bytes(c, v)
+  : Array.isArray(v) ? w_array(c, v, fn)
+  : _is_plain(v) ? w_map(c, v, w_text, fn)
+  : _item(c, fn, v)
+
+/**
+ * Any `Tag`, written again: its number, and its `body`, encoded by `fn`. Bad content is kept, and
+ * the `error` not written. What `encode` uses.
+ *
+ *     encode(decode(u8, {tag: z => z}))    // with all the tags of `u8`
+ *
+ * The content is written by `w_untagged`, without a tag of its own. So encoders of your own for a Map,
+ * array, Uint8Array or plain object are not used for `body` itself, only for what is inside it. And
+ * when `body` was converted from tag 259 or 275, directly inside this one, that tag is lost.
+ *
+ * @param {CBOR_WCursor} c
+ * @param {CBOR_Tag} v
+ * @param {CBOR_Writer} fn writes the content, as for `w_untagged`
+ * @throws {RangeError} for a tag number that `w_tag` or `w_bighead` rejects
+ */
+const tag_any = (c, {tag, body}, fn) => {
+  'bigint' === typeof tag ? w_bighead(c, 6, tag) : w_tag(c, tag)
+  w_untagged(c, body, fn)
+}
 
 /** @type {CBOR_ObjEncoder} */
-const _text_map = (o, fn) => map(o, text, fn)
+const _text_map = (c, o, fn) => w_map(c, o, w_text, fn)
 
 /**
  * Encode an object by class; the `object` handler of `by_typenames`, for encoders
@@ -473,183 +530,172 @@ const _text_map = (o, fn) => map(o, text, fn)
  *
  * Plain objects are maps of their own enumerable string keys (as
  * `Object.entries`), in that order: integer-like keys first, ascending, then
- * insertion order. An entry for Object in `_enc.obj_type_map` (from `obj_types`)
+ * insertion order. An entry for Object in `fn.obj_type_map` (from `obj_types`)
  * replaces that encoder, also for objects with a null prototype.
  *
  * Anything else uses the encoder of its nearest class there, following the prototype
  * chain, so a subclass is encoded as its base class unless it has its own entry. The
- * entry for Object is only for plain objects: a class without an entry is unsupported,
- * and yields undefined, which throws TypeError when flattened (see `flat_bytes`).
+ * entry for Object is only for plain objects: a class without an entry is unsupported.
  *
  * An object that is already being encoded, on the current path, is a cycle.
  * Shared (non-cyclic) references encode normally, once per occurrence.
+ * @param {CBOR_WCursor} c
  * @param {object} o
- * @param {CBOR_Enc} _enc encoder for nested values, as passed to handlers
- * @returns {CBOR_Atom}
- * @throws {TypeError} on a cycle
+ * @param {CBOR_Enc} fn encoder for nested values, as passed to handlers
+ * @throws {TypeError} on a cycle, and for an unsupported class
  */
-function obj(o, _enc) {
-  const {active, obj_type_map} = _enc,
+function w_obj(c, o, fn) {
+  const {active, obj_type_map} = fn,
     OBJ=Object, _protoOf=OBJ.getPrototypeOf // for minification
 
   // from the prototype, as `o.constructor` may be a key of the data
   let use, p = _protoOf(o), K = p?.constructor ?? OBJ
   if (K === OBJ) {
-    use = obj_type_map?.get(OBJ) ?? _text_map
+    use = obj_type_map.get(OBJ) ?? _text_map
   } else {
     // nearest class with an entry; 0 stops there, as unsupported
-    while (p && (K = p.constructor) !== OBJ && null == (use = obj_type_map?.get(K)))
+    while (p && (K = p.constructor) !== OBJ && null == (use = obj_type_map.get(K)))
       p = _protoOf(p)
   }
 
-  // cast: `flat_bytes` rejects undefined
-  if (!use) return /** @type {any} */ (undefined)
-
-  if (active.includes(o)) throw new TypeError() // cycle detected
+  if (!use || active.includes(o)) _type_error() // unsupported, or a cycle
+  let n = active.length
   try {
     active.push(o)
-    return use(o, _enc)
+    use(c, o, fn)
   } finally {
-    active.pop()
+    while (active.length > n) active.pop() // more than one if the stack was too full to do so before
   }
 }
 
 /**
- * @typedef {(o: any, fn: CBOR_Enc) => CBOR_Atom} CBOR_ObjEncoder
+ * @typedef {(c: CBOR_WCursor, o: any, fn: CBOR_Enc) => void} CBOR_ObjEncoder
  *   Encoder for the instances of one class, with `fn` encoding nested values.
  * @typedef {ReadonlyMap<Function, CBOR_ObjEncoder | 0>} CBOR_ObjTypeMap
- *   Encoders by class, as `obj` uses them; 0 makes a class unsupported.
+ *   Encoders by class, as `w_obj` uses them; 0 makes a class unsupported.
  * @typedef {readonly (readonly [Function, CBOR_ObjEncoder | 0])[]} CBOR_ObjTypePairs
  *   The entries of a `CBOR_ObjTypeMap`; later pairs replace earlier ones.
  *   Used as `obj_types` of a `CBOR_Proto`.
- * @typedef {((v: any) => CBOR_Atom) & {active: object[], obj_type_map: CBOR_ObjTypeMap}} CBOR_Enc
- *   Encoder for nested values, made by each call of an encoder: `active`
+ * @typedef {CBOR_Writer & {active: object[], obj_type_map: CBOR_ObjTypeMap}} CBOR_Enc
+ *   Encoder for any value, made by `bind_encoder`, and given to handlers for nested values: `active`
  *   has the objects on the current path, outermost first, and `obj_type_map` is made from the
  *   `obj_types` given to `bind_encoder`.
- * @typedef {(v: any, fn: CBOR_Enc) => CBOR_Atom} CBOR_TypeEncoder
+ * @typedef {(c: CBOR_WCursor, v: any, fn: CBOR_Enc) => void} CBOR_TypeEncoder
  *   Encoder for one `typeof` kind, with `fn` encoding nested values.
  * @typedef {'boolean' | 'number' | 'bigint' | 'string' | 'object' | 'function' | 'symbol' | 'undefined'} CBOR_Kind
  *   The possible results of `typeof`.
  * @typedef {{readonly [K in CBOR_Kind]?: CBOR_TypeEncoder} & {readonly obj_types?: CBOR_ObjTypePairs, __proto__?: object | null}} CBOR_Proto
- *   Encoders by kind, and by class for `obj`, as `bind_encoder` accepts; often
+ *   Encoders by kind, and by class for `w_obj`, as `bind_encoder` accepts; often
  *   written with `__proto__: by_typenames` to inherit the defaults.
- * @typedef {((v: unknown) => Uint8Array) & {enc: (v: unknown) => CBOR_Atom}} CBOR_Encoder
- *   Encodes a value as bytes, as made by `bind_encoder`. Its `enc` encodes a value
- *   as atoms, for composing into larger items, e.g. `[tag(n), encode.enc(v)]`.
+ */
+/**
+ * @template [R=Uint8Array]
+ * @typedef {((v: unknown) => R) & {enc: CBOR_Enc}} CBOR_Encoder
+ *   Encodes a value as bytes, as made by `bind_encoder`; or as what else its `encode_with` gives. Its `enc` writes a value at a cursor, as
+ *   part of a larger item, e.g. `w_tag(c, n); encode.enc(c, v)`.
  */
 
 /**
- * Encoders by class, for `obj`. Extend with a copy: `[...obj_types, [URL, tag_uri]]`.
- * Plain objects need no entry: `obj` writes a map with text keys, unless there is one for Object.
+ * Encoders by class, for `w_obj`. Extend with a copy: `[...obj_types, [URL, tag_uri]]`.
+ * Plain objects need no entry: `w_obj` writes a map with text keys, unless there is one for Object.
  * @type {CBOR_ObjTypePairs}
  */
 const obj_types = /* @__PURE__ */ [
-  [Simple, v => simple(v.simple)],
-  [Array, array],
-  [Map, map],
+  [Simple, (c, v) => w_simple(c, v.simple)],
+  [Array, w_array],
+  [Map, w_map],
   [Tag, tag_any],
-  [U8, bytes],
-  [AB, bytes],
-  [DataView, bytes],
-  [Set, array],
+  [U8, w_bytes],
+  [AB, w_bytes],
+  [DataView, w_bytes],
+  [Set, w_array],
 ];
 
 /**
  * Encoders by `typeof` value, each a `CBOR_TypeEncoder`, with a null
  * prototype. What `encode` uses, and the usual base for overrides
- * (`__proto__: by_typenames`). `obj_types` has the classes for `obj`. Kinds with no CBOR
- * form -- function, symbol -- encode as `v_undefined`, the same as undefined.
+ * (`__proto__: by_typenames`). `obj_types` has the classes for `w_obj`. Kinds with no CBOR
+ * form -- function, symbol -- are written as undefined.
  * @type {Readonly<Record<CBOR_Kind, CBOR_TypeEncoder> & {obj_types: CBOR_ObjTypePairs}>}
  */
 const by_typenames = /** @type {any} */ ({ // cast: TS reads `__proto__: null` as a property
   __proto__: null,
-  boolean: bool,
-  number,
-  bigint,
-  string: text,
-  object: obj,
+  boolean: w_bool,
+  number: w_number,
+  bigint: w_bigint,
+  string: w_text,
+  object: w_obj,
   obj_types,
-  function: undef,
-  symbol: undef,
-  undefined: undef,
+  function: w_undefined,
+  symbol: w_undefined,
+  undefined: w_undefined,
 });
 
 
 /**
- * Make an `encode` that uses the encoders of `proto`. Its `encode.enc` is the same
- * without the final serialization: `encode(v)` is `flat_bytes(encode.enc(v))`.
+ * Make an `encode` that uses the encoders of `proto`. Its `encode.enc` is the same as a writer, at
+ * a cursor: `encode(v)` is `encode_with(encode.enc, v)`, by the `encode_with` that is given. That may also be
+ * `encode_rope_with` of encoder_streams.js, for chunks. It has no default, which every bundle would keep.
  *
  * `proto` is the only source of encoders, so that bundles have just the ones
- * it names. Any other kind yields undefined, which throws TypeError when
- * flattened (see `flat_bytes`); null is always supported. Boxed primitives are
+ * it names. Any other kind throws TypeError; null is always supported. Boxed primitives are
  * unwrapped first.
  *
- *     let encode = bind_encoder({number: int, object: array})
+ *     let encode = bind_encoder({number: w_int, object: w_array}, encode_with)
  *     encode([1, 2])   // 82 01 02
  *
  * Inherit from `by_typenames`, directly or through other overrides, to keep the
  * defaults for everything else. Add classes with `obj_types`; handlers can
- * use `super`, e.g. `super.object(o, fn)`, to fall back:
+ * use `super`, e.g. `super.object(c, o, fn)`, to fall back:
  *
  *     let encode = bind_encoder({
  *       __proto__: by_typenames,
- *       obj_types: [...obj_types, [URL, o => [tag(32), text(o.href)]]],
- *     })
+ *       obj_types: [...obj_types, [URL, (c, o) => { w_tag(c, 32); w_text(c, o.href) }]],
+ *     }, encode_with)
  *
- * `obj_types` is read once, here; later changes to it have no effect. Each call
- * of `encode` or `encode.enc` makes its own `CBOR_Enc`, with an `active` array for
- * cycle detection, so calls are independent and reentrant, and nothing is left
- * over when one throws.
+ * An encoder must write exactly one item. Writing nothing throws TypeError; more than one, or only a
+ * header, is not noticed.
+ *
+ * `obj_types` is read once, here; later changes to it have no effect. Calls may be nested, and nothing
+ * is left over when one throws. An object that is being encoded is a cycle in a nested call too.
+ * @template R
  * @param {CBOR_Proto} proto encoders by `typeof` kind, and by class
- * @returns {CBOR_Encoder}
+ * @param {(w_fn: CBOR_Writer, v: unknown) => R} encode_with
+ * @returns {CBOR_Encoder<R>}
  */
-function bind_encoder(proto) {
-  let obj_type_map = new Map(proto.obj_types)
-  let encode = /** @type {CBOR_Encoder} */ (v => flat_bytes(enc(v)))
+function bind_encoder(proto, encode_with) {
+  /** @type {CBOR_Enc} */
+  const enc = (c, v) => {
+    if ('object' === typeof v) { // first, as most values are not
+      if (null === v) return w_null(c)
+      if (v instanceof Number || v instanceof String || v instanceof Boolean || v instanceof BigInt)
+        v = v.valueOf()
+    }
+    _item(c, /** @type {any} */ (proto[typeof v]), v, enc) // a kind missing from `proto` throws TypeError
+  }
+  enc.active = []
+  enc.obj_type_map = new Map(proto.obj_types)
+
+  const encode = /** @type {CBOR_Encoder<R>} */ (v => encode_with(enc, v))
   encode.enc = enc
   return encode
-
-  /**
-   * @param {unknown} v
-   * @returns {CBOR_Atom}
-   */
-  function enc(v) {
-    /** @type {object[]} */
-    _enc.active = []
-    _enc.obj_type_map = obj_type_map
-    return _enc(v)
-
-    /**
-     * @param {any} v
-     * @returns {CBOR_Atom}
-     */
-    function _enc(v) {
-      if ('object' === typeof v) { // first, as most values are not
-        if (null === v) return v_null
-        if (v instanceof Number || v instanceof String || v instanceof Boolean || v instanceof BigInt)
-          v = v.valueOf()
-      }
-      // cast: a kind missing from `proto` yields undefined, which `flat_bytes` rejects
-      return /** @type {CBOR_Atom} */ (proto[typeof v]?.(v, _enc))
-    }
-  }
 }
 
 /**
  * Encode any JavaScript value as CBOR bytes; a stand-in for `JSON.stringify`.
  * Uses the encoders of `by_typenames`; see `bind_encoder` to change them.
  *
- * `encode.enc` is the same without the final serialization, giving atoms for
- * composing into larger items, e.g. `[tag(n), encode.enc(v)]`.
+ * `encode.enc` is the same as a writer, for a value inside a larger item, e.g.
+ * `w_tag(c, n); encode.enc(c, v)`.
  *
  * - null: `f6`; true / false: `f5` / `f4`
  * - undefined, functions, symbols: `f7` (undefined), wherever they appear --
  *   so arrays keep their positions and objects keep their keys
- * - number: see `number` (int, else f32 or f64; -0, NaN, ±Infinity kept)
- * - bigint: `bigint` (int; RangeError beyond 64 bits)
+ * - number: see `w_number` (int, else f32 or f64; -0, NaN, ±Infinity kept)
+ * - bigint: `w_bigint` (int; RangeError beyond 64 bits)
  * - string: text string (UTF-8)
  * - Boolean, Number, String, BigInt objects: as their primitive value
- * - objects: see `obj` (arrays, Sets, Maps, bytes, plain objects, and each `Tag`
+ * - objects: see `w_obj` (arrays, Sets, Maps, bytes, plain objects, and each `Tag`
  *   and `Simple` that readers give)
  *
  * Instances of any other class throw, unless added to `obj_types` (see `bind_encoder`).
@@ -665,26 +711,29 @@ function bind_encoder(proto) {
  * @throws {TypeError} for a cyclic structure, a string with lone surrogates, or
  *   an unsupported class
  * @throws {RangeError} for a BigInt outside the 64-bit argument range, and a `Tag` or `Simple`
- *   with a number that `tag` or `simple` rejects
+ *   with a number that `w_tag` or `w_simple` rejects
  */
-const encode = /* @__PURE__ */ bind_encoder(by_typenames)
+const encode = /* @__PURE__ */ bind_encoder(by_typenames, encode_with)
 
 
 //////////////////////////////////////////////////////
 // Exports
 
 export {
-  mval, mbig,
-  int, bool, simple,
-  tag, tag_any,
-  h_arr, array, array_list,
-  h_map, map, map_list,
-  untagged,
-  bytes, text, ind_bytes, ind_text,
-  bigint,
-  float, f64, f32, f16,
-  number,
-  obj,
+  WCursor, encode_with,
+
+  w_byte, w_raw,
+  w_head, w_bighead,
+  w_int, w_bigint,
+  w_tag, tag_any,
+  w_bool, w_null, w_undefined, w_simple,
+  w_float, w_f64, w_f32, w_f16,
+  w_number,
+  w_bytes, w_text, w_ind_bytes, w_ind_text,
+  wh_arr, w_array, w_array_list,
+  wh_map, w_map, w_map_list,
+  w_untagged,
+  w_obj,
 
   by_typenames, obj_types,
   bind_encoder,

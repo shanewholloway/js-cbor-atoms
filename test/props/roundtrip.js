@@ -1,8 +1,9 @@
 // decode(encode(v)), against the `decoded` oracle for what JavaScript types
 // become: objects are Maps in tag 275, Sets are arrays in 258, small BigInts are numbers...
+import { cat, w } from '../cbor.js'
 import * as fc from 'fast-check'
 import { expect, equal, hex } from '../assert.js'
-import { encode, bind_encoder, by_typenames, obj_types, tag, map, array, bytes, tag_map, tag_text_map, text as cbor_text, flat_bytes, ind_bytes, ind_text } from '../../src/encoder.js'
+import { encode, bind_encoder, encode_with, by_typenames, obj_types, w_tag, w_map, w_array, w_bytes, tag_map, tag_text_map, w_text, w_ind_bytes, w_ind_text } from '../../src/encoder.js'
 import { rtag_bignum, tag_bignum, tag_self_describe, tag_cbor } from '../../src/tags.js'
 import { decode as decode_tags, decode_with, by_tag, lut_basic, lut_typed_array, r_any_std, r_ind_bytes, r_ind_text, Tag } from '../../src/decoder.js'
 import { encode as core_encode } from '../../src/encoder_core.js'
@@ -13,7 +14,7 @@ const decode = u8 => decode_with(r_any_std, u8)
 const r_chunks = r_any_std.with({text: z => z, bytes: z => z}) // strings of indefinite length as arrays of chunks
 
 /** `encode` and `decode` with BigInts of any size. */
-const encode_all = bind_encoder({ __proto__: by_typenames, bigint: tag_bignum })
+const encode_all = bind_encoder({ __proto__: by_typenames, bigint: tag_bignum }, encode_with)
 const decode_all = u8 => decode_tags(u8, { tag: by_tag(lut_basic, lut_typed_array, [[2, rtag_bignum], [3, rtag_bignum]]) })
 /** Lists of what `encode_all` writes with a tag, and byte strings. */
 const tagged = fc.array(fc.oneof(
@@ -21,8 +22,8 @@ const tagged = fc.array(fc.oneof(
   fc.float32Array(), fc.int16Array(), fc.bigInt64Array(), fc.uint8Array()))
 
 const json = fc.jsonValue()
-const encode_text_maps = bind_encoder({ __proto__: by_typenames, obj_types: [...obj_types, [Map, tag_text_map]] })
-const encode_maps = bind_encoder({ __proto__: by_typenames, obj_types: [...obj_types, [Map, tag_map]] })
+const encode_text_maps = bind_encoder({ __proto__: by_typenames, obj_types: [...obj_types, [Map, tag_text_map]] }, encode_with)
+const encode_maps = bind_encoder({ __proto__: by_typenames, obj_types: [...obj_types, [Map, tag_map]] }, encode_with)
 
 export const values = {
   'any JavaScript value': prop(js_value, v => expect(decode(encode(v)), decoded(v))),
@@ -30,18 +31,18 @@ export const values = {
     expect(decode_all(encode_all(z)), z)),
   'JSON values are the same': prop(json, v => expect(decode_tags(encode(v)), v)),
   'tag_self_describe and tag_cbor keep the item': prop(js_value, v => {
-    expect(decode(flat_bytes(tag_self_describe(encode.enc(v)))), new Tag(55799, decoded(v)))
-    const { tag: n, body: item } = decode(flat_bytes(tag_cbor(encode(v))))
+    expect(decode(w(tag_self_describe, v, encode.enc)), new Tag(55799, decoded(v)))
+    const { tag: n, body: item } = decode(w(tag_cbor, encode(v)))
     equal(n, 24)
     expect(decode(item), decoded(v))
   }),
   'ind_bytes: bytes in any chunks': prop(fc.array(fc.uint8Array(), { maxLength: 8 }), chunks => {
-    const u8 = flat_bytes(...ind_bytes(chunks))
+    const u8 = w(w_ind_bytes, chunks)
     expect(decode_with(r_chunks, u8), chunks)
     expect(decode_with(c => [...r_ind_bytes(c)], u8), chunks)
   }),
   'ind_text: text in any chunks': prop(fc.array(text, { maxLength: 8 }), chunks => {
-    const u8 = flat_bytes(...ind_text(chunks))
+    const u8 = w(w_ind_text, chunks)
     expect(decode_with(r_chunks, u8), chunks)
     expect(decode_with(c => [...r_ind_text(c)], u8), chunks)
   }),
@@ -50,8 +51,8 @@ export const values = {
 // An encoder that marks each Map, plain object, array and Uint8Array with a tag
 const MARK = { map: 60001, object: 60002, array: 60003, bytes: 60004 }
 const encode_marked = bind_encoder({ __proto__: by_typenames, obj_types: [...obj_types,
-  [Map, (v, fn) => [tag(MARK.map), map(v, fn)]], [Object, (v, fn) => [tag(MARK.object), map(v, cbor_text, fn)]],
-  [Array, (v, fn) => [tag(MARK.array), array(v, fn)]], [Uint8Array, v => [tag(MARK.bytes), bytes(v)]]] })
+  [Map, (c, v, fn) => { w_tag(c, MARK.map); w_map(c, v, fn) }], [Object, (c, v, fn) => { w_tag(c, MARK.object); w_map(c, v, w_text, fn) }],
+  [Array, (c, v, fn) => { w_tag(c, MARK.array); w_array(c, v, fn) }], [Uint8Array, (c, v) => { w_tag(c, MARK.bytes); w_bytes(c, v) }]] }, encode_with)
 
 /** Items with tags, as `(marks, in_tag) => number[]`: `marks` has the tag for each kind, but not directly in a tag. */
 const taggable = fc.letrec(tie => {

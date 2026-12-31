@@ -1,14 +1,15 @@
-import { U8, _type_error, Tag, as_obj } from './codec_common.js'
-import { mval, mbig, int, float, bytes, text, array, map } from './encoder_core.js'
+import { U8, _type_error, _item, Tag, as_obj } from './codec_common.js'
+import { w_head, w_bigint, w_int, w_number, w_bytes, w_text, w_array, w_map } from './encoder_core.js'
 import { decode_with, iter_decode_with, r_any_std } from './decoder_core.js'
 
-/** @import { CBOR_Atom, CBOR_Entries } from './encoder_core.js' */
+/** @import { CBOR_WCursor, CBOR_Writer, CBOR_Entries } from './encoder_core.js' */
 /** @import { CBOR_TagError } from './decoder_core.js' */
 
-// Common tags, with the encoder and the decoder of each together. `tag_x(v)` gives the
-// atom of a tag and its content. `rtag_x(content, n)` is the reverse, for content that was
-// already read: only `rtag_bignum` and `rtag_typed_array` need `n`, the tag number. So the
-// same decoder serves data of a known shape, and of any shape:
+// Common tags, with the encoder and the decoder of each together. `tag_x(c, v)` writes a tag and
+// its content at a cursor, as the writers of encoder_core.js do: `encode_with(tag_uri, v)`.
+// `rtag_x(content, n)` is the reverse, for content that was already read: only `rtag_bignum` and
+// `rtag_typed_array` need `n`, the tag number. So the same decoder serves data of a known shape, and
+// of any shape:
 //
 //     r_tag(c, 32); rtag_uri(r_text(c))
 //     r_any_std.with({tag: by_tag([[0, rtag_dt_str], [32, rtag_uri]])})(c)
@@ -48,17 +49,18 @@ const _need_text = v => 'string' === typeof v ? v : _type_error()
  * Tag 0: standard date/time string (RFC 3339), e.g. `2013-03-21T20:04:00Z`.
  * A Date is written with `toISOString()` (millisecond precision, UTC); a
  * string is written as-is, unchecked.
+ * @param {CBOR_WCursor} c
  * @param {Date | string} v
- * @returns {CBOR_Atom}
  * @throws {RangeError} for an invalid Date, or one outside the years 0000..9999
  *   (UTC), which RFC 3339 cannot represent
  */
-function tag_dt_str(v) {
+function tag_dt_str(c, v) {
   if (v instanceof Date) {
     v = v.toISOString()
-    if (v.length > 24) throw new RangeError() // RFC 3339 has no expanded years, e.g. +010000
+    if (v.length > 24) _range_error() // RFC 3339 has no expanded years, e.g. +010000
   }
-  return [0xc0, text(v)]
+  w_head(c, 6, 0)
+  w_text(c, v)
 }
 
 const _rfc3339 = /^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d{1,3})\d*)?(Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/
@@ -87,14 +89,15 @@ function rtag_dt_str(v) {
  * Tag 1: epoch-based date/time, in seconds. A Date is converted from its
  * millisecond time value. Whole seconds are written as an integer, fractional
  * seconds with `float()` (f32 when exact, else f64).
+ * @param {CBOR_WCursor} c
  * @param {Date | number} v Date, or seconds since 1970-01-01T00:00Z
- * @returns {CBOR_Atom}
  * @throws {RangeError} for an invalid Date or a non-finite number
  */
-function tag_dt_epoch(v) {
+function tag_dt_epoch(c, v) {
   if (v instanceof Date) v = v.getTime() / 1000
-  if (!Number.isFinite(v)) throw new RangeError() // tag_dt_epoch() expects a finite time
-  return [0xc1, Number.isSafeInteger(v) ? int(v) : float(v)]
+  if (!Number.isFinite(v)) _range_error() // tag_dt_epoch() expects a finite time
+  w_head(c, 6, 1)
+  w_number(c, v)
 }
 
 /**
@@ -142,13 +145,17 @@ const _iso_date = v => v instanceof Temporal.PlainDate ? v.withCalendar('iso8601
  * The compact form; see `tag_date_str` for the readable one. A calendar other than ISO is not
  * kept. Requires `Temporal`.
  *
- *     tag_date_epoch(Temporal.PlainDate.from('1980-12-08'))    // d8 64 19 0f 9a
+ *     encode_with(tag_date_epoch, Temporal.PlainDate.from('1980-12-08'))    // d8 64 19 0f 9a
  *
+ * @param {CBOR_WCursor} c
  * @param {CBOR_PlainDate} v
- * @returns {CBOR_Atom}
  * @throws {TypeError} for anything else, such as a Date
  */
-const tag_date_epoch = v => [0xd8, 100, int(_iso_date(v).since('1970-01-01').days)]
+const tag_date_epoch = (c, v) => {
+  let {days} = _iso_date(v).since('1970-01-01')
+  w_head(c, 6, 100)
+  w_int(c, days)
+}
 
 /**
  * Date from the content of tag 100: days since 1970-01-01, as an integer. Requires `Temporal`.
@@ -168,18 +175,19 @@ function rtag_date_epoch(v) {
  * Tag 1004: a date without a time, as an RFC 3339 full-date string, e.g. `1980-12-08`. A
  * PlainDate requires `Temporal`, and a calendar other than ISO is not kept; a string is
  * written as-is, unchecked.
+ * @param {CBOR_WCursor} c
  * @param {CBOR_PlainDate | string} v
- * @returns {CBOR_Atom}
  * @throws {TypeError} for anything else, such as a Date
  * @throws {RangeError} for a PlainDate outside the years 0000..9999, which RFC 3339 cannot
  *   represent
  */
-function tag_date_str(v) {
+function tag_date_str(c, v) {
   if ('string' !== typeof v) {
     v = _iso_date(v).toString()
-    if (v.length > 10) throw new RangeError() // RFC 3339 has no expanded years, e.g. +010000
+    if (v.length > 10) _range_error() // RFC 3339 has no expanded years, e.g. +010000
   }
-  return [0xd9, 3, 0xec, text(v)]
+  w_head(c, 6, 1004)
+  w_text(c, v)
 }
 
 /**
@@ -204,32 +212,25 @@ const rtag_date_str = v => /^\d{4}-\d\d-\d\d$/.test(_need_text(v))
  * a tag. This is the preferred serialization of RFC 8949 §3.4.3; so when reading, expect
  * either form.
  *
- *     tag_bignum(5n)         // 05
- *     tag_bignum(2n**64n)    // c2 49 01 00 00 00 00 00 00 00 00
+ *     encode_with(tag_bignum, 5n)         // 05
+ *     encode_with(tag_bignum, 2n**64n)    // c2 49 01 00 00 00 00 00 00 00 00
  *
  * `encode` throws for those beyond 64 bits. To have it write them so, add the encoder:
- * `bind_encoder({__proto__: by_typenames, bigint: tag_bignum})`.
+ * `bind_encoder({__proto__: by_typenames, bigint: tag_bignum}, encode_with)`.
  *
  * The content of the tag is the big-endian bytes, without leading zeros, of the value for
  * tag 2, and of -1n - value for tag 3. The tagged form requires `Uint8Array.fromHex`.
+ * @param {CBOR_WCursor} c
  * @param {bigint} v
- * @returns {CBOR_Atom}
  */
-function tag_bignum(v) {
-  let tag = 0xc2 // tag 2: unsigned bignum
-  if (v < 0n) {
-    v = -1n-v
-    if (v <= 0xffffffffffffffffn)
-      return mbig(32, v)
-    tag = 0xc3
-  } else if (v <= 0xffffffffffffffffn) {
-    return mbig(0,v)
-  }
+function tag_bignum(c, v) {
+  let n = v < 0n ? -1n-v : v
+  if (n <= 0xffffffffffffffffn) return w_bigint(c, v)
 
   // big-endian magnitude bytes, no leading zeros
-  let h = v.toString(16)
-  let z = U8.fromHex(h.length & 1 ? '0'+h : h)
-  return [tag, mval(0x40, z.length), z]
+  let h = n.toString(16)
+  w_head(c, 6, v < 0n ? 3 : 2)
+  w_bytes(c, U8.fromHex(h.length & 1 ? '0'+h : h))
 }
 
 /**
@@ -255,13 +256,16 @@ function rtag_bignum(v, n) {
 
 /**
  * Tag 24: encoded CBOR data item, wrapped in a byte string. Takes the bytes of
- * one serialized item, unchecked, e.g. `tag_cbor(encode(v))`; serialize atoms
- * with `flat_bytes` first. The bytes are not copied, as with `bytes`.
+ * one serialized item, unchecked: `tag_cbor(c, encode(v))`, or `encode_with` for what
+ * a writer of your own writes.
+ * @param {CBOR_WCursor} c
  * @param {Uint8Array | ArrayBuffer} v the serialized item to embed
- * @returns {CBOR_Atom}
- * @throws {TypeError} for anything else, such as other atoms
+ * @throws {TypeError} for anything else
  */
-const tag_cbor = v => [0xd8, 24, bytes(v)]
+const tag_cbor = (c, v) => {
+  w_head(c, 6, 24)
+  w_bytes(c, v)
+}
 
 /**
  * The one item embedded in the content of tag 24, decoded, with the values that `r_any_std`
@@ -290,13 +294,16 @@ function rtag_cbor(v) {
 
 /**
  * Tag 63: encoded CBOR sequence, wrapped in a byte string. As `tag_cbor`, but for any number
- * of serialized items, one after the other, also none. Takes their bytes, unchecked and not
- * copied, e.g. `tag_cbor_seq(as_bytes(list.map(v => encode(v))))`.
+ * of serialized items, one after the other, also none. Takes their bytes, unchecked, e.g.
+ * `tag_cbor_seq(c, as_bytes(list.map(v => encode(v))))`.
+ * @param {CBOR_WCursor} c
  * @param {Uint8Array | ArrayBuffer} v the serialized items to embed
- * @returns {CBOR_Atom}
- * @throws {TypeError} for anything else, such as other atoms
+ * @throws {TypeError} for anything else
  */
-const tag_cbor_seq = v => [0xd8, 63, bytes(v)]
+const tag_cbor_seq = (c, v) => {
+  w_head(c, 6, 63)
+  w_bytes(c, v)
+}
 
 /**
  * The items embedded in the content of tag 63, decoded, as an array. As `rtag_cbor`: with the
@@ -318,20 +325,23 @@ const rtag_cbor_seq = v => [...iter_decode_with(r_any_std, _need_bytes(v))]
 // Tag 258: sets
 
 /**
- * Tag 258: mathematical finite set, as an array of its items, each encoded by `fn`, as for
- * `array`. In iteration order, not sorted. Any other iterable is written the same, unchecked,
+ * Tag 258: mathematical finite set, as an array of its items, each written by `fn`, as for
+ * `w_array`. In iteration order, not sorted. Any other iterable is written the same, unchecked,
  * though duplicates are not valid.
  *
- *     tag_set(new Set([1, 2]), int)    // d9 01 02 82 01 02
+ *     tag_set(c, new Set([1, 2]), w_int)    // d9 01 02 82 01 02
  *
  * `encode` of encoder.js writes a Set with it, by `[Set, tag_set]` in its `obj_types`. For an array
- * without the tag, add `[Set, array]`, or use `encode` of encoder_core.js.
+ * without the tag, add `[Set, w_array]`, or use `encode` of encoder_core.js.
  * @template T
+ * @param {CBOR_WCursor} c
  * @param {ReadonlySet<T>} v
- * @param {(v: T) => CBOR_Atom} fn item encoder
- * @returns {CBOR_Atom}
+ * @param {CBOR_Writer<T>} fn item writer
  */
-const tag_set = (v, fn) => [0xd9, 1, 2, array(v, fn)]
+const tag_set = (c, v, fn) => {
+  w_head(c, 6, 258)
+  w_array(c, v, fn)
+}
 
 /**
  * Set from the content of tag 258, an array. Items that JavaScript can't tell apart, such as
@@ -349,22 +359,25 @@ const rtag_set = v => Array.isArray(v) ? new Set(v) : _type_error()
 // Tag 259: maps with keys of any type
 
 /**
- * Tag 259: a map that is a Map, with keys of any type, and not an object. Takes what `map` does:
- * without `vfn`, `kfn` encodes both keys and values.
+ * Tag 259: a map that is a Map, with keys of any type, and not an object. Takes what `w_map` does:
+ * without `vfn`, `kfn` writes both keys and values.
  *
- *     tag_map(new Map([[1, 'a']]), int, text)    // d9 01 03 a1 01 61 61
+ *     tag_map(c, new Map([[1, 'a']]), w_int, w_text)    // d9 01 03 a1 01 61 61
  *
  * For other decoders, which may take a map for an object. Those of this library give a Map for any
  * map without a tag, so `encode` writes a Map without this one. To have it, add to `obj_types`:
  * `[Map, tag_map]`.
  * @template K, V
- * @param {CBOR_Entries<K, V>} v the entries, as for `map`
- * @param {(k: K) => CBOR_Atom} kfn key encoder, and value encoder without `vfn`
- * @param {(v: V) => CBOR_Atom} [vfn] value encoder, by default `kfn`
- * @returns {CBOR_Atom}
+ * @param {CBOR_WCursor} c
+ * @param {CBOR_Entries<K, V>} v the entries, as for `w_map`
+ * @param {CBOR_Writer<K>} kfn key writer, and value writer without `vfn`
+ * @param {CBOR_Writer<V>} [vfn] value writer, by default `kfn`
  * @throws {TypeError} when `v` is not an object
  */
-const tag_map = (v, kfn, vfn) => [0xd9, 1, 3, map(v, kfn, vfn)]
+const tag_map = (c, v, kfn, vfn) => {
+  w_head(c, 6, 259)
+  w_map(c, v, kfn, vfn)
+}
 
 /**
  * The content of tag 259, a Map, as readers give: the same one, not a copy, so with its `dups`
@@ -381,23 +394,26 @@ const rtag_map = v => v instanceof Map ? v : _type_error()
 // Tag 275: maps with only text keys
 
 /**
- * Tag 275: map with only text keys, each value encoded by `fn`, as for `map`. It tells a
+ * Tag 275: map with only text keys, each value written by `fn`, as for `w_map`. It tells a
  * decoder up front that the map can be an object. Keys are not checked, but converted by
- * `text`: 1 becomes '1', even if '1' is a key too, which is not valid.
+ * `w_text`: 1 becomes '1', even if '1' is a key too, which is not valid.
  *
- *     tag_text_map({a: 1}, int)    // d9 01 13 a1 61 61 01
+ *     tag_text_map(c, {a: 1}, w_int)    // d9 01 13 a1 61 61 01
  *
  * `encode` of encoder.js writes plain objects with it, by `[Object, tag_text_map]` in its
  * `obj_types`, but a Map as a map, without the tag. When all of yours have only text keys, add
  * `[Map, tag_text_map]`; for keys of any type, see `tag_map`. For plain objects without the tag, add
- * `[Object, untagged]`, or use `encode` of encoder_core.js.
+ * `[Object, w_untagged]`, or use `encode` of encoder_core.js.
  * @template V
- * @param {CBOR_Entries<any, V>} v the entries, as for `map`
- * @param {(v: V) => CBOR_Atom} fn value encoder
- * @returns {CBOR_Atom}
+ * @param {CBOR_WCursor} c
+ * @param {CBOR_Entries<any, V>} v the entries, as for `w_map`
+ * @param {CBOR_Writer<V>} fn value writer
  * @throws {TypeError} when `v` is not an object, or a key is a symbol, or has lone surrogates
  */
-const tag_text_map = (v, fn) => [0xd9, 1, 19, map(v, text, fn)]
+const tag_text_map = (c, v, fn) => {
+  w_head(c, 6, 275)
+  w_map(c, v, w_text, fn)
+}
 
 /**
  * Object from the content of tag 275, a Map, as readers give. As `as_obj`, so integer-like keys
@@ -419,11 +435,20 @@ function rtag_text_map(v) {
 
 /**
  * Tag 55799: self-described CBOR. Prefixes `d9 d9 f7`, which marks the bytes
- * as CBOR without changing the meaning of the wrapped item.
- * @param {CBOR_Atom} v
- * @returns {CBOR_Atom}
+ * as CBOR without changing the meaning of `v`, which is written by `fn`.
+ *
+ *     tag_self_describe(c, {a: 1}, encode.enc)
+ *
+ * @template T
+ * @param {CBOR_WCursor} c
+ * @param {T} v
+ * @param {CBOR_Writer<T>} fn
+ * @throws {TypeError} when `fn` writes nothing
  */
-const tag_self_describe = v => [0xd9, 0xd9, 0xf7, v]
+const tag_self_describe = (c, v, fn) => {
+  w_head(c, 6, 55799)
+  _item(c, fn, v)
+}
 
 /**
  * The content of tag 55799, as it is: the tag only marks it as CBOR. Any item, already
@@ -441,10 +466,13 @@ const rtag_self_describe = v => v
 /**
  * Tag 32: URI (RFC 3986), as a text string. Accepts a URL or a string; the
  * string is written as-is, unchecked.
+ * @param {CBOR_WCursor} c
  * @param {URL | string} v
- * @returns {CBOR_Atom}
  */
-const tag_uri = v => [0xd8, 32, text(''+v)]
+const tag_uri = (c, v) => {
+  w_head(c, 6, 32)
+  w_text(c, ''+v)
+}
 
 /**
  * URL from the content of tag 32, as `new URL` parses it: normalized, so its `href` may
@@ -462,14 +490,16 @@ const rtag_uri = v => new URL(_need_text(v)) // which takes an array, and anythi
 /**
  * Tag 37: UUID (RFC 9562), as its 16 bytes. Takes the usual text of 36 characters, in either
  * case, e.g. from `randomUUID()`. Requires `Uint8Array.fromHex`.
+ * @param {CBOR_WCursor} c
  * @param {string} v
- * @returns {CBOR_Atom}
  * @throws {TypeError} when `v` is not a string
  * @throws {RangeError} for any other string, also with braces or `urn:uuid:`
  */
-const tag_uuid = v => /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i.test(_need_text(v))
-  ? [0xd8, 37, bytes(U8.fromHex(v.replaceAll('-', '')))]
-  : _range_error()
+const tag_uuid = (c, v) => {
+  if (!/^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i.test(_need_text(v))) _range_error()
+  w_head(c, 6, 37)
+  w_bytes(c, U8.fromHex(v.replaceAll('-', '')))
+}
 
 /**
  * UUID from the content of tag 37, as lowercase text. Any 16 bytes: the version and variant
@@ -490,35 +520,44 @@ const rtag_uuid = v => 16 === _need_bytes(v).length
 
 /**
  * Tag 21: bytes that a converter to JSON should write as base64url, without padding. They are
- * written as bytes, not copied, as with `bytes`.
+ * written as bytes.
  *
- *     tag_base64url(Uint8Array.of(1, 2))    // d5 42 01 02
+ *     tag_base64url(c, Uint8Array.of(1, 2))    // d5 42 01 02
  *
  * The tag may also be around another item, for all the byte strings in it: write that as
- * `[tag(21), array(list, bytes)]`. For text that is base64url already, see `tag_base64url_text`.
+ * `w_tag(c, 21); w_array(c, list, w_bytes)`. For text that is base64url already, see `tag_base64url_text`.
+ * @param {CBOR_WCursor} c
  * @param {Uint8Array | ArrayBuffer | DataView} v
- * @returns {CBOR_Atom}
  * @throws {TypeError} for anything else, also for a string
  */
-const tag_base64url = v => [0xd5, bytes(v)]
+const tag_base64url = (c, v) => {
+  w_head(c, 6, 21)
+  w_bytes(c, v)
+}
 
 /**
  * Tag 22: as `tag_base64url`, but expected as base64, with padding. For text that is base64
  * already, see `tag_base64_text`.
+ * @param {CBOR_WCursor} c
  * @param {Uint8Array | ArrayBuffer | DataView} v
- * @returns {CBOR_Atom}
  * @throws {TypeError} for anything else, also for a string
  */
-const tag_base64 = v => [0xd6, bytes(v)]
+const tag_base64 = (c, v) => {
+  w_head(c, 6, 22)
+  w_bytes(c, v)
+}
 
 /**
  * Tag 23: as `tag_base64url`, but expected as base16, which is uppercase hex. There is no tag
  * for text that is hex already.
+ * @param {CBOR_WCursor} c
  * @param {Uint8Array | ArrayBuffer | DataView} v
- * @returns {CBOR_Atom}
  * @throws {TypeError} for anything else, also for a string
  */
-const tag_base16 = v => [0xd7, bytes(v)]
+const tag_base16 = (c, v) => {
+  w_head(c, 6, 23)
+  w_bytes(c, v)
+}
 
 const _b64url = /** @type {const} */ ({alphabet: 'base64url', omitPadding: true})
 
@@ -557,10 +596,13 @@ const rtag_base16 = v => _need_bytes(v).toHex().toUpperCase()
 /**
  * Tag 33: text that is base64url already, without padding. Written as-is, unchecked. To write
  * bytes, `tag_base64url` is smaller.
+ * @param {CBOR_WCursor} c
  * @param {string} v
- * @returns {CBOR_Atom}
  */
-const tag_base64url_text = v => [0xd8, 33, text(v)]
+const tag_base64url_text = (c, v) => {
+  w_head(c, 6, 33)
+  w_text(c, v)
+}
 
 /**
  * Bytes from the content of tag 33: base64url, as `Uint8Array.fromBase64` reads it, which this
@@ -578,10 +620,13 @@ const rtag_base64url_text = v => U8.fromBase64(v, _b64url)
 /**
  * Tag 34: text that is base64 already, with padding. Written as-is, unchecked. To write bytes,
  * `tag_base64` is smaller.
+ * @param {CBOR_WCursor} c
  * @param {string} v
- * @returns {CBOR_Atom}
  */
-const tag_base64_text = v => [0xd8, 34, text(v)]
+const tag_base64_text = (c, v) => {
+  w_head(c, 6, 34)
+  w_text(c, v)
+}
 
 /**
  * Bytes from the content of tag 34: base64, otherwise as `rtag_base64url_text`. Here it is
@@ -600,13 +645,13 @@ const rtag_base64_text = v => U8.fromBase64(v)
 /**
  * RFC 8746 typed array (tags 64..87, except 76 and the f128 tags 83, 87):
  * a byte string holding the elements in host byte order, tagged with their
- * element type and endianness. No bytes are copied, as with `bytes`.
+ * element type and endianness.
  * Float16Array is supported where the runtime provides it.
+ * @param {CBOR_WCursor} c
  * @param {ArrayBufferView} v any TypedArray (not DataView)
- * @returns {CBOR_Atom}
  * @throws {TypeError} when `v` is not a TypedArray
  */
-function tag_typed_array(v) {
+function tag_typed_array(c, v) {
   // Tag bits (RFC 8746 §2.1): 0b010_f_s_e_ll -- float, signed, little-endian, length
   let t = /** @type {Record<string, number>} */ ({
       Uint8Array: 64, Uint16Array: 65, Uint32Array: 66, BigUint64Array: 67,
@@ -614,12 +659,13 @@ function tag_typed_array(v) {
       Int8Array: 72, Int16Array: 73, Int32Array: 74, BigInt64Array: 75,
       Float16Array: 80, Float32Array: 81, Float64Array: 82,
     })[/** @type {any} */ (v)?.[Symbol.toStringTag]]
-  if (!t) throw new TypeError() // tag_typed_array() expects a TypedArray
+  if (!t) _type_error() // tag_typed_array() expects a TypedArray
 
   let z = /** @type {Uint8Array} */ (v)
   if (z.BYTES_PER_ELEMENT > 1 && 1 === new U8(Uint16Array.of(1).buffer)[0])
     t |= 4 // little-endian host
-  return [0xd8, t, mval(0x40, z.byteLength), new U8(z.buffer, z.byteOffset, z.byteLength)]
+  w_head(c, 6, t)
+  w_bytes(c, new U8(z.buffer, z.byteOffset, z.byteLength))
 }
 
 /**

@@ -1,9 +1,9 @@
-import { _u8, _type_error, I } from '../codec_common.js'
-import { flat_bytes, array, map, text, bytes, number } from '../encoder_core.js'
+import { _u8, _type_error } from '../codec_common.js'
+import { encode_with, w_head, w_array, w_map, w_text, w_bytes, w_number, w_raw } from '../encoder_core.js'
 import { cbor_cursor, r_tag, decode_with, r_any_std } from '../decoder_core.js'
 import { _label, cose_value, has_dups } from './cose_common.js'
 
-/** @import { CBOR_Atom } from '../encoder_core.js' */
+/** @import { CBOR_WCursor, CBOR_Writer } from '../encoder_core.js' */
 /** @import { COSE_Bytes } from './cose_common.js' */
 
 // CBOR Web Tokens, RFC 8392: a map of claims, as the content of a COSE_Sign1, COSE_Mac0 or
@@ -75,6 +75,9 @@ const _value = (name, v) =>
   : _NAMES.indexOf(name) < 3 ? _text(v)
   : _seconds(name, v)
 
+/** @type {CBOR_Writer<string[]>} */
+const _w_texts = (c, v) => w_array(c, v, w_text)
+
 /** @type {(z: [any, any][]) => Map<any, any>} */
 function _unique(z) {
   let m = new Map(z)
@@ -85,7 +88,7 @@ function _unique(z) {
  * Encodes claims, as the payload for `cose_sign1`, `cose_mac0` or `cose_encrypt0`. Types
  * are checked as `cwt_claims` does, but not whether the values make sense.
  * @param {CWT_NewClaims} claims `others` must not have the labels of claims with a name, 1 to 7
- * @param {(v: any) => CBOR_Atom} [fn] encoder for the values of `others`; the default is only for
+ * @param {CBOR_Writer} [fn] writer for the values of `others`; the default is only for
  *   bytes, text and integers. For any value, use `encode.enc` of encoder_core.js
  * @returns {Uint8Array}
  * @throws {TypeError} for a claim or label of the wrong type, undefined included
@@ -99,17 +102,17 @@ function cwt_payload(claims, fn=cose_value) {
   if (null === named.exp) delete named.exp
   for (let name in named) if (!_NAMES.includes(name)) _refuse('unknown name: use its label, in others')
 
-  let /** @type {[number | string, CBOR_Atom][]} */ z = []
+  let /** @type {[number | string, [CBOR_Writer, any]][]} */ z = []
   _NAMES.forEach((name, i) => {
     if (!(name in named)) return
     let v = _value(name, named[name])
-    z.push([i+1, 'cti' === name ? bytes(v) : Array.isArray(v) ? array(v, text) : 'string' === typeof v ? text(v) : number(v)])
+    z.push([i+1, ['cti' === name ? w_bytes : Array.isArray(v) ? _w_texts : 'string' === typeof v ? w_text : w_number, v]])
   })
   for (let [k, v] of _unique([...others])) {
     if ('number' === typeof k && _NAMES[k-1]) _refuse('label of a claim that has a name')
-    z.push([k, fn(v)])
+    z.push([k, [fn, v]])
   }
-  return flat_bytes(map(z, _label, I))
+  return encode_with(c => w_map(c, z, _label, (c, [fn, v]) => fn(c, v)))
 }
 
 /**
@@ -169,10 +172,14 @@ function cwt_claims(verified, options={}) {
  * Tag 61 around a token, which marks it as a CWT where that is not known otherwise. The token must
  * have its own tag, as RFC 8392 §6 requires: `cose_sign1`, `cose_mac0` and
  * `cose_encrypt0` write it.
- * @param {CBOR_Atom} token
- * @returns {CBOR_Atom}
+ * @param {CBOR_WCursor} c
+ * @param {COSE_Bytes} token
+ * @throws {TypeError} when `token` is not bytes
  */
-const tag_cwt = token => [0xd8, 61, token]
+const tag_cwt = (c, token) => {
+  w_head(c, 6, 61)
+  w_raw(c, token)
+}
 
 /**
  * The token inside tag 61, as a view of `u8`, for `cose_verify1`, `cose_verify_mac0` or

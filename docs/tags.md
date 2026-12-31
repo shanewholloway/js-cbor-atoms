@@ -6,46 +6,47 @@ the ones you import end up in your bundle:
 
 | tag | encoder | takes | decoder | gives |
 |---|---|---|---|---|
-| 0 | `tag_dt_str(v)` | `Date` or string | `rtag_dt_str(text)` | `Date` |
-| 1 | `tag_dt_epoch(v)` | `Date` or number, in seconds | `rtag_dt_epoch(number)` | `Date` |
-| 2, 3 | `tag_bignum(v)` | `BigInt`; [untagged](#bignums) when it fits 64 bits | `rtag_bignum(bytes, n)` | `BigInt` |
-| 21 | `tag_base64url(v)` | [bytes](#base64-and-base16), as a `Uint8Array`, `ArrayBuffer` or `DataView` | `rtag_base64url(bytes)` | base64url text, without padding |
-| 22 | `tag_base64(v)` | the same | `rtag_base64(bytes)` | base64 text, with padding |
-| 23 | `tag_base16(v)` | the same | `rtag_base16(bytes)` | hex, in uppercase |
-| 24 | `tag_cbor(u8)` | an encoded item, as a `Uint8Array` or `ArrayBuffer` | `rtag_cbor(bytes)` | the item, decoded |
-| 32 | `tag_uri(v)` | `URL` or string | `rtag_uri(text)` | `URL` |
-| 33 | `tag_base64url_text(text)` | text that is base64url already | `rtag_base64url_text(text)` | `Uint8Array` |
-| 34 | `tag_base64_text(text)` | text that is base64 already | `rtag_base64_text(text)` | `Uint8Array` |
-| 37 | `tag_uuid(text)` | UUID, as text | `rtag_uuid(bytes)` | the text, in lowercase |
-| 63 | `tag_cbor_seq(u8)` | any number of encoded items, as a `Uint8Array` or `ArrayBuffer` | `rtag_cbor_seq(bytes)` | array of the items, decoded |
-| 64 to 86 | `tag_typed_array(v)` | typed array | `rtag_typed_array(bytes, n)` | typed array |
-| 100 | `tag_date_epoch(v)` | `Temporal.PlainDate` | `rtag_date_epoch(number)` | `Temporal.PlainDate` |
-| 258 | `tag_set(v, fn)` | `Set`, and an encoder for its items | `rtag_set(array)` | `Set` |
-| 259 | `tag_map(v, kfn, vfn)` | `Map`, pairs or object, and encoders for the keys and the values | `rtag_map(map)` | the same `Map` |
-| 275 | `tag_text_map(v, fn)` | object, `Map` or pairs, and an encoder for the values | `rtag_text_map(map)` | object |
-| 1004 | `tag_date_str(v)` | `Temporal.PlainDate` or string | `rtag_date_str(text)` | `Temporal.PlainDate` |
-| 55799 | `tag_self_describe(atom)` | any item, marked as CBOR | `rtag_self_describe` | the item, as it is |
+| 0 | `tag_dt_str(c, v)` | `Date` or string | `rtag_dt_str(text)` | `Date` |
+| 1 | `tag_dt_epoch(c, v)` | `Date` or number, in seconds | `rtag_dt_epoch(number)` | `Date` |
+| 2, 3 | `tag_bignum(c, v)` | `BigInt`; [untagged](#bignums) when it fits 64 bits | `rtag_bignum(bytes, n)` | `BigInt` |
+| 21 | `tag_base64url(c, v)` | [bytes](#base64-and-base16), as a `Uint8Array`, `ArrayBuffer` or `DataView` | `rtag_base64url(bytes)` | base64url text, without padding |
+| 22 | `tag_base64(c, v)` | the same | `rtag_base64(bytes)` | base64 text, with padding |
+| 23 | `tag_base16(c, v)` | the same | `rtag_base16(bytes)` | hex, in uppercase |
+| 24 | `tag_cbor(c, u8)` | an encoded item, as a `Uint8Array` or `ArrayBuffer` | `rtag_cbor(bytes)` | the item, decoded |
+| 32 | `tag_uri(c, v)` | `URL` or string | `rtag_uri(text)` | `URL` |
+| 33 | `tag_base64url_text(c, text)` | text that is base64url already | `rtag_base64url_text(text)` | `Uint8Array` |
+| 34 | `tag_base64_text(c, text)` | text that is base64 already | `rtag_base64_text(text)` | `Uint8Array` |
+| 37 | `tag_uuid(c, text)` | UUID, as text | `rtag_uuid(bytes)` | the text, in lowercase |
+| 63 | `tag_cbor_seq(c, u8)` | any number of encoded items, as a `Uint8Array` or `ArrayBuffer` | `rtag_cbor_seq(bytes)` | array of the items, decoded |
+| 64 to 86 | `tag_typed_array(c, v)` | typed array | `rtag_typed_array(bytes, n)` | typed array |
+| 100 | `tag_date_epoch(c, v)` | `Temporal.PlainDate` | `rtag_date_epoch(number)` | `Temporal.PlainDate` |
+| 258 | `tag_set(c, v, fn)` | `Set`, and an encoder for its items | `rtag_set(array)` | `Set` |
+| 259 | `tag_map(c, v, kfn, vfn)` | `Map`, pairs or object, and encoders for the keys and the values | `rtag_map(map)` | the same `Map` |
+| 275 | `tag_text_map(c, v, fn)` | object, `Map` or pairs, and an encoder for the values | `rtag_text_map(map)` | object |
+| 1004 | `tag_date_str(c, v)` | `Temporal.PlainDate` or string | `rtag_date_str(text)` | `Temporal.PlainDate` |
+| 55799 | `tag_self_describe(c, v, fn)` | any value, and an encoder for it: marked as CBOR | `rtag_self_describe` | the item, as it is |
 
-Encoders return atoms, so finish with `flat_bytes`. The common tags are those that `decode` converts: 0, 1,
-32, 64 to 86, 258, 259 and 275. `cbor-atoms/encoder.js` exports the encoders of those too, and
+Encoders are [atoms](./atoms.md), which write at a cursor, so use them with `encode_with`:
+`encode_with(tag_uri, url)`. The common tags are those that `decode` converts: 0, 1, 32, 64 to 86, 258,
+259 and 275. `cbor-atoms/encoder.js` exports the encoders of those too, and
 `cbor-atoms/decoder.js` the decoders, with `by_tag`, `lut_basic` and `lut_typed_array`. Import all others
 from `cbor-atoms/tags.js`.
 
 Tags 17 and 18, for authenticated and signed messages, and 61, for tokens, have modules of their
 own: see [COSE](./cose.md).
 
-For any other tag, write the header with `tag(n)`, followed by the content. `n` is a whole number or a
-`BigInt`, from 0 to 2^64 - 1, and any other throws `RangeError`.
+For any other tag, write the header with `w_tag(c, n)`, followed by the content. `n` is a whole number, and any
+other throws `RangeError`. Above 2^53 - 1, use a `BigInt` and `w_bighead(c, 6, n)`.
 [`generic_object.js`](../examples/generic_object.js) does so for tag 27, which holds an object of a class of your own, by name: it writes them with an encoder, and
 reads them with a decoder that builds only the types on its list.
 
 When the content may be an object, `encode.enc` of `encoder.js` would give it [tag 275](#maps-with-text-keys). For an
-encoder of your own, `untagged` writes the content without a tag, and what is inside it by `fn`:
+encoder of your own, `w_untagged` writes the content without a tag, and what is inside it by `fn`:
 
 ```js
-import { tag, untagged } from 'cbor-atoms/encoder.js'
+import { w_tag, w_untagged } from 'cbor-atoms/encoder.js'
 
-const tag_time = (v, fn) => [tag(1001), untagged(v, fn)]   // for a Map or an object
+const tag_time = (c, v, fn) => { w_tag(c, 1001); w_untagged(c, v, fn) }   // for a Map or an object
 ```
 
 See [The content of a tag](./encoding.md#the-content-of-a-tag).
@@ -58,11 +59,11 @@ moves past it. The `rtag_*` decoders don't use the cursor: they convert content 
 have already read. So use one after the other:
 
 ```js
-import { flat_bytes } from 'cbor-atoms/encoder_core.js'
+import { encode_with } from 'cbor-atoms/encoder_core.js'
 import { cbor_cursor, r_tag, r_text } from 'cbor-atoms/decoder_core.js'
 import { tag_uri, rtag_uri } from 'cbor-atoms/tags.js'
 
-let c = cbor_cursor(flat_bytes(tag_uri('http://a.example/')))
+let c = cbor_cursor(encode_with(tag_uri, 'http://a.example/'))
 r_tag(c, 32)          // 32; any other tag throws
 rtag_uri(r_text(c))   // URL http://a.example/
 ```
@@ -71,11 +72,11 @@ Every decoder can be given the tag number as `n`, but only `rtag_bignum` and
 `rtag_typed_array` need it, as they are for several tags:
 
 ```js
-import { flat_bytes } from 'cbor-atoms/encoder_core.js'
+import { encode_with } from 'cbor-atoms/encoder_core.js'
 import { cbor_cursor, r_tag, r_bytes } from 'cbor-atoms/decoder_core.js'
 import { tag_typed_array, rtag_typed_array } from 'cbor-atoms/tags.js'
 
-let c = cbor_cursor(flat_bytes(tag_typed_array(Float32Array.of(1.5))))
+let c = cbor_cursor(encode_with(tag_typed_array, Float32Array.of(1.5)))
 let n = r_tag(c)                  // 85, or 81 on a big-endian host
 rtag_typed_array(r_bytes(c), n)   // Float32Array [1.5]
 ```
@@ -139,12 +140,13 @@ a `Tag` too, convert that first. For a tag without a decoder, it gives the `Tag`
 those, as for tag 55799, which only marks its content as CBOR:
 
 ```js
-import { encode, flat_bytes } from 'cbor-atoms/encoder.js'
+import { encode, encode_with } from 'cbor-atoms/encoder.js'
 import { decode, Tag } from 'cbor-atoms/decoder.js'
 import { tag_self_describe } from 'cbor-atoms/tags.js'
 
-let v = decode(flat_bytes(tag_self_describe(encode.enc({a: 1}))))   // Tag {tag: 55799, body: {a: 1}}
-if (v instanceof Tag && 55799 === v.tag) v = v.body                 // {a: 1}
+let u8 = encode_with(c => tag_self_describe(c, {a: 1}, encode.enc))
+let v = decode(u8)                                     // Tag {tag: 55799, body: {a: 1}}
+if (v instanceof Tag && 55799 === v.tag) v = v.body    // {a: 1}
 ```
 
 Don't convert all levels of input that you don't trust in a loop. With `lut_byte_encodings`, tags 21 to
@@ -210,13 +212,13 @@ which are alike but for the form, as tags 0 and 1 are: 100 is compact, a number 
 1970-01-01, and 1004 readable, a string:
 
 ```js
-import { flat_bytes } from 'cbor-atoms/encoder_core.js'
+import { encode_with } from 'cbor-atoms/encoder_core.js'
 import { tag_date_epoch, tag_date_str, rtag_date_epoch } from 'cbor-atoms/tags.js'
 
 let day = Temporal.PlainDate.from('1980-12-08')
-flat_bytes(tag_date_epoch(day))   // d8 64 19 0f 9a
-flat_bytes(tag_date_str(day))     // d9 03 ec 6a 31 39 38 30 ..
-rtag_date_epoch(3994)             // Temporal.PlainDate 1980-12-08
+encode_with(tag_date_epoch, day)   // d8 64 19 0f 9a
+encode_with(tag_date_str, day)     // d9 03 ec 6a 31 39 38 30 ..
+rtag_date_epoch(3994)              // Temporal.PlainDate 1980-12-08
 ```
 
 - They need [`Temporal`][], which is newer than the rest of what this library uses. So they are not
@@ -235,21 +237,21 @@ rtag_date_epoch(3994)             // Temporal.PlainDate 1980-12-08
 to 2^64 - 1, is written as a plain integer, as RFC 8949 prefers:
 
 ```js
-import { flat_bytes } from 'cbor-atoms/encoder_core.js'
+import { encode_with } from 'cbor-atoms/encoder_core.js'
 import { tag_bignum } from 'cbor-atoms/tags.js'
 
-flat_bytes(tag_bignum(5n))         // 05
-flat_bytes(tag_bignum(2n ** 64n))  // c2 49 01 00 00 00 00 00 00 00 00
+encode_with(tag_bignum, 5n)         // 05
+encode_with(tag_bignum, 2n ** 64n)  // c2 49 01 00 00 00 00 00 00 00 00
 ```
 
 `encode` throws `RangeError` for a value beyond 64 bits. To have it write those with a tag, make one with
 `tag_bignum`:
 
 ```js
-import { bind_encoder, by_typenames } from 'cbor-atoms/encoder.js'
+import { bind_encoder, encode_with, by_typenames } from 'cbor-atoms/encoder.js'
 import { tag_bignum } from 'cbor-atoms/tags.js'
 
-const encode = bind_encoder({ __proto__: by_typenames, bigint: tag_bignum })
+const encode = bind_encoder({ __proto__: by_typenames, bigint: tag_bignum }, encode_with)
 
 encode([2n ** 64n])   // 81 c2 49 01 00 00 00 00 00 00 00 00
 ```
@@ -264,7 +266,7 @@ import { rtag_bignum } from 'cbor-atoms/tags.js'
 const r_mine = r_any.with({
   tag: by_tag(lut_basic, lut_typed_array, [[2, rtag_bignum], [3, rtag_bignum]]),
 })
-decode_with(r_mine, flat_bytes(tag_bignum(2n ** 64n)))   // 18446744073709551616n
+decode_with(r_mine, encode_with(tag_bignum, 2n ** 64n))   // 18446744073709551616n
 ```
 
 `rtag_bignum` accepts leading zeros and empty bytes, which is 0.
@@ -282,14 +284,14 @@ Tags inside the embedded item are a `Tag`, not converted. To convert them too, d
 same reader:
 
 ```js
-import { encode, flat_bytes } from 'cbor-atoms/encoder.js'
+import { encode, encode_with } from 'cbor-atoms/encoder.js'
 import { decode_with, r_any, by_tag, lut_basic } from 'cbor-atoms/decoder.js'
 import { tag_cbor } from 'cbor-atoms/tags.js'
 
 const r_mine = r_any.with({
   tag: by_tag(lut_basic, [[24, u8 => decode_with(r_mine, u8)]]),
 })
-decode_with(r_mine, flat_bytes(tag_cbor(encode(new Date(0)))))   // 1970-01-01T00:00:00.000Z
+decode_with(r_mine, encode_with(tag_cbor, encode(new Date(0))))   // 1970-01-01T00:00:00.000Z
 ```
 
 CBOR that is malformed in there is [bad content](#bad-content) of the tag, so the `Tag` stays, with its
@@ -302,11 +304,11 @@ Tag 63 is the same for a [CBOR sequence][RFC 8742]: any number of items, one aft
 none. `tag_cbor_seq` takes their bytes, joined, and `rtag_cbor_seq` gives an array:
 
 ```js
-import { encode, as_bytes, flat_bytes } from 'cbor-atoms/encoder.js'
+import { encode, as_bytes, encode_with } from 'cbor-atoms/encoder.js'
 import { tag_cbor_seq, rtag_cbor_seq } from 'cbor-atoms/tags.js'
 
 let u8 = as_bytes([1, 'a'].map(v => encode(v)))   // 01 61 61
-flat_bytes(tag_cbor_seq(u8))                      // d8 3f 43 01 61 61
+encode_with(tag_cbor_seq, u8)                     // d8 3f 43 01 61 61
 rtag_cbor_seq(u8)                                 // [1, 'a']
 ```
 
@@ -327,17 +329,17 @@ decode(u8)                             // Set {'a', 'b'}
 ```
 
 Where the other side expects an array, use `encode` of `encoder_core.js`, which writes no tags. Or, to
-keep the other tags of `encoder.js`, add an entry with `array`:
+keep the other tags of `encoder.js`, add an entry with `w_array`:
 
 ```js
-import { array, bind_encoder, by_typenames, obj_types } from 'cbor-atoms/encoder.js'
+import { w_array, bind_encoder, encode_with, by_typenames, obj_types } from 'cbor-atoms/encoder.js'
 
-const encode = bind_encoder({ __proto__: by_typenames, obj_types: [...obj_types, [Set, array]] })
+const encode = bind_encoder({ __proto__: by_typenames, obj_types: [...obj_types, [Set, w_array]] }, encode_with)
 
 encode(new Set(['a', 'b']))   // 82 61 61 61 62
 ```
 
-When you know the shape, give the encoder of the items, as for `array`: `tag_set(v, int)`.
+When you know the shape, give the encoder of the items, as for `w_array`: `tag_set(c, v, w_int)`.
 Any other iterable than a `Set` is written unchecked, with any duplicates.
 
 Items that JavaScript can't tell apart, such as duplicates, which are not valid, or 1 and the float
@@ -358,17 +360,17 @@ tag, and plain objects have a [tag of their own](#maps-with-text-keys).
 To always write it, add `tag_map` to your encoder:
 
 ```js
-import { bind_encoder, by_typenames, obj_types, tag_map } from 'cbor-atoms/encoder.js'
+import { bind_encoder, encode_with, by_typenames, obj_types, tag_map } from 'cbor-atoms/encoder.js'
 import { decode } from 'cbor-atoms/decoder.js'
 
-const encode = bind_encoder({ __proto__: by_typenames, obj_types: [...obj_types, [Map, tag_map]] })
+const encode = bind_encoder({ __proto__: by_typenames, obj_types: [...obj_types, [Map, tag_map]] }, encode_with)
 
 let u8 = encode(new Map([['a', 1]]))   // d9 01 03 a1 61 61 01
 decode(u8)                             // Map {'a' => 1}
 ```
 
-When you know the shape, give the encoders of the keys and the values, as for `map`:
-`tag_map(v, int, text)`, or `tag_map(v, int)` when one is for both.
+When you know the shape, give the encoders of the keys and the values, as for `w_map`:
+`tag_map(c, v, w_int, w_text)`, or `tag_map(c, v, w_int)` when one is for both.
 
 `rtag_map` gives the `Map` that the reader built, with its [`dups`](./decoding.md#duplicate-keys) when a
 key is repeated, and throws `TypeError` for anything else.
@@ -389,7 +391,7 @@ decode(u8)                // {a: 1}
 
 Only the map in the tag is converted: the maps inside it are a `Map`, unless they have the tag too.
 
-When you know the shape, give the encoder of the values: `tag_text_map(v, int)`. It takes what `map`
+When you know the shape, give the encoder of the values: `tag_text_map(c, v, w_int)`. It takes what `w_map`
 takes, and converts keys to text rather than check them. So 1 becomes `'1'`, and is written twice
 if `'1'` is a key too, which is not valid.
 
@@ -409,10 +411,10 @@ need the exact text, for example to compare it, use that instead. A relative ref
 `tag_uuid` turns the 36 characters of a UUID into its 16 bytes, and `rtag_uuid` turns them back:
 
 ```js
-import { flat_bytes } from 'cbor-atoms/encoder_core.js'
+import { encode_with } from 'cbor-atoms/encoder_core.js'
 import { tag_uuid } from 'cbor-atoms/tags.js'
 
-flat_bytes(tag_uuid('f81d4fae-7dec-11d0-a765-00a0c91e6bf6'))   // d8 25 50 f8 1d 4f ae ..
+encode_with(tag_uuid, 'f81d4fae-7dec-11d0-a765-00a0c91e6bf6')   // d8 25 50 f8 1d 4f ae ..
 ```
 
 Both throw `RangeError` for any other form or length. Uppercase is accepted, but comes back as
@@ -432,25 +434,25 @@ Bytes have no form of their own in JSON, so they are written there as text. Thes
 - Tags 33 and 34 are for text that is base64url or base64 already.
 
 ```js
-import { flat_bytes } from 'cbor-atoms/encoder_core.js'
+import { encode_with } from 'cbor-atoms/encoder_core.js'
 import { decode_with, r_any, by_tag, lut_basic } from 'cbor-atoms/decoder.js'
 import { lut_byte_encodings, tag_base64url, tag_base64url_text } from 'cbor-atoms/tags.js'
 
 const r_mine = r_any.with({ tag: by_tag(lut_basic, lut_byte_encodings) })
 
-let u8 = flat_bytes(tag_base64url(Uint8Array.of(1, 2)))   // d5 42 01 02
-decode_with(r_mine, u8)                                   // 'AQI'
+let u8 = encode_with(tag_base64url, Uint8Array.of(1, 2))   // d5 42 01 02
+decode_with(r_mine, u8)                                    // 'AQI'
 
-u8 = flat_bytes(tag_base64url_text('AQI'))                // d8 21 63 41 51 49
-decode_with(r_mine, u8)                                   // Uint8Array [1, 2]
+u8 = encode_with(tag_base64url_text, 'AQI')                // d8 21 63 41 51 49
+decode_with(r_mine, u8)                                    // Uint8Array [1, 2]
 ```
 
 The decoders are not in `lut_basic`, so `decode` leaves these tags as they are: add
 `lut_byte_encodings`, as here.
 
 Tags 21, 22 and 23 may be around any item, and are then for all the byte strings in it, except those
-in another of these tags. To write that, use the header of the tag: `[tag(21), array(list, bytes)]`,
-with `tag`, `array` and `bytes` of `encoder_core.js`. But the decoders only take a byte string: they
+in another of these tags. To write that, use the header of the tag: `w_tag(c, 21); w_array(c, list, w_bytes)`,
+with the atoms of `encoder_core.js`. But the decoders only take a byte string: they
 don't look inside arrays or maps. Those are left as the `body` of the `Tag`, with a `TypeError` as its
 `error`.
 
@@ -469,8 +471,7 @@ one character, and padding of the wrong length.
 
 ## Typed arrays
 
-These are the tags of [RFC 8746][]. `tag_typed_array` writes the bytes in the order of the host,
-without copying them. `rtag_typed_array` reads either order. Tag 68 gives a `Uint8ClampedArray`.
+These are the tags of [RFC 8746][]. `tag_typed_array` writes the bytes in the order of the host. `rtag_typed_array` reads either order. Tag 68 gives a `Uint8ClampedArray`.
 
 The result may share memory with the input, as [byte strings](./decoding.md#tags) do, so do not change
 the input while you use it. Arrays with elements of one byte always do. Those with wider elements are
