@@ -1,1 +1,1 @@
-export { encode, decode } from '../../src/index.js'
+export { encode, decode } from 'cbor-atoms'

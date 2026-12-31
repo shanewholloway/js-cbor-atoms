@@ -62,8 +62,9 @@ const results = {
   date: new Date().toISOString(), quick: opt.quick,
   machine: {cpu: os.cpus()[0].model, os: `${os.type()} ${os.release()} ${os.arch()}`, load: os.loadavg()[0], cpus: opt.cpus},
   versions: {
-    'cbor-atoms': git('rev-parse', '--short', 'HEAD') + (git('status', '--porcelain', '../src') && ', with changes'),
-    ...Object.fromEntries(Object.keys(dependencies).map(name => [name, version_of(name)])),
+    'cbor-atoms': process.env.CBOR_ATOMS_VERSION // from docker.js, as its image has no git
+      ?? git('rev-parse', '--short', 'HEAD') + (git('status', '--porcelain', '--untracked-files=all', '../src', '../package.json') && ', with changes'),
+    ...Object.fromEntries(Object.keys(dependencies).filter(name => 'cbor-atoms' !== name).map(name => [name, version_of(name)])),
   },
   libs, sets, runtimes: {},
   sizes, code,

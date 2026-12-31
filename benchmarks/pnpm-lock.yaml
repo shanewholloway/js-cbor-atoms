@@ -14,6 +14,9 @@ importers:
       cbor:
         specifier: 11.0.1
         version: 11.0.1
+      cbor-atoms:
+        specifier: link:..
+        version: link:..
       cbor-codec:
         specifier: 0.9.8
         version: 0.9.8

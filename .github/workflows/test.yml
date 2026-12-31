@@ -29,6 +29,7 @@ jobs:
           - { name: Properties (Bun), task: 'test:props:bun' }
           - { name: Tree-shaking, task: 'test:shake' }
           - { name: Types, task: 'test:types' }
+          - { name: Package, task: 'test:pack' }
     steps:
       - uses: actions/checkout@v7
       - uses: jdx/mise-action@v5

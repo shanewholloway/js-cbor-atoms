@@ -13,6 +13,7 @@ mise run test:quick   # the same without the slow tests, in about a second
 mise run test:cose    # one group: test:encode, test:decode, test:streams or test:cose
 mise run test:props   # property-based tests (fast-check) on node, deno, bun
 mise run test:shake   # tree-shaking: contents and size of pointed imports, on bun
+mise run test:pack    # the package: installs it in an empty project, and tries every entry on node, deno, bun
 mise run test:all     # plain, node:test, deno, bun, properties, tree-shaking, type check
 ```
 

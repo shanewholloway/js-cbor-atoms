@@ -26,6 +26,7 @@ warn('mode', a.quick ? 'quick' : 'full', b.quick ? 'quick' : 'full')
 warn('CPU', a.machine.cpu, b.machine.cpu)
 warn('--cpus', a.machine.cpus, b.machine.cpus)
 for (let name of Object.keys(a.versions)) if ('cbor-atoms' !== name) warn(name, a.versions[name], b.versions[name])
+console.log(`run at ${a.date} and ${b.date}`)
 console.log(`cbor-atoms: ${a.versions['cbor-atoms']} to ${b.versions['cbor-atoms']}; load average ${[a, b].map(r => r.machine.load.toFixed(1)).join(' and ')}`)
 
 for (let [runtime, {version, libs}] of Object.entries(a.runtimes)) {

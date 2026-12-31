@@ -1,5 +1,5 @@
-import { encode } from '../../src/encoder_core.js'
-import { decode_with, r_any_std } from '../../src/decoder_core.js'
+import { encode } from 'cbor-atoms/encoder_core.js'
+import { decode_with, r_any_std } from 'cbor-atoms/decoder_core.js'
 
 export { encode }
 export const decode = u8 => decode_with(r_any_std, u8)

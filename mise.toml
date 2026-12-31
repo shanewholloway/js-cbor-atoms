@@ -107,6 +107,10 @@ run = [
   "bun check --lib es2025,dom types/*.d.ts types/cose/*.d.ts",
 ]
 
+[tasks."test:pack"]
+description = "Pack the library, install that in an empty project, and try every entry of it on node, bun and deno, with types"
+run = "node scripts/test-pack.mjs"
+
 [tasks."test:all"]
 description = "Run unit tests across every runtime, and check types"
 depends = ["test", "test:node", "test:deno", "test:bun", "test:props", "test:shake", "test:types"]
@@ -130,6 +134,11 @@ description = "The same, roughly, for a few libraries and data sets, in under a 
 depends = ["bench:deps"]
 dir = "{{config_root}}/benchmarks"
 run = "node run.js --quick"
+
+[tasks."bench:docker"]
+description = "Run the benchmarks on other machines, by contexts of Docker, with the packed library; options as for bench, and --box, --ref"
+dir = "{{config_root}}/benchmarks"
+run = "node docker.js"
 
 [tasks."bench:compare"]
 description = "Show what changed between two runs, given their --out folders"

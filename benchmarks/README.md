@@ -4,10 +4,12 @@ Compares this checkout of cbor-atoms with other CBOR libraries, and with `JSON`.
 where our own time goes, so that we can improve it, before anything else, and how much code that takes.
 
 The folder has its own `package.json` and lockfile. The library and its tests need nothing from here.
+The library is imported as `cbor-atoms`, which is a link to this checkout.
 
 ```sh
 mise run bench:quick      # node, rough, a few libraries and data sets, in under a minute
 mise run bench            # node, all of them, in some 15 minutes
+mise run bench:docker     # the same on other machines, with the packed library
 mise run bench:compare results/before results/after
 mise run bench:html       # writes results/RESULTS.html again from results.json, or in the folder given
 mise run bench:profile    # which of our functions take the time and memory
@@ -47,6 +49,53 @@ mise run bench:compare results/before results/after
 It says `no change` unless the difference is larger than how far the rounds of either run were apart, and
 than 5%. What runs beside it still counts as a change, if it slows down all of one run: when `json` changed too,
 or the load average differs, run both again. For small differences, leave out `:quick`.
+
+## On other machines
+
+`bench:docker` runs the benchmarks on several Linux machines at once. Each is a context of Docker, as
+`docker context ls` lists them. It takes `--quick`, `--lib`, `--data` and `--runtime`, as above, and:
+
+| option | for |
+|---|---|
+| `--box=hsvr-1,hsvr-2` | these contexts; `hsvr-1`, `hsvr-2` and `hsvr-3` by default |
+| `--ref=main` | the library as of this branch, tag or commit; the checkout by default, with what isn't committed yet |
+| `--cpus=2,3` | the CPUs to use; by default one of each of the last two cores |
+| `--out=results/before` | where each box gets a folder for its results, such as `results/before/hsvr-1/` |
+
+It packs the library, and on each box builds an image with it, and with the versions of node, bun, deno and pnpm in
+`mise.toml`. The build has a smoke test, which `mise run test:pack` runs here, without Docker: it installs the
+package in an empty project, tries every entry of it on each runtime, and checks the types. If that fails,
+nothing is timed. As with npm, untracked files in `src/` and `docs/` are packed too, and so sent to the boxes.
+
+A box is left out if it can't be reached, has such a run already, or uses more than 10% of its CPUs for
+something else. The output says so, and the others go on. Results of an earlier run stay in its folder: `bench:compare`
+shows when each run was. Two runs that begin on a box at the same moment may both stop.
+
+What stays on a box is one image, `cbor-atoms-bench`, which the next build replaces, and the cache of the build. The
+container has the same name, and no network. It removes itself at its end, also when the connection is lost. Ctrl-C
+removes it within a few seconds, even if the prompt is back sooner.
+
+To compare two versions, run both on all boxes, and count only the changes that the boxes agree on:
+
+```sh
+mise run bench:docker --ref=main --out=results/before
+mise run bench:docker --out=results/after
+mise run bench:compare results/before/hsvr-1 results/after/hsvr-1   # and so on, for each box
+```
+
+For a first look, run them on two boxes at the same time, in two terminals. Then a difference may also come
+from the boxes: with the same version on two that are identical, some 1 in 100 timings counts as a change.
+
+```sh
+mise run bench:docker --box=hsvr-1 --ref=main
+mise run bench:docker --box=hsvr-2
+mise run bench:compare results/hsvr-1 results/hsvr-2
+```
+
+With `--ref`, only the library is of that version: the benchmarks are those of the checkout. Rows that use what
+that version doesn't have fail, and the results say why: before 71efc27, those are `atoms-by-hand` and
+`atoms-keys-unchecked`. Each version also writes the bytes that are decoded, which can differ: before 1015026, objects
+have a tag.
 
 ## Profiling
 
@@ -138,6 +187,7 @@ in a process of its own, never two at once. Results are kept in a global, so tha
 | `bench.js` | times one library |
 | `size.js` | sizes of bundles, by Bun, for each direction and for both; the rest runs without it |
 | `run.js` | runs all of these, and writes the results |
+| `docker.js`, `Dockerfile` | runs it on other machines, which get only the files that `../.dockerignore` lists |
 | `report.js` | the graphs, as HTML |
 | `compare.js` | what changed between two runs |
 | `profile.js` | the profiler, for node |

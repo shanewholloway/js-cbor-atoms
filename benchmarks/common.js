@@ -1,7 +1,7 @@
 // What check.js, bench.js and profile.js share: the bytes that all libraries decode, and the reader
 // of what they write.
-import { encode } from '../src/encoder.js'
-import { decode } from '../src/decoder.js'
+import { encode } from 'cbor-atoms/encoder.js'
+import { decode } from 'cbor-atoms/decoder.js'
 import { codec } from './libs/index.js'
 import { data } from './data.js'
 

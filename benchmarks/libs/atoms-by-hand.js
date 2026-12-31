@@ -4,11 +4,11 @@
 import {
   encode_with, wh_arr, wh_map, w_array, w_map, w_int, w_float, w_text, w_bytes, w_bool, w_null,
   tag_dt_str, tag_uri, tag_typed_array,
-} from '../../src/encoder.js'
+} from 'cbor-atoms/encoder.js'
 import {
   cbor_cursor, r_end, rh_arr, rh_map, r_tag, r_array, r_map, r_int, r_float, r_text, r_bytes, r_bool, r_skip, r_peek,
   rtag_dt_str, rtag_uri, rtag_typed_array,
-} from '../../src/decoder.js'
+} from 'cbor-atoms/decoder.js'
 
 // One pair of exports for each data set, as separate functions: in an object, a bundler would keep both, with all they use
 const encode_as = enc => v => encode_with(enc, v)

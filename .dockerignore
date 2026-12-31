@@ -1,0 +1,14 @@
+# Only what benchmarks/Dockerfile copies. The library itself comes as a tarball, from elsewhere.
+*
+!scripts/test-pack.mjs
+!benchmarks/package.json
+!benchmarks/pnpm-lock.yaml
+!benchmarks/pnpm-workspace.yaml
+!benchmarks/bench.js
+!benchmarks/check.js
+!benchmarks/common.js
+!benchmarks/data.js
+!benchmarks/report.js
+!benchmarks/run.js
+!benchmarks/size.js
+!benchmarks/libs/*.js
