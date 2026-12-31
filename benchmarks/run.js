@@ -1,5 +1,5 @@
 // Checks, then times each library in a process of its own, one after the other, and writes
-// results/results.json and results/RESULTS.md. See README.md for the options.
+// results/results.json and results/RESULTS.html. See README.md for the options.
 import { spawnSync, execFileSync } from 'node:child_process'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
@@ -111,5 +111,5 @@ for (let runtime of runtimes) {
 const out = new URL(`${opt.out}/`, import.meta.url)
 mkdirSync(out, {recursive: true})
 writeFileSync(new URL('results.json', out), without_paths(JSON.stringify(results, null, 1)))
-writeFileSync(new URL('RESULTS.md', out), without_paths(report(results)))
-console.log(`wrote ${opt.out}/RESULTS.md and results.json`)
+writeFileSync(new URL('RESULTS.html', out), report(results))
+console.log(`wrote ${opt.out}/RESULTS.html and results.json`)

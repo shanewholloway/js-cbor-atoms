@@ -9,11 +9,11 @@ The folder has its own `package.json` and lockfile. The library and its tests ne
 mise run bench:quick      # node, rough, a few libraries and data sets, in under a minute
 mise run bench            # node, all of them, in some 15 minutes
 mise run bench:compare results/before results/after
-mise run bench:html       # results/RESULTS.html, or in the folder given: needs a network, for its style
+mise run bench:html       # writes results/RESULTS.html again from results.json, or in the folder given
 mise run bench:profile    # which of our functions take the time and memory
 ```
 
-Results are written to `results/RESULTS.md`, and with more detail to `results/results.json`. Each run
+Results are written to `results/RESULTS.html`, as graphs, and with more detail to `results/results.json`. Each run
 replaces them, unless you give another folder with `--out`. Git ignores `results/`. These two files have
 no user or host name, and no full paths, but the `.cpuprofile` files of the profiler do: check before you
 share one.
@@ -63,15 +63,18 @@ such as `Array.prototype.flat`, are not listed, and count as time of their calle
 
 ## Reading the results
 
-- **ms** is the median time of one call, for the whole data set. **x JSON** is that divided by the time of
-  `JSON.stringify` or `JSON.parse` for the same data: 2.0x takes twice as long. There is none where JSON
-  can't hold the data.
+- A bar is the median time of one call, for the whole data set: shorter is better. Its label, **x JSON**, is
+  that divided by the time of `JSON.stringify` or `JSON.parse` for the same data, which is the dashed line:
+  2.0x takes twice as long. Where JSON can't hold the data, the label is in ms.
+- Each graph has a scale of its own, so compare lengths only within one. A bar with a break in it is longer
+  than it is drawn, so that it doesn't flatten the others: go by its label.
+- Point at a bar for its time and rounds, or open **Numbers** for all of them.
 - `json` works on strings, which is what most code uses. `json-bytes` also converts to and from UTF-8, as
   CBOR libraries have to, so it is the fairer comparison.
 - There are three rounds, or two in quick mode, each in a new process, and the fastest counts, as other
-  work only ever makes one slower. **rounds** is how much slower the slowest was: results that are closer
-  together than that may well be the same. When it is much, the machine was busy.
-- `check.js` runs first. What a library gets wrong, or throws for, is listed under the table, and not timed.
+  work only ever makes one slower. The line after a bar, and **rounds**, are how much slower the
+  slowest was: results that are closer together than that may well be the same. When it is much, the machine was busy.
+- `check.js` runs first. What a library gets wrong, or throws for, is listed under the graph, and not timed.
 - `atoms-by-hand` relies on the shape of the data: it reads the fields only in the order it wrote them, and
   throws for any other key. `atoms-keys-unchecked` doesn't look at the keys, so other fields would
   give wrong values without an error. Don't read data that way: the row shows what the keys cost.
@@ -111,6 +114,7 @@ in a process of its own, never two at once. Results are kept in a global, so tha
 | `check.js` | whether one library gets the data sets right, and what else it supports |
 | `bench.js` | times one library |
 | `size.js` | sizes of bundles, by Bun |
-| `run.js`, `report.js` | run all of these, and write the results |
+| `run.js` | runs all of these, and writes the results |
+| `report.js` | the graphs, as HTML |
 | `compare.js` | what changed between two runs |
 | `profile.js` | the profiler, for node |

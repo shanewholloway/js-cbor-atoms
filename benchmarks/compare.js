@@ -3,7 +3,14 @@
 // few rounds may agree by chance. A machine that was busier for all of one run still looks like a change.
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { table, ms, apart } from './report.js'
+import { ms, apart } from './report.js'
+
+/** A table in Markdown. */
+const table = (head, rows) => {
+  let all = [head, ...rows], w = head.map((_, i) => Math.max(...all.map(r => String(r[i] ?? '').length)))
+  const line = r => `| ${w.map((n, i) => String(r[i] ?? '')[i ? 'padStart' : 'padEnd'](n)).join(' | ')} |\n`
+  return line(head) + `|${w.map((n, i) => i ? '-'.repeat(n+1)+':' : ':'+'-'.repeat(n+1)).join('|')}|\n` + rows.map(line).join('') + '\n'
+}
 
 const FLOOR = 5 // %
 

@@ -137,14 +137,9 @@ dir = "{{config_root}}/benchmarks"
 run = "node compare.js"
 
 [tasks."bench:html"]
-description = "Render RESULTS.md of benchmarks/results/, or of the folder given, as RESULTS.html next to it"
+description = "Write RESULTS.html again from results.json, in benchmarks/results/ or the folder given"
 dir = "{{config_root}}/benchmarks"
-tools = { pandoc = "3.12" } # only installed when this runs
-usage = 'arg "[dir]" default="results"'
-run = """
-pandoc "$usage_dir/RESULTS.md" -f gfm -s --embed-resources --metadata pagetitle="cbor-atoms benchmarks" \
-  -c https://cdn.jsdelivr.net/npm/water.css@2/out/water.css -o "$usage_dir/RESULTS.html"
-"""
+run = "node report.js"
 
 [tasks."bench:profile"]
 description = "Show which functions take the time and memory; ours and records, or --lib, --data (node)"
