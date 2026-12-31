@@ -1,0 +1,17 @@
+{
+  "name": "cbor-atoms-benchmarks",
+  "private": true,
+  "type": "module",
+  "description": "Compares cbor-atoms, from ../src, to other CBOR libraries",
+  "license": "BSD-2-Clause",
+  "dependencies": {
+    "@jsonjoy.com/json-pack": "18.30.0",
+    "cbor": "11.0.1",
+    "cbor-codec": "0.9.8",
+    "cbor-js": "0.1.0",
+    "cbor-x": "1.6.12",
+    "cbor2": "2.4.2",
+    "cborg": "7.0.2",
+    "tinybench": "6.2.6"
+  }
+}

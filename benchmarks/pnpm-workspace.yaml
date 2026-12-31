@@ -1,0 +1,2 @@
+# Settings of pnpm, and what makes this folder a root of its own
+ignoreScripts: true

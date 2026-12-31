@@ -110,3 +110,44 @@ run = [
 [tasks."test:all"]
 description = "Run unit tests across every runtime, and check types"
 depends = ["test", "test:node", "test:deno", "test:bun", "test:props", "test:shake", "test:types"]
+
+# Benchmarks have a package.json of their own, see benchmarks/README.md. No test needs them.
+[tasks."bench:deps"]
+description = "Install the libraries to compare with, without their scripts"
+dir = "{{config_root}}/benchmarks"
+run = "pnpm install --frozen-lockfile --ignore-scripts"
+sources = ["package.json", "pnpm-lock.yaml"]
+outputs = ["node_modules/.modules.yaml"]
+
+[tasks.bench]
+description = "Compare with other libraries, in some 15 minutes; options as --lib=atoms,cborg (writes benchmarks/results/)"
+depends = ["bench:deps"]
+dir = "{{config_root}}/benchmarks"
+run = "node run.js"
+
+[tasks."bench:quick"]
+description = "The same, roughly, for a few libraries and data sets, in under a minute"
+depends = ["bench:deps"]
+dir = "{{config_root}}/benchmarks"
+run = "node run.js --quick"
+
+[tasks."bench:compare"]
+description = "Show what changed between two runs, given their --out folders"
+dir = "{{config_root}}/benchmarks"
+run = "node compare.js"
+
+[tasks."bench:html"]
+description = "Render RESULTS.md of benchmarks/results/, or of the folder given, as RESULTS.html next to it"
+dir = "{{config_root}}/benchmarks"
+tools = { pandoc = "3.12" } # only installed when this runs
+usage = 'arg "[dir]" default="results"'
+run = """
+pandoc "$usage_dir/RESULTS.md" -f gfm -s --embed-resources --metadata pagetitle="cbor-atoms benchmarks" \
+  -c https://cdn.jsdelivr.net/npm/water.css@2/out/water.css -o "$usage_dir/RESULTS.html"
+"""
+
+[tasks."bench:profile"]
+description = "Show which functions take the time and memory; ours and records, or --lib, --data (node)"
+depends = ["bench:deps"]
+dir = "{{config_root}}/benchmarks"
+run = "node profile.js"
