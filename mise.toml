@@ -10,6 +10,7 @@ bun = "1.5.0"
 pnpm = "12.30.1"
 jq = "latest"
 caddy = "2.11.7" # for site:serve
+gh = "2.108.0" # for release
 
 [tasks.vectors]
 description = "Download test vectors: RFC 8949 Appendix A, and examples of COSE messages"
@@ -190,3 +191,16 @@ run = "bun site/serve.mjs"
 description = "Build the site as for deployment, in a temporary folder, and open every page of it in headless Chrome"
 depends = ["site:deps", "vectors"]
 run = "bun site/check.mjs"
+
+# See "For each release" in site/README.md
+[tasks."release:prep"]
+description = "Get a release ready, as commits on this machine, given its version: checks, sizes, tests and benchmarks; --no-bench"
+depends = ["deps"]
+raw = true # npm and git may ask something
+run = "node scripts/release.mjs prep"
+
+[tasks.release]
+description = "Make the release public, after asking: push main, publish to npm, push the tag, and make the release on GitHub"
+depends = ["deps"]
+raw = true
+run = "node scripts/release.mjs publish"

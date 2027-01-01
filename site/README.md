@@ -37,7 +37,8 @@ import map and the footer, and fills in each `{{part}}`, as listed under `PARTS`
 
 ## Benchmarks
 
-`benchmarks.html` is a `RESULTS.html` of [benchmarks/](../benchmarks/README.md), as it is. To show new results, copy it:
+`benchmarks.html` is a `RESULTS.html` of [benchmarks/](../benchmarks/README.md), as it is. `mise run release:prep` puts new
+results there. To do that by hand, copy it:
 
 ```sh
 cp benchmarks/results/RESULTS.html site/benchmarks.html
@@ -74,28 +75,47 @@ hand under Actions, Pages, Run workflow, and choose its tag under "Use workflow 
 Made by the build, so nothing to do: the version in the footer and in the recipe with the CDN, the sizes on the home page and of the
 examples, the tests, and the bytes above the headings.
 
-Before the version tag:
+First, by hand, and committed:
 
-- [ ] **Benchmarks**, if `src/` changed in what it does or how fast. After the version in `package.json` is set, as the page shows that.
-      Takes some 35 minutes for all runtimes, with `hsvr-1` left alone:
-
-      ```sh
-      mise run bench:docker --box=hsvr-1 --runtime=node,deno,bun --out=results/0.0.5
-      cp benchmarks/results/0.0.5/hsvr-1/RESULTS.html site/benchmarks.html
-      ```
-
+- [ ] **Notes**, the text of the release on GitHub. For 0.0.x, these are the subjects of the commits since the last tag, so there is nothing to
+      write. From 0.1.0, write them in `CHANGELOG.md`, below a line `## 0.1.0`, with what breaks first.
 - [ ] **Text of `examples.html`, `setup.html` and `index.html`**, if the API changed. `test:all` runs the examples in `examples/snippets/`, but
       nothing checks what the pages say about them, nor the `main.js` of the recipes.
 - [ ] **Oldest browsers and runtimes**, if they changed. They are written in the README, `setup.html`, `lib/site.js` and `lib/tests.js`:
       `git grep -n "Chrome 140"`.
 - [ ] **A new element or page**: docs/elements.md; `NAV` in `build.mjs`. A new example: `examples.html`, and `test/suites/snippets.js`.
-- [ ] `mise run test:all`, `test:pack`, `test:browser` and `site:check`. Then look at each page in `site:serve`, light and dark, and try Firefox.
 
-Then, in this order:
+Then get it ready, which commits to `main` on this machine, and makes nothing public:
 
-1. Publish to npm. The recipe with the CDN loads that version, and fails until it is there.
-2. Push `main`, and then the tag: that deploys the site. Links to the docs go to `main`, so they must be there too.
-3. When the workflow has finished, open the site: the footer has the new version. Try **Run** in an example, and **Bundled size**.
+```sh
+npm login; gh auth login         # unless you are logged in
+mise run release:prep 0.0.6
+```
+
+That sets the version, writes `docs/compressed.md` again, and runs `test:all`, `test:pack`, `test:browser` and `site:check`. If `src/` has changed since the
+benchmarks on the site, it runs them again, in some 35 minutes, with `hsvr-1` left alone; `--no-bench` is for a change that can't matter to
+them. For a new major version, it removes the notes of earlier ones from `CHANGELOG.md`.
+
+- [ ] Look at each page in `mise run site:serve`, light and dark, and try Firefox. See what changed in the benchmarks, by `bench:compare`.
+
+Then make it public, which asks first:
+
+```sh
+mise run release
+```
+
+In this order, it:
+
+1. Pushes `main`, and waits for its tests on GitHub, as a version on npm can't be replaced. The links to the docs go to `main` too.
+2. Packs that commit, tries the package, and publishes that file to npm. This comes before the site, as the recipe with the CDN loads that version,
+   and fails until it is there. All else on the site uses its own copy of the library.
+3. Pushes the tag, which deploys the site, and waits until the footer has the new version.
+4. Makes the release on GitHub.
+
+If something fails, fix that and run the same command again: both skip what is done. `release` makes the tag just before it publishes, and then
+always goes on with that commit. To publish another one, if npm doesn't have the version yet, delete the tag first: `git tag -d v0.0.6`.
+
+- [ ] Open the site. Try **Run** in an example, and **Bundled size**.
 
 Now and then, not for each release:
 
