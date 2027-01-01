@@ -4,8 +4,8 @@ import * as assert from '../assert.js'
 import { slow } from '../harness.js'
 import { expect, hex } from '../assert.js'
 import { w, cat, from_hex } from '../cbor.js'
-import { tag_typed_array } from '../../src/encoder.js'
-import { cbor_cursor, iter_decode_with, decode, r_any, r_any_std, cbor_explain, Tag } from '../../src/decoder.js'
+import { encode, tag_typed_array } from '../../src/encoder.js'
+import { cbor_cursor, iter_decode_with, decode, r_any, r_any_std, as_obj_or_map_lean, by_tag_common, cbor_explain, Tag } from '../../src/decoder.js'
 import { rtag_cbor } from '../../src/tags.js'
 import { iter_docs } from '../../src/decoder_streams.js'
 
@@ -119,7 +119,16 @@ export const malformed_or_truncated = {
 
 const EVERY_KIND = 'bf61619f01c102ff6162a0ff80c340f05f41014102ff7f6161ff5fff7fff8101a10102f6f7'
 const is_same_for = r_fn => as_whole(EVERY_KIND, r_fn)
+const r_lean = r_any_std.with({ tag: by_tag_common, map: as_obj_or_map_lean })
 export const readers = {
+  async 'a reader with as_obj_or_map_lean gives the same as r_any'() {
+    for (const h of [...VECTORS, ...MIXED, ...BROKEN, 'a2616101616202a0', 'a36162016131026161a1616103', 'a2616101616102', 'a1695f5f70726f746f5f5f01', 'd90103a1616101', 'c6a16161a1616202', 'a268746f537472696e67016161c100', 'c16161'])
+      for (const chunks of [[from_hex(h)], by_byte(from_hex(h))]) {
+        const [got, want] = [await outcome(iter_docs(r_lean, chunks)), await outcome(iter_docs(r_any, chunks))]
+        same_outcome(got, want, h)
+        assert.equal(assert.show(got.got), assert.show(want.got)) // with the order of keys
+      }
+  },
   'strings in chunks as arrays of them': is_same_for(r_any_std.with({text: z => z, bytes: z => z})),
   'functions that give null, undefined and false': is_same_for(
     r_any_std.with({ tag: () => false, text: () => null, bytes: () => undefined })),
@@ -140,6 +149,17 @@ export const readers = {
       got.length = 0
       for await (const v of iter_docs(r_any, source())) got.push(v)
       expect(got, [...list, ...list, ...list])
+    }
+  },
+  async 'floats and large integers, in chunks of any size, also of one buffer'() {
+    const want = Array.from({ length: 40 }, (_, i) => [i + 0.1, { a: i + 0.5 }, 2n ** 60n + BigInt(i)])
+    const u8 = cat(...want.map(v => encode(v)))
+    for (let size = 1; size < 60; size++) {
+      const chunks = []
+      for (let i = 0; i < u8.length; i += size) chunks.push(u8.slice(i, i + size))
+      const { got, err } = await outcome(iter_docs(r_any, reusing(chunks)))
+      expect(got, want)
+      assert.ok(!err)
     }
   },
   async 'r_any, with tags converted, and a Tag for bad content'() {

@@ -5,7 +5,7 @@ import * as assert from '../assert.js'
 import { expect, hex } from '../assert.js'
 import {
   decode_with, iter_decode_with, cbor_cursor, r_any_std,
-  as_text, as_bytes, r_skip,
+  as_text, as_bytes, as_obj_or_map_lean, r_skip,
   r_ind_bytes, r_ind_text, scan, Tag, CBORMap, decode as decode_values, r_any as r_values,
 } from '../../src/decoder.js'
 import { iter_docs } from '../../src/decoder_streams.js'
@@ -22,7 +22,7 @@ const junk = fc.uint8Array({ minLength: 1, maxLength: 12 })
 
 // Items with many maps, most with only text keys, in tags or not: `value(in_tag)` is what `decode` gives,
 // with every tag as a `Tag`
-const text_key = fc.constantFrom('a', 'b', '1', '__proto__', 'constructor').chain(s => fc.constantFrom(
+const text_key = fc.constantFrom('a', 'b', '1', '0', '__proto__', 'constructor').chain(s => fc.constantFrom(
   [...header(3, s.length), ...utf8(s)], [0x7f, 0x61, s.charCodeAt(0), ...header(3, s.length - 1), ...utf8(s.slice(1)), 0xff]).map(bytes => ({ bytes, value: () => s })))
 const mapped = fc.letrec(tie => ({
   item: fc.oneof({ depthSize: 'medium', withCrossShrink: true },
@@ -44,6 +44,17 @@ export const maps = {
     // and with map: null, a CBORMap for every one
     expect(decode_values(u8, { ...kw, map: null }), decode_joined(u8))
   }),
+  'the same as by r_next, with the order of keys, and whatever the cache has': (() => {
+    const cache = [], tag = z => z
+    return prop(mapped, ({ bytes }) => {
+      const u8 = U8(bytes), by_next = decode_values(u8, { tag, open() {} })
+      for (const kw of [{ cache }, { cache: null }, {}, { map: as_obj_or_map_lean }]) {
+        const got = decode_values(u8, { tag, ...kw })
+        expect(got, by_next)
+        assert.equal(assert.show(got), assert.show(by_next))
+      }
+    })
+  })(),
   'the same from a stream, however it is split': () => fc.assert(fc.asyncProperty(fc.array(mapped, { maxLength: 4 }), fc.integer({ min: 1, max: 9 }), async (list, size) => {
     const u8 = U8(list.flatMap(e => e.bytes)), chunks = [], got = []
     for (let i = 0; i < u8.length; i += size) chunks.push(u8.slice(i, i + size))

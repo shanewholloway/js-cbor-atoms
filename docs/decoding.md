@@ -130,6 +130,8 @@ Each is a `CBORMap`, a `Map` with an `as_obj()`, which gives an object. That con
 those inside it. The function `as_obj` does the same for any `Map`. Keys then become text, so `1` and `'1'` collide,
 the last of any repeated keys wins, and `__proto__` is a property.
 
+Objects of the same kind repeat their keys, so `decode` [keeps short ones](#the-cache-of-keys) to use again.
+
 In an object, integer-like keys, such as `'1'`, move to the front. If their order matters, use `as_map`.
 
 The `map` option is a function that is given the `[key, value]` pairs of a map, in order. What it returns is used,
@@ -141,6 +143,48 @@ import { decode, as_obj } from 'cbor-atoms/decoder.js'
 
 decode(Uint8Array.of(0xa1, 1, 0xa1, 2, 3), { map: as_obj })   // {1: {2: 3}}
 ```
+
+## The cache of keys
+
+Making a string for each key takes time, and most documents have the same few keys many times. So the last
+keys that were read for objects are kept, and used again where the same bytes follow. It changes nothing but the speed.
+
+All calls share one cache. It has at most 256 keys, each of 1 to 31 bytes, in practice all ASCII, and a new key may take the
+place of another. Other text is never kept, only keys; but those do stay in memory after you are done with the document. To
+keep nothing, or to keep the keys apart, use the `cache` option:
+
+```js
+import { decode } from 'cbor-atoms/decoder.js'
+
+let u8 = Uint8Array.of(0xa1, 0x61, 0x61, 1)
+decode(u8, { cache: null })   // {a: 1}, without a cache
+decode(u8, { cache: [] })     // {a: 1}, with one for this call only
+
+let cache = []
+decode(u8, { cache })         // {a: 1}, with one that you can use for other calls too
+```
+
+`iter_decode`, `decode_with` and `iter_decode_with` take it too. It belongs to the cursor, not to the reader, so `with` does not take it:
+for a cursor of your own, it is the last argument, `cbor_cursor(u8, 0, undefined, null)`. Only what reads maps as `decode`
+does, by `as_obj_or_map`, uses the cache, and only for maps of definite length that are not directly the content of a
+tag. `iter_docs` does not.
+
+An object with hundreds of different keys gains nothing: in Node.js, the smaller decoder below is faster for it.
+
+## A smaller decoder
+
+`decode` has code to read objects fast, about 1.2 to 2 times as fast as without it. For the same values in a smaller bundle, by
+some 560 bytes minified and 240 compressed, make a reader with `as_obj_or_map_lean`, and import neither `decode` nor `r_any`:
+
+```js
+import { decode_with, r_any_std, by_tag_common, as_obj_or_map_lean } from 'cbor-atoms/decoder.js'
+
+const r_lean = r_any_std.with({ tag: by_tag_common, map: as_obj_or_map_lean })
+
+decode_with(r_lean, Uint8Array.of(0xa1, 0x61, 0x61, 1))   // {a: 1}
+```
+
+The `cache` option has no effect with it, as it keeps no keys.
 
 ## Duplicate keys
 
@@ -252,6 +296,8 @@ bundle, or your own made with `.with()`; other reading atoms can't wait for more
 - The source may reuse its chunks. Byte strings are views of a copy, and a small one may keep
   more than its own bytes in memory. `slice()` it to keep it for long.
 - Leaving the loop early stops the source.
+- Streams use neither the code that builds objects directly nor the cache of keys. So [a reader with
+  `as_obj_or_map_lean`](#a-smaller-decoder) gives the same values here as `r_any`, in a smaller bundle.
 
 A document is held in memory until it is complete, and there is no limit on its size. That
 matters for a source that you don't trust, which may never finish one. For a single response

@@ -1,5 +1,5 @@
 import {
-  _dv, _type_error, _utf8dec, _cbor_err, _skip, I, as_bytes, as_obj, CBORMap, Tag, Simple,
+  DV, _type_error, _utf8dec, _cbor_err, _skip, I, _asgn, as_bytes, as_obj, CBORMap, Tag, Simple,
 } from './codec_common.js'
 
 // Reading atoms: the reverse of those in encoder_core.js, for data whose shape you
@@ -27,12 +27,21 @@ import {
 // around it. `cbor_explain` adds why.
 
 /**
- * @typedef {{u8: Uint8Array, i: number, i0?: number, i_tag?: number, err: (c: CBOR_Cursor) => any}} CBOR_Cursor
+ * @typedef {{u8: Uint8Array, i: number, i0?: number, i_tag?: number, err: (c: CBOR_Cursor) => any, dv?: DataView, dv_u8?: Uint8Array, cache?: CBOR_KeyCache | null}} CBOR_Cursor
  *   The input, and the index of the next item in it. Readers set `i0` to the start of the
  *   item they are reading, for errors, and call `err` for malformed or truncated input.
  *   `r_next` sets `i_tag` to where the content of a tag starts, to know a map that is there, until
  *   the tag is complete. After giving up on a tag, or an error, make a new cursor for other bytes.
+ *   `dv` is a view of `dv_u8`, for floats; it is made again when that is no longer `u8`.
+ *   `cache` has strings to use again for the keys of objects, or is null for none.
  *   Make one with `cbor_cursor`.
+ */
+
+/**
+ * @typedef {string[]} CBOR_KeyCache
+ *   Keys that were read, at most 256, for a reader to use again where the same bytes follow: `[]` to
+ *   start with. Only those of 1 to 31 bytes, with a character for each, of a map that is read by
+ *   `as_obj_or_map`; a new one takes the place of another.
  */
 
 /**
@@ -45,9 +54,26 @@ import {
  * Cursor at index `i` of `u8`. `err` replaces what throws for malformed or truncated input:
  * it is given the cursor, with `i0` at the item and `i` where reading stopped. All readers
  * expect it to throw, but for `r_head` it may return, with 0 or another number up to 23.
- * @type {(u8: Uint8Array, i?: number, err?: (c: CBOR_Cursor) => any) => CBOR_Cursor}
+ * `cache` is for the keys of objects: by default one that all share, `[]` for its own, null for none.
+ * @type {(u8: Uint8Array, i?: number, err?: (c: CBOR_Cursor) => any, cache?: CBOR_KeyCache | null) => CBOR_Cursor}
  */
-const cbor_cursor = (u8, i=0, err=_cbor_err) => ({u8, i, err})
+const cbor_cursor = (u8, i=0, err=_cbor_err, cache=_keys) => ({u8, i, err, dv: undefined, dv_u8: undefined, cache})
+
+/** @type {CBOR_KeyCache} */
+const _keys = []
+
+/**
+ * A DataView from the start of the input, made once for all that need one: check the end before.
+ * @type {(c: CBOR_Cursor) => DataView}
+ */
+const _view = c => {
+  let {u8} = c
+  if (c.dv_u8 !== u8) { // first use, or a stream replaced `u8`
+    c.dv_u8 = u8
+    c.dv = new DV(u8.buffer, u8.byteOffset) // no length, so that it grows as `u8` may, in a resizable buffer
+  }
+  return /** @type {DataView} */ (c.dv)
+}
 
 /**
  * Checks that nothing follows.
@@ -68,6 +94,13 @@ const r_peek = c => c.u8[c.i] >> 5
 // Whole documents
 
 /**
+ * @typedef {CBOR_AnyResults & {cache?: CBOR_KeyCache | null}} CBOR_DecodeOptions
+ *   What to build, as for `with` of a `CBOR_AnyReader`, and the `cache` of the cursor: null for none,
+ *   or `[]` for one of its own. By default, all calls share one, so it keeps up to 256 short keys of
+ *   the documents that were read.
+ */
+
+/**
  * Decode `u8` as exactly one document, with the reader `r_fn`. Byte strings are views of
  * `u8`, not copies, unless joined from chunks: do not change its bytes while the result is
  * in use.
@@ -81,7 +114,7 @@ const r_peek = c => c.u8[c.i] >> 5
  * @template T
  * @param {CBOR_Reader<T>} r_fn must read exactly one item
  * @param {Uint8Array} u8
- * @param {CBOR_AnyResults} [kw] what to build instead, only for an `r_fn` that has `with`
+ * @param {CBOR_DecodeOptions} [kw] what to build instead, and the `cache`, only for an `r_fn` that has `with`
  * @returns {T}
  * @throws {SyntaxError} for malformed, truncated or empty input, and indefinite lengths
  *   that `r_fn` does not support
@@ -90,7 +123,7 @@ const r_peek = c => c.u8[c.i] >> 5
  */
 function decode_with(r_fn, u8, kw) {
   if (kw) r_fn = /** @type {any} */ (r_fn).with(kw)
-  let c = cbor_cursor(u8)
+  let c = cbor_cursor(u8, 0, undefined, kw?.cache)
   let v = r_fn(c)
   r_end(c)
   return v
@@ -103,7 +136,7 @@ function decode_with(r_fn, u8, kw) {
  * @template T
  * @param {CBOR_Reader<T>} r_fn must read exactly one item
  * @param {Uint8Array} u8
- * @param {CBOR_AnyResults} [kw] as for `decode_with`
+ * @param {CBOR_DecodeOptions} [kw] as for `decode_with`
  * @returns {Generator<T, void, unknown>}
  * @throws {SyntaxError} for malformed or truncated input, and indefinite lengths that
  *   `r_fn` does not support
@@ -111,7 +144,7 @@ function decode_with(r_fn, u8, kw) {
  */
 function * iter_decode_with(r_fn, u8, kw) {
   if (kw) r_fn = /** @type {any} */ (r_fn).with(kw)
-  for (let c=cbor_cursor(u8); c.i < u8.length;)
+  for (let c=cbor_cursor(u8, 0, undefined, kw?.cache); c.i < u8.length;)
     yield r_fn(c)
 }
 
@@ -123,10 +156,16 @@ function * iter_decode_with(r_fn, u8, kw) {
  * Any header, as its major type, 0..7, and argument. Arguments above 2**53 - 1 are
  * rounded; for a float, the argument is its bits. When the `err` of the cursor returns, its
  * result is the argument.
- * @param {CBOR_Cursor} c
- * @returns {[m: number, n: number]}
+ * @type {(c: CBOR_Cursor) => [m: number, n: number]}
  */
-function r_head(c) {
+const r_head = c => [r_peek(c), _head(c)]
+
+/**
+ * The argument of any header, as by `r_head`, without an array for it. `r_peek` before this gives
+ * the major type.
+ * @type {(c: CBOR_Cursor) => number}
+ */
+function _head(c) {
   let b = c.u8[c.i0 = c.i++], n = b & 31
   if (null == b || n > 27) n = c.err(c) // truncated; or reserved, indefinite or break
   if (n > 23) {
@@ -134,7 +173,7 @@ function r_head(c) {
     for (n = 0; w--;) n = n*256 + c.u8[c.i++]
     if (n !== n || 0xf8 === b && n < 32) n = c.err(c) // truncated: undefined made it NaN; or invalid simple
   }
-  return [b >> 5, n]
+  return n
 }
 
 /**
@@ -142,7 +181,7 @@ function r_head(c) {
  * @type {(c: CBOR_Cursor, m: number, want?: number) => number}
  */
 const _arg = (c, m, want) => {
-  let [k, n] = r_head(c)
+  let k = r_peek(c), n = _head(c)
   return k !== m || n !== (want ?? n) ? _type_error() : n
 }
 
@@ -175,7 +214,7 @@ const r_tag = (c, n) => _arg(c, 6, n)
  * @throws {TypeError} also beyond the safe integers
  */
 const r_int = c => {
-  let [m, n] = r_head(c)
+  let m = r_peek(c), n = _head(c)
   if (m) n = -1-n
   return m > 1 || !Number.isSafeInteger(n) ? _type_error() : n
 }
@@ -193,10 +232,22 @@ const _str = (c, m) => c.u8.subarray(_skip(c, _arg(c, m)), c.i)
 const r_bytes = c => _str(c, 2)
 
 /**
+ * The `n` bytes at `i` as text. By the built-in TextDecoder on purpose, never by a loop over the bytes,
+ * although one is faster for short text: see the house rules in AGENTS.md. Only a single ASCII
+ * character is made without it.
+ * @type {(u8: Uint8Array, i: number, n: number) => string}
+ */
+const _utf8 = (u8, i, n) =>
+  1 === n && u8[i] < 128 ? String.fromCharCode(u8[i]) : _utf8dec.decode(u8.subarray(i, i+n))
+
+/**
  * Text string. Invalid UTF-8 is replaced with U+FFFD.
  * @type {CBOR_Reader<string>}
  */
-const r_text = c => _utf8dec.decode(_str(c, 3))
+const r_text = c => {
+  let n = _arg(c, 3)
+  return _utf8(c.u8, _skip(c, n), n)
+}
 
 /**
  * Whether another part follows in an item of indefinite length, of major type `m`; if
@@ -265,7 +316,7 @@ const r_float = c => {
   c.i0 = c.i
   let b = c.u8[_skip(c, 1)], w = b - 0xf9 // 0, 1, 2: f16, f32, f64
   if (!(w >= 0 && w < 3)) _type_error()
-  let dv = _dv(c.u8), i = _skip(c, 2 << w)
+  let dv = _view(c), i = _skip(c, 2 << w)
   return w > 1 ? dv.getFloat64(i) : w ? dv.getFloat32(i) : dv.getFloat16(i)
 }
 
@@ -336,7 +387,7 @@ const r_map = (c, kfn, vfn=/** @type {any} */ (kfn)) => new CBORMap(r_pairs(c, k
  */
 function r_skip(c) {
   for (let left = 1; left--;) {
-    let [m, n] = r_head(c)
+    let m = r_peek(c), n = _head(c)
     if (2 === m || 3 === m) _skip(c, n)
     left += 4 === m ? n : 5 === m ? 2*n : 6 === m ? 1 : 0
   }
@@ -405,21 +456,73 @@ const r_raw = c => {
 const as_map = z => new CBORMap(z)
 
 /**
- * What `r_any` and `decode` give for a map, for `map` of a `res`: an object when all of its keys are
- * text, also for none; else, or when a key is repeated or is `__proto__`, a `CBORMap`, as `as_map`.
- * As a property, `__proto__` could set the prototype in code that copies the object by assignment.
+ * Object or Map from pairs, for `map` of a `res`: an object when all of its keys are text, also for none;
+ * else, or when a key is repeated or is `__proto__`, a `CBORMap`, as `as_map`. As a property, `__proto__`
+ * could set the prototype in code that copies the object by assignment.
  *
- *     r_any_std.with({map: as_obj_or_map})
+ * For a small bundle: `as_obj_or_map` gives the same, faster. This gives the results of `decode`, but
+ * uses no `cache`:
+ *
+ *     r_any_std.with({tag: by_tag_common, map: as_obj_or_map_lean})
  *
  * As with `JSON.parse`, integer-like keys move to the front.
  * @type {(z: [any, any][]) => {[k: string]: any} | CBORMap<any, any>}
  */
-const as_obj_or_map = z => {
+const as_obj_or_map_lean = z => {
   if (z.every(([k]) => 'string' === typeof k && '__proto__' !== k)) {
     let o = as_obj(z) // not by assignment, which depends on Object.prototype: it may be frozen, or have setters
     if (Object.keys(o).length === z.length) return o // else a key is repeated
   }
   return as_map(z)
+}
+
+/**
+ * What `r_any` and `decode` give for a map, for `map` of a `res`: the same as `as_obj_or_map_lean`. But a
+ * reader with this builds the object directly, without the list of pairs, and uses keys again from the
+ * `cache` of the cursor. Data with many small objects is read about 1.2 to 2 times as fast, for more code.
+ *
+ *     r_any_std.with({map: as_obj_or_map})
+ *
+ * @type {(z: [any, any][]) => {[k: string]: any} | CBORMap<any, any>}
+ */
+const as_obj_or_map = /* @__PURE__ */ _asgn(
+  (/** @type {[any, any][]} */ z) => as_obj_or_map_lean(z), // a function of its own, as it gets properties
+  {_key, _put}) // for `rdr_with`; here, so that only a bundle with this has them
+
+/**
+ * Text that is a key, the same as by `r_text`, from the `cache` of the cursor when it is there.
+ * @type {CBOR_Reader<string>}
+ */
+function _key(c) {
+  let n = _arg(c, 3), i = _skip(c, n), {u8, cache} = c
+  if (!cache || !n || n > 31) return _utf8(u8, i, n)
+
+  let slot = (n << 5 ^ u8[i] ^ u8[i+n-1] << 2) & 255, s = cache[slot], k = 0
+  if (s?.length === n) {
+    while (k < n && s.charCodeAt(k) === u8[i+k]) k++
+    if (k === n) return s
+  }
+  s = _utf8(u8, i, n)
+  if (s.length === n) cache[slot] = s // each byte is ASCII, or invalid and now U+FFFD, which equals no byte
+  return s
+}
+
+/**
+ * Takes the next key or value of a map, for the object that `as_obj_or_map` gives for its pairs. Assigns
+ * it while that does the same; from the first key for which it may not, collects pairs.
+ * @type {(f: CBOR_Frame, v: any) => void}
+ */
+function _put(f, v) {
+  if (f.at_key = !f.at_key) { // v is the value of f.k
+    let {k, z} = f
+    if (f.pairs) f.pairs.push([k, v])
+    else if ('string' === typeof k && !(k in z) && '__proto__' !== k // may not be in z, when Object.prototype has none
+        && !(k >= '0' && k < ':')) // starts with a digit: if like an integer, it would lose its place in the pairs
+      z[k] = v
+    else (f.pairs = Object.entries(z)).push([k, v]) // once for each map, so this stays linear
+    if (!--f.n && f.pairs) f.z = as_obj_or_map_lean(f.pairs)
+  }
+  else f.k = v
 }
 
 /**
@@ -463,17 +566,17 @@ const as_blob = z => new Blob(/** @type {any} */ (z))
  */
 function r_next(c, res) {
   const i = c.i, b = c.u8[i], m = b >> 5
-  if (2 === m && 0x5f !== b) return _str(c, 2) // r_bytes(c)
-  if (3 === m && 0x7f !== b) return _utf8dec.decode(_str(c, 3)) // r_text(c)
+  if (2 === m && 0x5f !== b) return r_bytes(c)
+  if (3 === m && 0x7f !== b) return r_text(c)
   if (b > 0xf8 && b < 0xfc) return r_float(c) // f9, fa, fb
 
   let /** @type {any} */ n // argument; undefined for an indefinite length
   // indefinite array or map, or string that `res` can build
   if (0x9f === b || 0xbf === b || 0x5f === b && res.bytes || 0x7f === b && res.text) c.i++
   else {
-    n = r_head(c)[1] // throws for any other indefinite length
+    n = _head(c) // throws for any other indefinite length
     if (n > Number.MAX_SAFE_INTEGER) {
-      n = _dv(c.u8).getBigUint64(c.i-8) // was rounded
+      n = _view(c).getBigUint64(c.i-8) // was rounded
       if (m < 2) return m ? ~n : n // bigint and negative bigint
     }
   }
@@ -531,6 +634,15 @@ function r_next(c, res) {
  */
 
 /**
+ * @typedef {{up: CBOR_Frame | null, fn: ((v: any) => any) | null, n: number, z: any, at_key: boolean | null, k: any, pairs: [any, any][] | null}} CBOR_Frame
+ *   An open item, in the one `up`. Either `fn` takes what is inside, as `r_next` gives it; or `z` is an
+ *   array or object that is built directly, with `n` items or pairs to come. For an object, `at_key` is
+ *   whether a key is next, else `k` is the last, and null for others; and `pairs` has them all when `z` can't.
+ */
+/** @type {(up: CBOR_Frame | null, fn: ((v: any) => any) | null, n: number, z: any, at_key: boolean | null) => CBOR_Frame} */
+const _frame = (up, fn, n, z, at_key) => ({up, fn, n, z, at_key, k: undefined, pairs: null})
+
+/**
  * Makes a reader of any one item, that builds what `res` says. `r_any_std.with` is the same,
  * for a `res` with only what differs.
  *
@@ -551,15 +663,34 @@ function rdr_with(res) {
 
   /** @param {CBOR_Cursor} c */
   function one(c) {
-    let /** @type {((v: any) => any)[]} */ stack = []
+    let /** @type {CBOR_Frame | null} */ f = null // innermost open item
+    let {open} = res, {_key, _put} = /** @type {any} */ (res.map ?? I) // only as_obj_or_map has these
     for (;;) {
-      let v = r_next(c, res)
-      while ('function' !== typeof v) { // complete: give it to the item around it
-        let fn = stack.pop()
-        if (!fn) return v
-        v = fn(v)
+      let b = c.u8[c.i], m = b >> 5, v
+      // definite arrays and maps directly, but for a map that is the content of a tag; else by r_next
+      if (!open && (4 === m && 0x9f !== b || 5 === m && 0xbf !== b && _put && c.i !== c.i_tag)) {
+        let n = _head(c)
+        v = m<5 ? [] : {}
+        if (n) { f = _frame(f, null, n, v, m>4 || null); continue }
       }
-      stack.push(v) // open: waits for the next value
+      else {
+        v = f?.at_key && 3 === m && 0x7f !== b ? _key(c) : r_next(c, res)
+        if ('function' === typeof v) { f = _frame(f, v, 0, null, null); continue }
+      }
+
+      for (; f; f = f.up) { // complete: give it to the item around it
+        if (f.fn) {
+          v = f.fn(v)
+          if ('function' === typeof v) { f.fn = v; break }
+        }
+        else {
+          if (null == f.at_key) { f.z.push(v); f.n-- }
+          else _put(f, v)
+          if (f.n) break
+          v = f.z
+        }
+      }
+      if (!f) return v
     }
   }
 }
@@ -701,7 +832,7 @@ export {
 
   CBORMap, Tag, Simple,
 
-  as_map, as_obj, as_obj_or_map, as_text, as_bytes, as_blob,
+  as_map, as_obj, as_obj_or_map, as_obj_or_map_lean, as_text, as_bytes, as_blob,
   rdr_with, r_any_std,
 
   scan,

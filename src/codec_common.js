@@ -4,6 +4,8 @@ const U8 = Uint8Array, AB = ArrayBuffer, DV = DataView;
 /** @type {<T>(x: T) => T} */
 const I = x=>x
 
+const _asgn = Object.assign
+
 /** @type {() => never} */
 const _type_error = () => { throw new TypeError }
 
@@ -219,6 +221,6 @@ const _safe = s => s.replace(/[\0-\x1f\x7f-\x9f\u061c\u200e\u200f\u2028-\u202e\u
 export {
   U8, AB, DV, _u8, _dv, _type_error, _utf8dec, _safe, _is_plain,
   _cbor_err, _skip, _item,
-  I, as_bytes,
+  I, _asgn, as_bytes,
   as_obj, CBORMap, Tag, Simple,
 }

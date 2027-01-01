@@ -9,9 +9,9 @@ Of each module on its own, without what it imports. The elements also need `lit`
 | `encoder_core`             |   1958 B |   2076 B |   2098 B |   4557 B |  30064 B |
 | `encoder`                  |    265 B |    290 B |    293 B |    556 B |   3562 B |
 | `encoder_streams`          |    413 B |    477 B |    469 B |    947 B |   4217 B |
-| `decoder_core`             |   1999 B |   2127 B |   2132 B |   4330 B |  27467 B |
+| `decoder_core`             |   2587 B |   2722 B |   2739 B |   5674 B |  33434 B |
 | `decoder_streams`          |    817 B |    885 B |    885 B |   1622 B |   6916 B |
-| `decoder`                  |    226 B |    246 B |    248 B |    487 B |   3228 B |
+| `decoder`                  |    226 B |    246 B |    248 B |    487 B |   3700 B |
 | `tags`                     |   1961 B |   2059 B |   2077 B |   5131 B |  31126 B |
 | `cose/tag_16_COSE_Encrypt0` |    712 B |    780 B |    782 B |   1461 B |   8654 B |
 | `cose/tag_17_COSE_Mac0`    |    210 B |    229 B |    237 B |    422 B |   4689 B |
@@ -20,7 +20,7 @@ Of each module on its own, without what it imports. The elements also need `lit`
 | `cose/cose_key`            |   1567 B |   1695 B |   1709 B |   3432 B |  11959 B |
 | `cose/cose_common`         |   1549 B |   1679 B |   1682 B |   3622 B |  16076 B |
 | `decode_diag`              |   2759 B |   2947 B |   2975 B |   6168 B |  18285 B |
-| `codec_common`             |    753 B |    831 B |    825 B |   1455 B |   8005 B |
+| `codec_common`             |    765 B |    845 B |    839 B |   1481 B |   8041 B |
 | `elements/cbor_diag`       |   1692 B |   1946 B |   1926 B |   3874 B |   7309 B |
 | `elements/cbor_details`    |    817 B |    998 B |    990 B |   1747 B |   3055 B |
 | `elements/cbor_hex`        |   2887 B |   3291 B |   3288 B |   7199 B |  11341 B |

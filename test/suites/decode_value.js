@@ -3,11 +3,11 @@ import vectors from '../vectors/appendix_a.json' with {type: 'json'}
 import * as assert from '../assert.js'
 import { expect } from '../assert.js'
 import { cat, w, from_hex } from '../cbor.js'
-import { encode, w_map, w_bighead } from '../../src/encoder_core.js'
+import { encode, w_map, w_bighead, w_head, w_text, wh_map } from '../../src/encoder_core.js'
 import { encode as encode_tags } from '../../src/encoder.js'
 import decode_map, {
   decode, decode_with, iter_decode, iter_decode_with, cbor_cursor, r_any, r_any_std,
-  r_head, r_int, r_text, r_array, r_map, r_pairs, r_skip, as_map, as_obj, as_obj_or_map, CBORMap, Tag, Simple, scan,
+  r_head, r_int, r_text, r_array, r_map, r_pairs, r_skip, as_map, as_obj, as_obj_or_map, as_obj_or_map_lean, by_tag_common, CBORMap, Tag, Simple, scan,
 } from '../../src/decoder.js'
 
 // Read every document with the iterator
@@ -353,6 +353,8 @@ const NESTED = { a: { b: [1, { c: 2 }] } }
 /** The key `__proto__`, whole and in chunks. */
 const PROTO = ['695f5f70726f746f5f5f', '7f625f5f6770726f746f5f5fff']
 const map_kind = v => v instanceof CBORMap ? 'CBORMap' : Object.prototype === Object.getPrototypeOf(v) ? 'object' : 'other'
+// the same values as `decode`, in a smaller bundle
+const r_lean = r_any_std.with({ tag: by_tag_common, map: as_obj_or_map_lean })
 export const maps = {
   'only text keys, or none, give an object, and any other key a CBORMap'() {
     for (const [h, want] of [
@@ -362,7 +364,7 @@ export const maps = {
       ['a2613101' + '0102', new Map([['1', 1], [1, 2]])],
     ]) {
       const u8 = from_hex(h), kind = want instanceof Map ? 'CBORMap' : 'object'
-      for (const got of [decode(u8), r_any(cbor_cursor(u8)), ...iter_decode(u8), decode_with(r_any_std, u8, { map: as_obj_or_map }), [...scan(r_any, u8)].at(-1).v]) {
+      for (const got of [decode(u8), r_any(cbor_cursor(u8)), ...iter_decode(u8), decode_with(r_any_std, u8, { map: as_obj_or_map }), decode_with(r_any_std, u8, { map: as_obj_or_map_lean }), [...scan(r_any, u8)].at(-1).v]) {
         expect(got, want)
         assert.equal(map_kind(got), kind, h)
       }
@@ -396,6 +398,19 @@ export const maps = {
     }
     for (const k of PROTO) assert.equal(decode(from_hex(`a2${PROTO[0]}01${k}02`)).dups.length, 2)
   },
+  // `in` finds the name in every object, but not in this case, as by `node --disable-proto=delete`, and in Deno
+  'also when Object.prototype has no __proto__'() {
+    const own = Object.getOwnPropertyDescriptor(Object.prototype, '__proto__'), docs = PROTO.flatMap(k => [`a1${k}01`, `a2616101${k}02`, `81a16178a1${k}a0`]).map(from_hex)
+    let got
+    delete Object.prototype.__proto__
+    try { got = docs.map(u8 => [r_any, r_lean].map(fn => decode_with(fn, u8))) }
+    finally { if (own) Object.defineProperty(Object.prototype, '__proto__', own) }
+    for (const list of got) for (let v of list) {
+      if (Array.isArray(v)) v = v[0].x
+      assert.equal(map_kind(v), 'CBORMap')
+      assert.ok(v.has('__proto__') && !('dups' in v))
+    }
+  },
   'and no other name does, though Object.prototype has it'() {
     for (const k of [...Object.getOwnPropertyNames(Object.prototype), 'prototype', '__proto', 'proto__', '__PROTO__']) if ('__proto__' !== k) {
       const o = decode(encode(new Map([[k, 1], ['a', 2]])))
@@ -405,10 +420,12 @@ export const maps = {
   },
   'nor when it is last of many, and it is a repeated key only when it is there twice'() {
     const pairs = [['b', 1], ['a', 2], ['toString', 3]], twice = [...pairs, ['toString', 4]]
-    const o = as_obj_or_map(pairs), m = as_obj_or_map(twice)
-    assert.equal(JSON.stringify(o), '{"b":1,"a":2,"toString":3}')
-    assert.equal(map_kind(m), 'CBORMap')
-    assert.equal(m.dups, twice)
+    for (const fn of [as_obj_or_map, as_obj_or_map_lean]) {
+      const o = fn(pairs), m = fn(twice)
+      assert.equal(JSON.stringify(o), '{"b":1,"a":2,"toString":3}')
+      assert.equal(map_kind(m), 'CBORMap')
+      assert.equal(m.dups, twice)
+    }
   },
   'what Object.prototype has changes nothing: names that are read-only there, or have a setter'() {
     const calls = [], own = {}, set = (k, d) => { own[k] = Object.getOwnPropertyDescriptor(Object.prototype, k); Object.defineProperty(Object.prototype, k, { configurable: true, ...d }) }
@@ -505,6 +522,188 @@ export const readers = {
       assert.throws(() => all(fn, from_hex(h)), SyntaxError, `${h} should throw SyntaxError`)
   },
 }
+
+// With an `open`, every item is read by `r_next`, as `step` does, and nothing directly
+const by_next = (r_fn = r_any) => r_fn.with({ open() {} })
+const outcome = (r_fn, u8, cache = []) => {
+  const c = cbor_cursor(u8, 0, undefined, cache)
+  try { return { v: r_fn(c), i: c.i } } catch (err) { return { type: err.constructor, i0: err.i0, i1: err.i1 } }
+}
+const text = s => w(w_text, s)
+// the order of everything, also of keys and `dups`, which `expect` leaves out for objects
+const ordered = v => v instanceof Map ? [...v, 'dups', ordered(v.dups)].map(ordered)
+  : Array.isArray(v) ? v.map(ordered) : v && 'object' === typeof v && !(v instanceof Uint8Array) ? Object.entries(v).map(ordered) : v
+const same_as_by_next = (u8, r_fn = r_any) => same_from(u8, r_fn, by_next(r_fn))
+const same_from = (u8, r_fn, r_want) => {
+  const got = outcome(r_fn, u8), want = outcome(r_want, u8), h = assert.hex(u8)
+  for (const k of ['type', 'i0', 'i1', 'i']) assert.equal(got[k], want[k], `${k} of ${h}`)
+  expect(got.v, want.v)
+  expect(ordered(got.v), ordered(want.v))
+}
+
+export const direct = {
+  'the same values and errors as one item at a time, also of truncated and of broken input'() {
+    const docs = [...vectors.map(v => v.hex), 'a2616101616102', 'a3616201613202613103', 'a3613201' + '6131020103', 'a26131a161320161330481a0', 'a1a161610102', 'a181a0a1616180',
+      'bf616182a0a16162019f80ffff', 'c6a2616101616282a16163a00102', 'd90103a1616182a161620103', '82c1c1a16161a0a16162c1a0', 'a27f61616162ff01626162' + '02', 'a2780161017900016102',
+      '9bffffffffffffffff01', 'bbffffffffffffffff616101', 'bb0020000000000000616101', '9c', 'bc', '819d', 'a1be', 'a161619e', 'a1ff', 'a16161ff', 'a1618001', 'a163616101', 'a1781f6161']
+    for (const h of docs) {
+      const u8 = from_hex(h)
+      for (const r_fn of [r_any, r_any_std, r_any_std.with({ map: as_obj_or_map }), r_lean, r_any.with({ map: z => z }), r_any.with({ map: null })])
+        for (let n = 0; n <= u8.length; n++) {
+          same_as_by_next(u8.slice(0, n), r_fn)
+          if (n < u8.length) for (const b of [0xff, 0x1c, 0x61, 0xa1]) { const bad = u8.slice(); bad[n] = b; same_as_by_next(bad, r_fn) }
+        }
+    }
+  },
+  'as_obj_or_map_lean gives the same as as_obj_or_map, which decode uses, in every reader'() {
+    for (const h of [...vectors.map(v => v.hex), 'a3616201613202613103', 'a2616101616102', 'a46162016132026162030504', 'a2646e616d6501' + PROTO[0] + '02', 'd90103a1616182a161620103', 'c6a16161a1616202',
+      'a268746f537472696e6701636162630281a16161a0', 'bf6162a16161f5616101ff', 'c100', 'c16161'])
+      for (const u8 of [from_hex(h), from_hex('82' + h + h), from_hex('a16178' + h), from_hex('a161'), from_hex('a16178' + h).subarray(0, -1)]) same_from(u8, r_any, r_lean)
+  },
+  'as_obj_or_map_lean has nothing of what as_obj_or_map has, and uses no cache'() {
+    assert.equal(['_key', '_put'].filter(k => k in as_obj_or_map_lean).length, 0)
+    assert.ok('_key' in as_obj_or_map && '_put' in as_obj_or_map)
+    const cache = []
+    expect(decode_with(r_lean, keys_doc('a', 'b'), { cache }), [{ a: 1 }, { b: 1 }])
+    assert.equal(cache.length, 0)
+  },
+  'a map that is no object has its pairs in order, also after keys that are like integers'() {
+    for (const names of [['b', '2', '1', 'a'], ['2', '1'], ['b', '10', 'a', '9', '4294967295', '01', '-1', '1.5', '0'], ['x', '', '7', ':', '/']]) {
+      const pairs = names.map((k, i) => [k, i]), keys = m => JSON.stringify([...m.keys()])
+      for (const [k, size] of [[5, pairs.length + 1], ['__proto__', pairs.length + 1], [names[0], pairs.length], [names.at(-1), pairs.length]]) for (const at of [0, 1, pairs.length]) {
+        const all = pairs.toSpliced(at, 0, [k, 'x']), m = decode(w(w_map, all, encode.enc))
+        assert.equal(map_kind(m), 'CBORMap')
+        assert.equal(m.size, size)
+        assert.equal(keys(m), keys(new Map(all)))
+        assert.equal(JSON.stringify(m.dups), size < all.length ? JSON.stringify(all) : undefined)
+      }
+      const o = decode(w(w_map, pairs, encode.enc))
+      assert.equal(map_kind(o), 'object')
+      assert.equal(JSON.stringify(o), JSON.stringify(Object.fromEntries(pairs)))
+    }
+  },
+  'inherited names are properties like others, also repeated, at every level'() {
+    const inner = [['toString', 1], ['a', 2], ['valueOf', 3]], pairs = [['x', new Map(inner)], ['constructor', [new Map(inner)]], ['b', 4]]
+    const o = decode(encode(new Map(pairs)))
+    for (const v of [o.x, o.constructor[0]]) { assert.equal(map_kind(v), 'object'); assert.equal(JSON.stringify(Object.entries(v)), JSON.stringify(inner)) }
+    assert.equal(Object.keys(o).join(), 'x,constructor,b')
+    const twice = [...inner, ['toString', 5]]
+    assert.equal(JSON.stringify(decode(w(w_map, twice, encode.enc)).dups), JSON.stringify(twice))
+  },
+  'another map function is given all pairs in order, also as_obj_or_map inside of it'() {
+    const pairs = [['b', 1], ['1', 2], ['b', 3], [4, 5], ['__proto__', 6]], u8 = w(w_map, pairs, encode.enc), got = []
+    const map = z => { got.push(z); return as_obj_or_map(z) }
+    for (const fn of [r_any, r_any_std]) expect(decode_with(fn, u8, { map }).dups, pairs)
+    expect(got, [pairs, pairs])
+    expect(decode(u8, { map: z => z }), pairs)
+  },
+  // each map is copied at most once, and not with what is inside it
+  'hostile maps, also nested, take time in proportion to their size'() {
+    const names = Object.getOwnPropertyNames(Object.prototype).filter(k => '__proto__' !== k), { entries } = Object
+    const head = cat(w(wh_map, names.length + 3), text('a'), 1, text('1'), 2, ...names.slice(1).flatMap(k => [text(k), 3]), text(names[0]))
+    const depth = 3000, end = cat(text('b'), 4), u8 = new Uint8Array(depth * (head.length + end.length) + 1)
+    for (let i = 0; i < depth; i++) { u8.set(head, i * head.length); u8.set(end, 1 + depth * head.length + i * end.length) }
+    let copied = 0, v
+    Object.entries = o => { const z = entries(o); copied += z.length; return z }
+    try { v = decode(u8) } finally { Object.entries = entries }
+    assert.ok(copied <= depth, `${copied} pairs copied`)
+    for (let i = 0; i < depth; i++) v = v[names[0]]
+    assert.equal(v, 0)
+    const many = Array.from({ length: 1e5 }, (_, i) => [i % 2 ? 'toString' : 'k' + i, i])
+    assert.equal(decode(w(w_map, many, encode.enc)).dups.length, 1e5)
+  },
+  'maps in maps do not overflow the stack, as values and as keys'() {
+    for (const [head, tail] of [[[0xa1, 0x61, 0x61], []], [[0xa1], [0]], [[0xa2, 0x61, 0x61, 1, 0x61, 0x62, 0x81], []]]) {
+      const n = 1e5, u8 = new Uint8Array(n * (head.length + tail.length) + 1)
+      for (let i = 0; i < n; i++) u8.set(head, i * head.length)
+      let v = decode(u8), depth = 0
+      for (; v; depth++) v = v instanceof Map ? [...v.keys()][0] : v.b ? v.b[0] : v.a
+      assert.equal(depth, n)
+    }
+  },
+}
+
+
+//////////////////////////////////////////////////////
+// The cache of keys
+
+const keys_doc = (...names) => cat(w(w_head, 4, names.length), ...names.map(k => [0xa1, text(k), 1]))
+const names_of = v => v.map(o => Object.keys(o)[0]).join('|')
+const shared = cbor_cursor(U8()).cache
+const stored = cache => cache.filter(s => null != s).sort().join()
+
+export const cache = {
+  'is shared by default, for every cursor'() {
+    for (const c of [cbor_cursor(U8(1), 1), cbor_cursor(U8(), 0, () => 0), cbor_cursor(U8(), 0, undefined, undefined)]) assert.ok(c.cache === shared)
+    for (const [i, fn] of [u8 => decode(u8), u8 => decode(u8, {}), u8 => decode(u8, { cache: undefined }), u8 => decode(u8, 3), u8 => [...iter_decode(u8)][0],
+      u8 => decode_with(r_any, u8), u8 => r_any(cbor_cursor(u8))].entries()) {
+      const k = `shared_${i}`
+      expect(fn(keys_doc(k)), [{ [k]: 1 }])
+      assert.ok(shared.includes(k), k)
+    }
+  },
+  'null is for none, and an array for one of its own'() {
+    const before = shared.slice(), u8 = keys_doc('own_a', 'own_b', 'own_a')
+    for (const fn of [cache => decode(u8, { cache }), cache => [...iter_decode(u8, { cache })][0], cache => decode_with(r_any, u8, { cache }), cache => [...iter_decode_with(r_any, u8, { cache })][0],
+      cache => r_any(cbor_cursor(u8, 0, undefined, cache))]) {
+      const own = []
+      for (const cache of [null, own, own]) assert.equal(names_of(fn(cache)), 'own_a|own_b|own_a')
+      assert.equal(stored(own), 'own_a,own_b')
+    }
+    assert.ok(shared.length === before.length && shared.every((s, i) => s === before[i]))
+  },
+  'a key that is there is used again, and not stored again'() {
+    let writes = 0
+    const cache = new Proxy([], { set(...args) { writes++; return Reflect.set(...args) } })
+    const u8 = keys_doc('a', 'bc', 'a', 'x'.repeat(31), 'bc')
+    for (let n = 0; n < 3; n++) expect(decode(u8, { cache }), decode(u8, { cache: null }))
+    assert.equal(writes, 3)
+  },
+  'keys with the same slot take its place, and are not mixed up'() {
+    const names = ['abcd', 'axxd', 'abcd', 'abxd', 'axcd'], own = []
+    for (let n = 0; n < 2; n++) assert.equal(names_of(decode(keys_doc(...names), { cache: own })), names.join('|'))
+    assert.equal(stored(own), 'axcd')
+  },
+  'whatever it holds, the keys are those of the document'() {
+    const names = ['a', 'b', 'ab', 'ba', 'aa', 'é', 'a\0', '\ufffd', '\ufffda', 'x'.repeat(23), 'x'.repeat(24), 'y' + 'x'.repeat(30), 'x'.repeat(31), 'x'.repeat(32), 'ÿ', '\x7f', '漢字', '']
+    const u8 = keys_doc(...names)
+    for (const s of names) assert.equal(names_of(decode(u8, { cache: Array(256).fill(s) })), names.join('|'))
+  },
+  'holds keys of 1 to 31 bytes, however long their header is'() {
+    for (const n of [0, 1, 7, 11, 12, 22, 23, 24, 25, 30, 31, 32, 33, 300]) {
+      const k = 'k'.repeat(n), own = []
+      for (let i = 0; i < 2; i++) expect(decode(keys_doc(k), { cache: own }), [{ [k]: 1 }])
+      assert.equal(stored(own), n && n < 32 ? k : '', `${n} bytes`)
+      assert.equal(own.filter(s => null != s).length, n && n < 32 ? 1 : 0, `${n} bytes`)
+    }
+    const own = []
+    for (const h of ['a1616b01', 'a178016b01', 'a17900016b01', 'a17b00000000000000016b01']) expect(decode(from_hex(h), { cache: own }), { k: 1 })
+    assert.equal(stored(own), 'k')
+  },
+  // one of invalid bytes may be there, as U+FFFD for each: that equals no byte, so it is never used
+  'gives no wrong string for a key that is not all ASCII, or is invalid, whatever was read before'() {
+    const bodies = ['c3bc', 'c3bc61', 'ff', '80', 'fe', 'fd', '61ff62', '61fe62', '616162', 'efbfbd', 'efbfbd6162', 'fd6162ffff', 'efbbbf61', '61'.repeat(20) + 'ff', '61'.repeat(20) + 'fe', '61'.repeat(21), '61'.repeat(20) + 'c3bc', 'ff'.repeat(31), 'fe'.repeat(31), 'c3'.repeat(12), 'c3'.repeat(11) + '80']
+    const utf8 = new TextDecoder('utf-8', { ignoreBOM: true }), own = []
+    const check = body => { const u8 = from_hex(body); expect(decode(cat(0xa1, w(w_head, 3, u8.length), u8, 1), { cache: own }), { [utf8.decode(u8)]: 1 }) }
+    for (const a of bodies) for (const b of bodies) { check(a); check(b); check(a) }
+    for (const s of own) if (s) assert.ok(/^[\0-\x7f\ufffd]+$/.test(s), s)
+  },
+  'is for the keys of objects only'() {
+    const own = [], u8 = encode(['text', { key: 'value' }, new Map([[1, 'x']])])
+    decode(u8, { cache: own })
+    assert.equal(stored(own), 'key')
+    for (const kw of [{ map: as_map }, { map: as_obj }, { map: null }]) { const own = []; decode(u8, { ...kw, cache: own }); assert.equal(own.length, 0) }
+  },
+  'truncated keys are refused, also where the cache has them'() {
+    const own = ['abc', 'abc'.repeat(9)].flatMap(k => { const z = []; decode(keys_doc(k), { cache: z }); return z.flatMap((s, i) => [[i, s]]) })
+      .reduce((z, [i, s]) => (z[i] = s, z), [])
+    for (const k of ['abc', 'abc'.repeat(9)]) {
+      const u8 = cat(0xa1, text(k))
+      for (let n = 1; n <= u8.length; n++) expect(outcome(r_any, u8.subarray(0, n), own), outcome(r_any, u8.subarray(0, n), null))
+    }
+  },
+}
+
 
 // Every reader that gives a Map
 const MAP_READERS = { decode: u8 => decode(u8, { map: as_map }), r_any_std: u8 => decode_with(r_any_std, u8),

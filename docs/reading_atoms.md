@@ -15,7 +15,7 @@ r_end(c)          // throws if anything is left
 ```
 
 `cbor_cursor(u8, i=0)` keeps the position in the input. Each reader reads one thing
-there, and moves the cursor past it.
+there, and moves the cursor past it. An optional fourth argument is the [cache](./decoding.md#the-cache-of-keys) of keys, for `r_any`.
 
 ## Readers
 
@@ -155,7 +155,8 @@ r_mine(cbor_cursor(Uint8Array.of(0xa1, 0x61, 0x61, 0xc1, 0)))
 ```
 
 All of them give an array for an array: that can't be replaced. For maps as `decode` gives them, but
-in a smaller bundle, use `r_any_std.with({ map: as_obj_or_map })`.
+in a smaller bundle, use `r_any_std.with({ map: as_obj_or_map_lean })`; or
+`as_obj_or_map`, which `decode` uses, for speed. See [A smaller decoder](./decoding.md#a-smaller-decoder).
 
 It is a reader like any other: `r_map(c, r_text, r_mine)`, or `decode_with(r_mine, u8)`. Make it
 once, not for each item. For a single call, `decode_with(r_any_std, u8, { bytes: as_blob })` is
@@ -187,6 +188,7 @@ These are ready to use:
 | `as_bytes` | `bytes` | a new `Uint8Array` |
 | `as_blob` | `bytes` | a `Blob` |
 | `as_obj_or_map` | `map` | an object when all keys are text, and none is [repeated or `__proto__`](./decoding.md#objects-and-maps); else a `CBORMap` |
+| `as_obj_or_map_lean` | `map` | the same, with [less code](./decoding.md#a-smaller-decoder), but slower |
 | `as_map` | `map` | a `CBORMap` |
 | `as_obj` | `map` | an object |
 

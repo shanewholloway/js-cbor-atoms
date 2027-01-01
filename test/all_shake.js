@@ -89,12 +89,12 @@ const ENCODER = {
   default: 3830,
 }
 const DECODER = {
-  cbor_cursor: 135, r_end: 80, r_peek: 50,
+  cbor_cursor: 170, r_end: 80, r_peek: 50,
   r_head: 280, rh_arr: 400, rh_map: 405, r_tag: 405,
   r_int: 400, r_bytes: 510, r_text: 570, r_ind_bytes: 745, r_ind_text: 805, r_bool: 275, r_float: 435,
   r_array: 470, r_map: 590, r_pairs: 495, r_skip: 460, r_raw: 520,
-  r_next: 1905, rdr_with: 2105, r_any_std: 2455, decode_with: 260, iter_decode_with: 215,
-  CBORMap: 170, Tag: 285, Simple: 65, as_map: 185, as_obj: 65, as_obj_or_map: 315, as_text: 60, as_blob: 60, as_bytes: 345,
+  r_next: 2180, rdr_with: 2855, r_any_std: 3185, decode_with: 315, iter_decode_with: 270,
+  CBORMap: 170, Tag: 285, Simple: 65, as_map: 185, as_obj: 65, as_obj_or_map: 1385, as_obj_or_map_lean: 315, as_text: 60, as_blob: 60, as_bytes: 345,
   scan: 580, cbor_explain: 550,
 }
 // the common tags are exported by encoder.js and decoder.js too
@@ -104,8 +104,8 @@ const TAG_ENCODER = {
   tag_base16: 515, tag_base64url_text: 575, tag_base64_text: 575, tag_dt_epoch: 770, tag_typed_array: 880, tag_bignum: 815,
 }
 const TAG_DECODER = {
-  Tag: 285, by_tag: 210, by_tag_common: 1730, rtag_dt_str: 360, rtag_dt_epoch: 255, rtag_bignum: 230, rtag_cbor: 2745,
-  rtag_uri: 120, rtag_typed_array: 675, rtag_date_str: 205, rtag_date_epoch: 225, rtag_cbor_seq: 2700, rtag_set: 100, rtag_map: 90, rtag_text_map: 215, rtag_uuid: 240,
+  Tag: 285, by_tag: 210, by_tag_common: 1730, rtag_dt_str: 360, rtag_dt_epoch: 255, rtag_bignum: 230, rtag_cbor: 3530,
+  rtag_uri: 120, rtag_typed_array: 675, rtag_date_str: 205, rtag_date_epoch: 225, rtag_cbor_seq: 3485, rtag_set: 100, rtag_map: 90, rtag_text_map: 215, rtag_uuid: 240,
   rtag_base64url: 180, rtag_base64: 135, rtag_base16: 150, rtag_base64url_text: 120, rtag_base64_text: 70,
   lut_basic: 940, lut_date: 375, lut_byte_encodings: 355, lut_typed_array: 900, rtag_self_describe: 40,
 }
@@ -126,15 +126,15 @@ const BUDGETS = {
   encoder_streams: { WRopeCursor: 975, aiter_encode_items: 1175, encode_rope_with: 1155, encode_rope: 5305, default: 5305 },
   decoder_streams: { iter_atoms: 1035, iter_docs: 1115 },
   decoder: { ...DECODER, 
-    decode_with: 260, iter_decode_with: 215, r_any: 4280, decode: 4535, iter_decode: 4495, default: 4535,
+    decode_with: 315, iter_decode_with: 270, r_any: 5565, decode: 5875, iter_decode: 5835, default: 5875,
     ...COMMON_DECODER },
   tags: TAGS,
-  tag_16_COSE_Encrypt0: { tag_cose_encrypt0: 2220, rtag_cose_encrypt0: 1415, cose_encrypt0: 3280, cose_decrypt0: 5890 },
-  tag_17_COSE_Mac0: { tag_cose_mac0: 2225, rtag_cose_mac0: 1420, cose_mac0: 2870, cose_verify_mac0: 5580 },
-  tag_18_COSE_Sign1: { tag_cose_sign1: 2235, rtag_cose_sign1: 1425, cose_sign1: 2875, cose_verify1: 5585 },
-  tag_61_CWT: { cwt_payload: 3145, cwt_claims: 4150, tag_cwt: 480, untag_cwt: 710 },
+  tag_16_COSE_Encrypt0: { tag_cose_encrypt0: 2220, rtag_cose_encrypt0: 1415, cose_encrypt0: 3280, cose_decrypt0: 6675 },
+  tag_17_COSE_Mac0: { tag_cose_mac0: 2225, rtag_cose_mac0: 1420, cose_mac0: 2870, cose_verify_mac0: 6365 },
+  tag_18_COSE_Sign1: { tag_cose_sign1: 2235, rtag_cose_sign1: 1425, cose_sign1: 2875, cose_verify1: 6370 },
+  tag_61_CWT: { cwt_payload: 3145, cwt_claims: 4945, tag_cwt: 480, untag_cwt: 760 },
   cose_key: { jwk_from_cose_key: 3130, jwks_from_cose_key_set: 3330, cose_key_from_jwk: 4285 },
-  decode_diag: { iter_diag: 7000, diag: 7060, diag_ansi: 7210, diag_console: 7435, diag_log: 7855, diag_tags: 1580 },
+  decode_diag: { iter_diag: 8005, diag: 8075, diag_ansi: 8235, diag_console: 8465, diag_log: 8905, diag_tags: 1580 },
 }
 const CONSTANT_BUDGET = 35 // h_brk...
 
@@ -249,6 +249,13 @@ const exports_with = async (module, text) => {
   return names.filter((_, i) => has[i]).sort().join()
 }
 
+// what builds objects directly
+const FAST = ['as_obj_or_map', 'decode', 'default', 'iter_decode', 'r_any']
+// the reader that docs/decoding.md has for a smaller bundle
+const LEAN = `import { decode_with, r_any_std, by_tag_common, as_obj_or_map_lean } from './src/decoder.js'
+  const r_lean = r_any_std.with({ tag: by_tag_common, map: as_obj_or_map_lean })
+  globalThis.x = u8 => decode_with(r_lean, u8)`
+
 export const features = {
   ...Object.fromEntries(Object.entries(FEATURES).map(([feature, [text, names]]) =>
     [`${feature}: ${names.length ? `only in ${names.join(', ')}` : 'never'}`, async () =>
@@ -260,8 +267,23 @@ export const features = {
     assert.equal(await exports_with('decoder', 'Temporal'), '')
   },
   async 'choosing an object or a Map is only in what decode uses'() {
-    assert.equal(await exports_with('decoder', 'Object.keys'), ['as_obj_or_map', 'decode', 'default', 'iter_decode', 'r_any'].join())
-    assert.equal(await exports_with('decoder_core', 'Object.keys'), 'as_obj_or_map')
+    assert.equal(await exports_with('decoder', 'Object.keys'), ['as_obj_or_map_lean', ...FAST].sort().join())
+    assert.equal(await exports_with('decoder_core', 'Object.keys'), 'as_obj_or_map,as_obj_or_map_lean')
+  },
+  async 'building objects directly, and using keys again, is only in what decode uses'() {
+    for (const text of ['Object.entries', 'charCodeAt', 'Object.assign']) {
+      assert.equal(await exports_with('decoder', text), FAST.join(), text)
+      assert.equal(await exports_with('decoder_core', text), 'as_obj_or_map', text)
+    }
+    for (const module of Object.keys(MODULES)) if (!/^decoder(_core)?$/.test(module))
+      assert.equal(await exports_with(module, 'Object.assign'), '', module)
+  },
+  async 'the lean reader gives what decode does, without that, in 5265 B'() {
+    const code = await bundle(LEAN)
+    for (const text of ['Object.entries', 'charCodeAt', 'Object.assign']) assert.ok(!code.includes(text), text)
+    under(code.length, 5265, 'the lean reader')
+    const u8 = encoder.encode(VALUE)
+    assert.expect(run(code)(u8), decoder.decode(u8))
   },
   async 'decoder.js never includes what writes tags'() {
     for (const text of ['TextEncoder', 'Symbol.iterator', 'getTime', 'fromHex', 'BigUint64Array:'])
@@ -374,9 +396,9 @@ export const comparisons = {
     const size = await size_of('encoder_core', 'w_int', 'w_text', 'w_bytes', 'w_map', 'encode_with')
     under(size, await size_of('encoder_core', 'encode') / 2, 'w_int, w_text, w_bytes, w_map and encode_with')
   },
-  async 'reading a known shape is under 1060 B'() {
+  async 'reading a known shape is under 1110 B'() {
     const size = await size_of('decoder_core', 'cbor_cursor', 'r_tag', 'rh_arr', 'r_map', 'r_int', 'r_bytes', 'r_skip', 'r_end')
-    under(size, 1060, 'reading atoms for a COSE message')
+    under(size, 1110, 'reading atoms for a COSE message')
   },
   async 'shared atoms cost the same from either encoder'() {
     for (const name of Object.keys(encoder_core))

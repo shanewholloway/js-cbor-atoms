@@ -9,6 +9,10 @@
 - Keep error text out of the bundle: throw the right error class without a
   message, and say why in a comment on the same line. The COSE modules are the
   exception, with short messages such as `cose: not authentic`.
+- Text is decoded by the built-in `TextDecoder`, never by hand, character by
+  character. That is on purpose, although a loop is faster for short strings: don't
+  propose or add one. The only exceptions are text of 0 or 1 byte, and the cache of
+  keys in `decoder_core.js`, which compares bytes with a string it already has.
 - `src` holds no cryptography and never mentions `subtle`: the caller supplies
   signing, MACs and encryption. `crypto.getRandomValues` is allowed.
 - A tag encoder writes at a cursor, `tag_x(c, v)`. One whose content can hold any

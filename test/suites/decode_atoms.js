@@ -38,10 +38,66 @@ export const items = {
     }
   },
   'r_text': () => { for (const v of ['', 'IETF', '水', '\ufeffa', 'x'.repeat(300)]) same(r_text, w(w_text, v), v) },
+  'short text, ASCII or not, valid or not'() {
+    const utf8 = new TextDecoder('utf-8', { ignoreBOM: true })
+    const texts = Array.from({ length: 40 }, (_, n) => U8.from({ length: n }, (_, i) => (i * 37 + n) % 128))
+    for (const u8 of [...texts]) for (const bad of [[0xc3, 0xbc], [0xe6, 0xb0, 0xb4], [0xff], [0x80], [0xef, 0xbb, 0xbf]])
+      for (let i = 0; i + bad.length <= u8.length; i++) { const z = u8.slice(); z.set(bad, i); texts.push(z) }
+    for (const u8 of texts) {
+      const atom = cat(w(w_head, 3, u8.length), u8), want = utf8.decode(u8)
+      for (const fn of [r_text, r_any_std]) {
+        assert.equal(read(fn, atom), want)
+        const c = cbor_cursor(cat(0xff, atom, 0x61).subarray(1)) // and nothing around it
+        assert.equal(fn(c), want)
+        assert.equal(c.i, atom.length)
+        if (u8.length) assert.equal(assert.throws(() => read(fn, atom.subarray(0, -1)), SyntaxError).i1, atom.length)
+      }
+    }
+  },
+  // on purpose, see AGENTS.md
+  'text of 2 bytes or more is always decoded by the TextDecoder'() {
+    const proto = TextDecoder.prototype, { decode } = proto
+    const atoms = Array.from({ length: 64 }, (_, n) => w(w_text, 'a'.repeat(n + 2)))
+    let calls = 0
+    proto.decode = function (...args) { calls++; return decode.apply(this, args) }
+    try { for (const atom of atoms) for (const fn of [r_text, r_any_std]) read(fn, atom) }
+    finally { proto.decode = decode }
+    assert.equal(calls, 2 * atoms.length)
+  },
   'r_bool': () => { for (const v of [true, false]) same(r_bool, w(w_bool, v), v) },
   'r_float at every width': () => {
     for (const v of [1.5, -0, Infinity, NaN]) for (const f of [w_f16, w_f32, w_f64]) same(r_float, w(f, v), v)
     same(r_float, w(w_f64, 0.1), 0.1)
+  },
+  'floats and large integers after the input of a cursor was replaced'() {
+    const atom = v => cat(w(w_f64, v), 0x1b, 0, 0x20, 0, 0, 0, 0, 0, v), c = cbor_cursor(U8.of())
+    const check = (u8, v) => {
+      c.u8 = u8; c.i = 0
+      assert.equal(r_float(c), v)
+      assert.equal(r_any_std(c), 2n ** 53n + BigInt(v))
+      c.i = 0
+      assert.equal(r_any_std(c), v)
+    }
+    const buf = cat(atom(1), atom(2), atom(3))
+    for (const i of [1, 0, 2]) check(buf.subarray(i*18, i*18 + 18), i + 1) // another part of the same buffer
+    check(atom(4), 4)
+    c.u8 = buf.subarray(0, 5); c.i = 0
+    assert.throws(() => r_float(c), SyntaxError)
+  },
+  'floats after the buffer of the input grew'() {
+    const buffer = new ArrayBuffer(9, { maxByteLength: 18 }), c = cbor_cursor(new U8(buffer))
+    c.u8.set(w(w_f64, 1.1))
+    assert.equal(r_float(c), 1.1)
+    assert.throws(() => r_float(c), SyntaxError)
+    c.i = 9
+    buffer.resize(18); c.u8.set(w(w_f64, 2.2), 9)
+    assert.equal(r_float(c), 2.2)
+  },
+  'reading leaves nothing on the input, or on its buffer'() {
+    const u8 = w(w_f64, 1.1), keys = Reflect.ownKeys(u8).join()
+    read_from(r_float, u8); read_from(r_any_std, u8)
+    assert.equal(Reflect.ownKeys(u8).join(), keys)
+    assert.equal(Reflect.ownKeys(u8.buffer).length, 0)
   },
 }
 
