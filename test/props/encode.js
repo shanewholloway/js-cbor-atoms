@@ -147,7 +147,7 @@ const needs_tag = v =>
   : (v instanceof Map ? [...v].flat() : v instanceof Set ? [...v] : Object.values(v)).some(needs_tag)
 
 // encoder.js, but without tags for what does not need one
-const encode_untagged = cbor.bind_encoder({ __proto__: cbor.by_typenames, obj_types: [...cbor.obj_types, [Object, cbor.w_untagged], [Set, cbor.w_array]] }, cbor.encode_with)
+const encode_untagged = cbor.encode.with([[Object, cbor.w_untagged], [Set, cbor.w_array]])
 
 export const modules = {
   'encoder_core.js writes the same bytes, but no tags, or throws when one is needed': prop(js_value, v => {

@@ -3,7 +3,7 @@
 import { cat, w } from '../cbor.js'
 import * as fc from 'fast-check'
 import { expect, equal, hex } from '../assert.js'
-import { encode, bind_encoder, encode_with, by_typenames, obj_types, w_tag, w_map, w_array, w_bytes, tag_map, tag_text_map, w_text, w_ind_bytes, w_ind_text } from '../../src/encoder.js'
+import { encode, w_tag, w_map, w_array, w_bytes, tag_map, tag_text_map, w_text, w_ind_bytes, w_ind_text } from '../../src/encoder.js'
 import { tag_self_describe, tag_cbor } from '../../src/tags.js'
 import { decode as decode_tags, decode_with, r_any_std, r_ind_bytes, r_ind_text, Tag } from '../../src/decoder.js'
 import { encode as core_encode } from '../../src/encoder_core.js'
@@ -19,8 +19,8 @@ const tagged = fc.array(fc.oneof(
   fc.float32Array(), fc.int16Array(), fc.bigInt64Array(), fc.uint8Array()))
 
 const json = fc.jsonValue()
-const encode_text_maps = bind_encoder({ __proto__: by_typenames, obj_types: [...obj_types, [Object, tag_text_map], [Map, tag_text_map]] }, encode_with)
-const encode_maps = bind_encoder({ __proto__: by_typenames, obj_types: [...obj_types, [Map, tag_map]] }, encode_with)
+const encode_text_maps = encode.with([[Object, tag_text_map], [Map, tag_text_map]])
+const encode_maps = encode.with([[Map, tag_map]])
 
 export const values = {
   'any JavaScript value': prop(js_value, v => expect(decode(encode(v)), decoded(v))),
@@ -53,9 +53,9 @@ export const values = {
 
 // An encoder that marks each Map, plain object, array and Uint8Array with a tag
 const MARK = { map: 60001, object: 60002, array: 60003, bytes: 60004 }
-const encode_marked = bind_encoder({ __proto__: by_typenames, obj_types: [...obj_types,
+const encode_marked = encode.with([
   [Map, (c, v, fn) => { w_tag(c, MARK.map); w_map(c, v, fn) }], [Object, (c, v, fn) => { w_tag(c, MARK.object); w_map(c, v, w_text, fn) }],
-  [Array, (c, v, fn) => { w_tag(c, MARK.array); w_array(c, v, fn) }], [Uint8Array, (c, v) => { w_tag(c, MARK.bytes); w_bytes(c, v) }]] }, encode_with)
+  [Array, (c, v, fn) => { w_tag(c, MARK.array); w_array(c, v, fn) }], [Uint8Array, (c, v) => { w_tag(c, MARK.bytes); w_bytes(c, v) }]])
 
 /** Items with tags, as `(marks, in_tag) => number[]`: `marks` has the tag for each kind, but not directly in a tag. */
 const taggable = fc.letrec(tie => {

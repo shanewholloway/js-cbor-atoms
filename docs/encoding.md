@@ -77,7 +77,7 @@ encode(new Map([['a', 1], [2, 3]]))    // a2 61 61 01 02 03
 
 `decode` gives [an object](./decoding.md#objects-and-maps) for a map with only text keys, and else a `Map`. So
 **a `Map` with only text keys comes back as an object**, and so does an empty one. To say which of the two it is,
-there are two tags, that `decode` knows. They are opt-in, by an entry in `obj_types`:
+there are two tags, that `decode` knows. They are opt-in, by an entry for `encode.with`:
 
 | entry | writes | |
 |---|---|---|
@@ -85,11 +85,11 @@ there are two tags, that `decode` knows. They are opt-in, by an entry in `obj_ty
 | `[Object, tag_text_map]` | each plain object in [tag 275](./tags.md#maps-with-text-keys) | for other decoders that look for it |
 
 ```js
-import { bind_encoder, encode_with, by_typenames, obj_types, tag_map } from 'cbor-atoms/encoder.js'
+import { encode, tag_map } from 'cbor-atoms/encoder.js'
 
-const encode = bind_encoder({ __proto__: by_typenames, obj_types: [...obj_types, [Map, tag_map]] }, encode_with)
+const encode_maps = encode.with([[Map, tag_map]])
 
-encode(new Map([['a', {}]]))   // d9 01 03 a1 61 61 a0
+encode_maps(new Map([['a', {}]]))   // d9 01 03 a1 61 61 a0
 ```
 
 `[Map, tag_text_map]` writes each `Map` in tag 275 too, when all of yours have only text keys. It does not
@@ -157,11 +157,11 @@ writes a `Map`, plain object, array or `Uint8Array` without one. What is inside 
 is encoded by `fn`:
 
 ```js
-import { bind_encoder, encode_with, by_typenames, obj_types, tag_text_map, w_tag, w_untagged } from 'cbor-atoms/encoder.js'
+import { encode, encode_with, tag_text_map, w_tag, w_untagged } from 'cbor-atoms/encoder.js'
 
-const encode = bind_encoder({ __proto__: by_typenames, obj_types: [...obj_types, [Object, tag_text_map]] }, encode_with)
+const encode_mine = encode.with([[Object, tag_text_map]])
 
-const tag_time = (c, v) => { w_tag(c, 1001); w_untagged(c, v, encode.enc) }
+const tag_time = (c, v) => { w_tag(c, 1001); w_untagged(c, v, encode_mine.enc) }
 encode_with(tag_time, {a: {}})   // d9 03 e9 a1 61 61 d9 01 13 a0
 ```
 
@@ -173,7 +173,7 @@ a `Map` directly in a tag.
 `w_untagged` writes an instance of a subclass of `Map`, `Array` or `Uint8Array` as its base class, even
 if the subclass has an entry of its own. To use that entry, call `fn(c, v)` instead.
 
-Use `w_untagged` only inside a tag, or in `obj_types` for one of those four. It is not an `object` handler for `bind_encoder`: there, it calls itself without
+Use `w_untagged` only inside a tag, or as an entry for one of those four. It is not an `object` handler for `wtr_with`: there, it calls itself without
 end for any other class, such as a `Set`: a `RangeError` in some engines, such as that of Node.js, but
 Bun hangs. An entry such as `[Set, w_untagged]` throws `TypeError`.
 
@@ -211,40 +211,53 @@ Each chunk has a buffer of its own, so it can be transferred. A string of the si
 
 ## Your own types
 
-`encode` has a fixed set of encoders. To support other classes, make your own with
-`bind_encoder`: inherit from `by_typenames`, and add to `obj_types`, a list of
-`[class, encoder]` pairs:
+`encode` has a fixed set of encoders. To support other classes, make your own by
+`encode.with`, which takes a list of `[class, encoder]` pairs to add:
 
 ```js
-import { bind_encoder, encode_with, by_typenames, obj_types, w_tag, w_text } from 'cbor-atoms/encoder_core.js'
+import { encode, w_tag, w_text } from 'cbor-atoms/encoder_core.js'
 
-const encode = bind_encoder({
-  __proto__: by_typenames,
-  obj_types: [
-    ...obj_types,
-    [URL, (c, o) => { w_tag(c, 32); w_text(c, o.href) }],
-  ],
-}, encode_with)
+const encode_mine = encode.with([
+  [URL, (c, o) => { w_tag(c, 32); w_text(c, o.href) }],
+])
 
-encode(new URL('http://a.example/'))   // d8 20 71 68 74 74 70 ...
+encode_mine(new URL('http://a.example/'))   // d8 20 71 68 74 74 70 ...
 ```
 
-The second argument runs the encoder: `encode_with` gives a Uint8Array, and `encode_rope_with`, for
-[streams](#streams), a list of chunks.
+`encode` itself stays as it is, and the new encoder has a `with` too, to add more. `encode_rope.with`
+does the same for a list of chunks, for [streams](#streams).
 
 Each encoder is called as `(c, o, fn)`, and writes one item at the [cursor](./atoms.md#the-cursor) `c`; call
-`fn(c, v)` to encode a nested value. Subclasses use the encoder of their nearest base class in the list,
+`fn(c, v)` to encode a nested value. Subclasses use the encoder of their nearest base class that has one,
 later pairs replace earlier ones, and `0` in place of an encoder makes a class
 unsupported, except [directly in a decoded tag](#the-content-of-a-tag) for `Map`,
 `Array` and `Uint8Array`. To write a class as a plain object, use `w_map`:
 `[Point, w_map]`; or `tag_text_map` of `encoder.js`, for one in tag 275.
 
-Bind once and keep the result, rather than binding for each value. To extend the
+Make it once and keep the result, rather than for each value. To extend the
 encoder with tags, import the same names from `cbor-atoms/encoder.js`.
 
-You can also override the handlers of `by_typenames`, which are named by `typeof`:
-`number(c, v, fn)`, `object(c, o, fn)` and so on. Use `super`, e.g. `super.object(c, o, fn)`,
-for the values you don't handle.
+### Other kinds of values
+
+`with` is for classes only. For other values, make an encoder by `wtr_with`, and override the handlers of
+`by_typenames`, which are named by `typeof`: `number(c, v, fn)`, `object(c, o, fn)` and so on. This one
+throws `RangeError` for a BigInt beyond 64 bits, rather than write tag 2 or 3:
+
+```js
+import { wtr_with, encode_with, by_typenames, w_bigint } from 'cbor-atoms/encoder.js'
+
+const encode = wtr_with(encode_with, { __proto__: by_typenames, bigint: w_bigint })
+
+encode([1n, new Date(0)])   // 82 01 c0 78 18 31 39 37 30 ...
+```
+
+Use `super`, e.g. `super.object(c, o, fn)`, for the values you don't handle.
+
+The first argument runs the encoder: `encode_with` gives a Uint8Array, and `encode_rope_with` a list of
+chunks. The classes are in `obj_types` of the second, or are given as the third. `encode.with` keeps all
+of these, and adds to the classes.
+
+### As an atom
 
 Every encoder, including the `encode` of both modules, has an `enc`, which is the same
 as an atom. Use it to compose with others:
@@ -261,11 +274,14 @@ Leave out `by_typenames` to bundle only the handlers you name. Any other type, e
 `null`, throws `TypeError`:
 
 ```js
-import { bind_encoder, encode_with, w_int, w_text, w_array } from 'cbor-atoms/encoder_core.js'
+import { wtr_with, encode_with, w_int, w_text, w_array } from 'cbor-atoms/encoder_core.js'
 
-const encode = bind_encoder({ number: w_int, string: w_text, object: w_array }, encode_with)
+const encode = wtr_with(encode_with, { number: w_int, string: w_text, object: w_array })
 
 encode(['a', 1])   // 82 61 61 01
 ```
+
+Classes, in `obj_types` or added by `with`, are looked up by `w_obj`, the `object` handler of `by_typenames`. Here
+`w_array` takes its place, so they would have no effect.
 
  [RFC 8746]: https://www.rfc-editor.org/info/rfc8746/

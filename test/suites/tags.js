@@ -7,7 +7,7 @@ import * as encoder from '../../src/encoder.js'
 import * as tags from '../../src/tags.js'
 import * as decoder from '../../src/decoder.js'
 import * as core from '../../src/encoder_core.js'
-import { encode, w_int, w_text, w_bytes, tag_any, w_map, w_array, w_tag, w_bighead, bind_encoder, encode_with, by_typenames, obj_types } from '../../src/encoder.js'
+import { encode, w_int, w_text, w_bytes, tag_any, w_map, w_array, w_tag, w_bighead } from '../../src/encoder.js'
 import {
   Simple, cbor_cursor, decode, r_any, r_tag, r_text, r_bytes, r_end, scan, iter_decode, iter_decode_with, decode_with, r_any_std, as_obj,
 } from '../../src/decoder.js'
@@ -339,7 +339,7 @@ export const set = {
     assert.expect(calls, [['a', undefined]])
   },
   'as an entry of obj_types'() {
-    const v = new Set([new Set(), 1]), using = (m, entry) => m.bind_encoder({ __proto__: m.by_typenames, obj_types: [...m.obj_types, entry] }, m.encode_with)
+    const v = new Set([new Set(), 1]), using = (m, entry) => m.encode.with([entry])
     for (const enc of [encode, using(core, [Set, tag_set])]) assert.bytes(enc(v), 'd9010282d901028001')
     for (const enc of [core.encode, using(encoder, [Set, w_array])]) assert.bytes(enc(v), '828001')
   },
@@ -365,7 +365,7 @@ const is_map = (got, entries) => {
   assert.ok(got instanceof Map)
   assert.expect([...got], entries)
 }
-const encode_maps = bind_encoder({ __proto__: by_typenames, obj_types: [...obj_types, [Map, tag_map]] }, encode_with)
+const encode_maps = encode.with([[Map, tag_map]])
 export const any_map = {
   'round trip'() {
     for (const entries of [[], [[1942, 'v1'], ['k2', 'v2'], [[1, 2, 3], 'v3']], [['k1', 'v1'], ['k2', 'v2']], [[1, 'a'], ['1', 'b'], [null, []]]]) {
@@ -460,7 +460,7 @@ export const text_map = {
     assert.expect(rtag_text_map(decode_std(from_hex('a16161a1616201'))), { a: new Map([['b', 1]]) })
   },
   'decode gives an object with the tag or without, and as an entry of obj_types it is written again'() {
-    const v = { a: { b: 1 }, c: {} }, enc = bind_encoder({ __proto__: by_typenames, obj_types: [...obj_types, [Object, tag_text_map]] }, encode_with)
+    const v = { a: { b: 1 }, c: {} }, enc = encode.with([[Object, tag_text_map]])
     assert.bytes(encode(v), 'a26161a16162016163a0')
     assert.bytes(enc(v), 'd90113a26161d90113a16162016163d90113a0')
     for (const u8 of [encode(v), enc(v)]) {
@@ -562,7 +562,7 @@ export const base = {
   },
   'for every Uint8Array, by obj_types, and by w_array'() {
     for (const [fn, h] of [[tag_base64url, 'd5420102'], [tag_base64, 'd6420102'], [tag_base16, 'd7420102']]) {
-      const enc = bind_encoder({ __proto__: by_typenames, obj_types: [...obj_types, [Uint8Array, fn]] }, encode_with)
+      const enc = encode.with([[Uint8Array, fn]])
       assert.bytes(enc(Uint8Array.of(1, 2)), h)
       assert.bytes(enc([Uint8Array.of(1, 2)]), '81' + h)
       assert.bytes(w(w_array, [Uint8Array.of(1, 2), Uint8Array.of(1, 2)], fn), '82' + h + h)
@@ -1001,7 +1001,7 @@ export const reencode = {
       assert.bytes(encode(keep(from_hex(h))), h)
   },
   'a plain object directly in a Tag gets no tag, whatever its entry'() {
-    const using = entry => bind_encoder({ __proto__: by_typenames, obj_types: [...obj_types, entry] }, encode_with)
+    const using = entry => encode.with([entry])
     const own = using([Object, (c, o, fn) => { w_tag(c, 7); w_map(c, o, w_text, fn) }]), refuse = using([Object, 0])
     for (const o of [{ a: {} }, Object.assign(Object.create(null), { a: {} })]) for (const [n, h] of [[6, 'c6'], [275, 'd90113'], [275n, 'd90113']]) {
       for (const m of [encoder, core]) assert.bytes(m.encode(new Tag(n, o)), h + 'a16161a0')
@@ -1011,7 +1011,7 @@ export const reencode = {
     }
   },
   'tag 275 is written once, with keys kept, by an encoder that writes it for each Map'() {
-    const enc = bind_encoder({ __proto__: by_typenames, obj_types: [...obj_types, [Map, tag_text_map]] }, encode_with)
+    const enc = encode.with([[Map, tag_text_map]])
     for (const h of ['d90113a0', 'd90113a1616101', 'd90113a16161d90113a1616201', 'c6d90113a1616101', 'd90113a1616181d90113a0',
       'd90113a2616101016162', 'd90113a1d90113a0c100', 'd9011301', 'd90113d90113a0'])
       assert.bytes(enc(keep(from_hex(h))), h)
@@ -1033,7 +1033,7 @@ export const reencode = {
       assert.bytes(encode(keep(from_hex(h))), h)
   },
   'content directly in a tag gets no tag from entries of obj_types that write one'() {
-    const using = entry => bind_encoder({ __proto__: by_typenames, obj_types: [...obj_types, entry] }, encode_with)
+    const using = entry => encode.with([entry])
     const maps = using([Map, tag_map])
     const arrays = using([Array, (c, v, fn) => { w_tag(c, 6); w_array(c, v, fn) }])
     const base64s = using([Uint8Array, (c, v) => { w_tag(c, 21); w_bytes(c, v) }])
@@ -1056,7 +1056,7 @@ export const reencode = {
     assert.throws(() => encode(new Tag(6, a)), TypeError)
   },
   'tags of bytes are written once, by an encoder that writes one for each Uint8Array'() {
-    const enc = bind_encoder({ __proto__: by_typenames, obj_types: [...obj_types, [Uint8Array, tag_base64url]] }, encode_with)
+    const enc = encode.with([[Uint8Array, tag_base64url]])
     assert.bytes(enc(Uint8Array.of(1, 2)), 'd5420102')
     for (const h of ['d5420102', 'd82550' + UUID.replaceAll('-', '')]) assert.bytes(enc(decode(from_hex(h))), h)
     assert.bytes(enc(decode(from_hex('d581420102'))), 'd581d5420102') // inside an array, without the tag

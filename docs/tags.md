@@ -342,11 +342,11 @@ Where the other side expects an array, use `encode` of `encoder_core.js`, which 
 keep the other tags of `encoder.js`, add an entry with `w_array`:
 
 ```js
-import { w_array, bind_encoder, encode_with, by_typenames, obj_types } from 'cbor-atoms/encoder.js'
+import { encode, w_array } from 'cbor-atoms/encoder.js'
 
-const encode = bind_encoder({ __proto__: by_typenames, obj_types: [...obj_types, [Set, w_array]] }, encode_with)
+const encode_mine = encode.with([[Set, w_array]])
 
-encode(new Set(['a', 'b']))   // 82 61 61 61 62
+encode_mine(new Set(['a', 'b']))   // 82 61 61 61 62
 ```
 
 When you know the shape, give the encoder of the items, as for `w_array`: `tag_set(c, v, w_int)`.
@@ -369,13 +369,13 @@ its keys. `encode` writes a `Map` without the tag, so that one with only text ke
 To keep every `Map` a `Map`, add `tag_map` to your encoder:
 
 ```js
-import { bind_encoder, encode_with, by_typenames, obj_types, tag_map } from 'cbor-atoms/encoder.js'
+import { encode, tag_map } from 'cbor-atoms/encoder.js'
 import { decode } from 'cbor-atoms/decoder.js'
 
-const encode = bind_encoder({ __proto__: by_typenames, obj_types: [...obj_types, [Map, tag_map]] }, encode_with)
+const encode_maps = encode.with([[Map, tag_map]])
 
-let u8 = encode(new Map([['a', 1]]))   // d9 01 03 a1 61 61 01
-decode(u8)                             // Map {'a' => 1}
+let u8 = encode_maps(new Map([['a', 1]]))   // d9 01 03 a1 61 61 01
+decode(u8)                                  // Map {'a' => 1}
 ```
 
 When you know the shape, give the encoders of the keys and the values, as for `w_map`:
@@ -392,13 +392,13 @@ can build an object, or write JSON, before it has seen the keys. `rtag_text_map`
 for it, add `tag_text_map` to your encoder:
 
 ```js
-import { bind_encoder, encode_with, by_typenames, obj_types, tag_text_map } from 'cbor-atoms/encoder.js'
+import { encode, tag_text_map } from 'cbor-atoms/encoder.js'
 import { decode } from 'cbor-atoms/decoder.js'
 
-const encode = bind_encoder({ __proto__: by_typenames, obj_types: [...obj_types, [Object, tag_text_map]] }, encode_with)
+const encode_mine = encode.with([[Object, tag_text_map]])
 
-let u8 = encode({a: 1})   // d9 01 13 a1 61 61 01
-decode(u8)                // {a: 1}
+let u8 = encode_mine({a: 1})   // d9 01 13 a1 61 61 01
+decode(u8)                     // {a: 1}
 ```
 
 When you know the shape, give the encoder of the values: `tag_text_map(c, v, w_int)`. It takes what `w_map`
@@ -467,8 +467,8 @@ with the atoms of `encoder_core.js`. But the decoders only take a byte string: t
 don't look inside arrays or maps. Those are left as the `body` of the `Tag`, with a `TypeError` as its
 `error`.
 
-To have `encode` write every `Uint8Array` with one of these tags, add `[Uint8Array, tag_base64url]`
-to your `obj_types`.
+To have `encode` write every `Uint8Array` with one of these tags, use
+`encode.with([[Uint8Array, tag_base64url]])`.
 
 `tag_base64url`, `tag_base64` and `tag_base16` throw `TypeError` for a string. Those for text,
 `tag_base64url_text` and `tag_base64_text`, write a string unchecked, as `tag_uri` does. There is no

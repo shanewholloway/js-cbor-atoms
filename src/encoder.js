@@ -1,5 +1,5 @@
 import {
-  U8, by_typenames as base_by_typenames, obj_types as core_obj_types, bind_encoder, encode_with,
+  U8, by_typenames as base_by_typenames, obj_types as core_obj_types, wtr_with, encode_with,
 } from './encoder_core.js'
 import { tag_bignum, tag_dt_str, tag_set, tag_uri, tag_typed_array } from './tags.js'
 
@@ -32,7 +32,7 @@ export {
  *
  * A plain object and a Map are both written as a map without a tag, which `decode` gives as an object when
  * all of its keys are text, else as a Map. So a Map with only text keys, or empty, comes back as an object:
- * to keep it a Map, add `[Map, tag_map]`, for tag 259. And `[Object, tag_text_map]` writes plain
+ * to keep it a Map, use `encode.with([[Map, tag_map]])`, for tag 259. And `[Object, tag_text_map]` writes plain
  * objects in tag 275, for decoders that look for it.
  * @type {CBOR_ObjTypePairs}
  */
@@ -46,7 +46,7 @@ const obj_types = /* @__PURE__ */ core_obj_types.concat([ // not a spread, which
 /**
  * Encoders by `typeof` value: `by_typenames` of encoder_core.js with the `obj_types`
  * above, and BigInts of any size: those beyond 64 bits in tag 2 or 3 (`tag_bignum`). What `encode`
- * uses, and the usual base for overrides (`__proto__: by_typenames`), see `bind_encoder`. To have larger
+ * uses, and the usual base for overrides (`__proto__: by_typenames`), see `wtr_with`. To have larger
  * BigInts throw RangeError instead, add `bigint: w_bigint`.
  * @type {Readonly<Record<CBOR_Kind, CBOR_TypeEncoder> & {obj_types: CBOR_ObjTypePairs}>}
  */
@@ -61,7 +61,7 @@ const by_typenames = /** @type {any} */ ({
  * As `encode` in encoder_core.js, and also supports Dates, URLs, all typed arrays
  * (see `obj_types`), and BigInts beyond 64 bits (see `tag_bignum`). Sets are written in tag 258
  * (see `tag_set`), so that `decode` gives them again.
- * Everything else gives the same bytes.
+ * Everything else gives the same bytes. `encode.with` adds encoders for other classes, or replaces these.
  *
  * `encode.enc` is the same as a writer, for a value inside a larger item, e.g.
  * `tag_self_describe(c, v, encode.enc)`.
@@ -71,7 +71,7 @@ const by_typenames = /** @type {any} */ ({
  * @throws {RangeError} for a Date that is invalid or outside the years 0000..9999, and a `Tag`
  *   or `Simple` with a number that `w_tag` or `w_simple` rejects
  */
-const encode = /* @__PURE__ */ bind_encoder(by_typenames, encode_with)
+const encode = /* @__PURE__ */ wtr_with(encode_with, by_typenames)
 
 
 //////////////////////////////////////////////////////

@@ -1,5 +1,5 @@
 import { U8, _item, _type_error } from './codec_common.js'
-import { WCursor, by_typenames, bind_encoder } from './encoder.js'
+import { WCursor, by_typenames, wtr_with } from './encoder.js'
 
 /** @import { CBOR_WCursor, CBOR_Writer } from './encoder_core.js' */
 
@@ -116,9 +116,9 @@ function encode_rope_with(w_fn, v, c=new WRopeCursor) {
 
 /**
  * The bytes that `encode` of encoder.js gives, as chunks: for large values, for a `Blob` or a stream.
- * With encoders of your own, make one by `bind_encoder(proto, encode_rope_with)`.
+ * With encoders of your own, make one by `encode_rope.with`, or `wtr_with(encode_rope_with, proto)`.
  */
-const encode_rope = /* @__PURE__ */ bind_encoder(by_typenames, encode_rope_with)
+const encode_rope = /* @__PURE__ */ wtr_with(encode_rope_with, by_typenames)
 
 export {
   WRopeCursor,

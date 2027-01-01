@@ -3,7 +3,7 @@
 // data chooses the name, so only the types on a list are ever built.
 //
 //     node examples/generic_object.js  # or: deno run, bun
-import { bind_encoder, by_typenames, encode_with, obj_types, w_array, w_tag } from 'cbor-atoms/encoder.js'
+import { encode as encode_any, encode_with, w_array, w_tag } from 'cbor-atoms/encoder.js'
 import { by_tag_common, decode_with, r_any } from 'cbor-atoms/decoder.js'
 
 /** Tag 27 around the name of a type, and arguments, each encoded by `fn`. */
@@ -36,14 +36,10 @@ export class Line {
 
 // Writing: an encoder for each class. `fn` encodes what is inside, also other objects
 
-export const encode = bind_encoder({
-  __proto__: by_typenames,
-  obj_types: [
-    ...obj_types,
-    [Point, (c, o, fn) => tag_object(c, 'example/Point', [o.x, o.y], fn)],
-    [Line, (c, o, fn) => tag_object(c, 'example/Line', [o.from, o.to], fn)],
-  ],
-}, encode_with)
+export const encode = encode_any.with([
+  [Point, (c, o, fn) => tag_object(c, 'example/Point', [o.x, o.y], fn)],
+  [Line, (c, o, fn) => tag_object(c, 'example/Line', [o.from, o.to], fn)],
+])
 
 // Reading: the list of types. The arguments may be anything, so check them all
 

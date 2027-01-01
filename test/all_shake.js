@@ -84,7 +84,7 @@ const ENCODER = {
   w_f16: 205, w_f32: 205, w_f64: 200, w_float: 310, w_number: 635,
   w_text: 545, w_bytes: 480, w_ind_bytes: 620, w_ind_text: 690,
   w_array: 465, w_array_list: 510, w_map: 565, w_map_list: 660, w_untagged: 1375,
-  Tag: 285, Simple: 60, tag_any: 1630, w_obj: 1175, obj_types: 2085, by_typenames: 3015, bind_encoder: 485, encode: 3830,
+  Tag: 285, Simple: 60, tag_any: 1630, w_obj: 1175, obj_types: 2085, by_typenames: 3015, wtr_with: 570, encode: 3830,
   default: 3830,
 }
 const DECODER = {

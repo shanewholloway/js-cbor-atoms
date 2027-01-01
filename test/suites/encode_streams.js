@@ -1,6 +1,6 @@
 // WRopeCursor (chunks in place of one Uint8Array), and aiter_encode_items.
 import * as assert from '../assert.js'
-import { U8, WCursor, encode, encode_with, bind_encoder, by_typenames, obj_types, as_bytes, w_int, w_text, w_bytes, w_raw, w_byte, w_float, w_array } from '../../src/encoder.js'
+import { U8, WCursor, encode, encode_with, wtr_with, by_typenames, obj_types, as_bytes, w_int, w_text, w_bytes, w_raw, w_byte, w_float, w_array } from '../../src/encoder.js'
 import encode_default, { WRopeCursor, aiter_encode_items, encode_rope, encode_rope_with } from '../../src/encoder_streams.js'
 
 const rope = (v, size) => encode_rope_with(encode.enc, v, new WRopeCursor(size))
@@ -136,9 +136,12 @@ export const encode_rope_ = {
     c.fin()
     assert.equal(encode_rope_with(w_int, 1, c).map(assert.hex).join(), '01')
   },
-  'bind_encoder takes it, for encoders of your own'() {
-    const enc = bind_encoder({ __proto__: by_typenames, obj_types: [...obj_types, [Date, (c, o) => w_int(c, +o)]] }, encode_rope_with)
-    assert.equal(enc([new Date(5)]).map(assert.hex).join(), '8105')
+  'encode_rope.with and wtr_with make encoders of your own, that give chunks'() {
+    const entry = [Date, (c, o) => w_int(c, +o)]
+    for (const enc of [encode_rope.with([entry]), wtr_with(encode_rope_with, { __proto__: by_typenames, obj_types: [...obj_types, entry] })]) {
+      assert.equal(enc([new Date(5)]).map(assert.hex).join(), '8105')
+      assert.equal(lengths(enc([new Date(5), 'x'.repeat(65536)])), '7,65536')
+    }
   },
 }
 

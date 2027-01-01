@@ -1,7 +1,7 @@
 // encode_with (what a writer writes -> Uint8Array), the buffer of each call, cursors, and as_bytes.
 import * as assert from '../assert.js'
 import {
-  U8, encode_with, WCursor, encode, bind_encoder, by_typenames, obj_types, as_bytes,
+  U8, encode_with, WCursor, encode, wtr_with, by_typenames, obj_types, as_bytes,
   w_int, w_bigint, w_text, w_bytes, w_raw, w_byte, w_float, w_f16, w_f32, w_f64, w_tag, w_array, w_map, wh_arr,
 } from '../../src/encoder_core.js'
 import { tag_self_describe } from '../../src/tags.js'
@@ -46,7 +46,7 @@ export const forgotten_items = {
   'and so does an encoder for a kind or class, also right after a tag'() {
     class Point {}
     for (const more of [{ number: () => {} }, { obj_types: [...obj_types, [Point, () => {}]] }]) {
-      const encode = bind_encoder({ __proto__: by_typenames, ...more }, encode_with), v = more.number ? 1 : new Point()
+      const encode = wtr_with(encode_with, { __proto__: by_typenames, ...more }), v = more.number ? 1 : new Point()
       for (const x of [v, [v], { a: v }]) assert.throws(() => encode(x), TypeError)
       assert.throws(() => encode_with(c => { w_tag(c, 1); encode.enc(c, v) }), TypeError)
     }
@@ -132,7 +132,7 @@ export const nested_calls = {
   },
   'a cycle through a nested call of the same encoder throws TypeError'() {
     class Box { constructor(v) { this.v = v } }
-    const enc = bind_encoder({ __proto__: by_typenames, obj_types: [...obj_types, [Box, (c, o) => w_bytes(c, enc(o.v))]] }, encode_with)
+    const enc = encode.with([[Box, (c, o) => w_bytes(c, enc(o.v))]])
     const box = new Box([1])
     u8(enc([box, box]), '8242810142' + '8101')
     box.v.push(box)
@@ -145,7 +145,7 @@ export const nested_calls = {
 // Too deep for recursion: a RangeError at any point, also where one is cleaned up
 export const too_deep = {
   'an object that one could not take off the path, as the stack was full, is taken off further up'() {
-    const enc = bind_encoder(by_typenames, encode_with), { active } = enc.enc, v = [[[1]]]
+    const enc = wtr_with(encode_with, by_typenames), { active } = enc.enc, v = [[[1]]]
     active.pop = () => { delete active.pop; throw new RangeError() } // as a call does then, once
     assert.throws(() => enc(v), RangeError)
     assert.equal(active.length, 0)

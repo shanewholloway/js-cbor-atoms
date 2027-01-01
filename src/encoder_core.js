@@ -486,7 +486,7 @@ const w_map_list = (c, list, kfn, vfn) =>
  * subclass has its own entry: to use that, call `fn(c, v)` instead.
  *
  * Use it only inside a tag, or as an entry for those four. As the `object` handler
- * of `bind_encoder` it calls itself without end for any other class, such as a Set: a
+ * of `wtr_with` it calls itself without end for any other class, such as a Set: a
  * RangeError, or a hang in engines with tail calls. As an entry for one, `[Set, w_untagged]`, it
  * throws TypeError.
  * @param {CBOR_WCursor} c
@@ -525,7 +525,7 @@ const _text_map = (c, o, fn) => w_map(c, o, w_text, fn)
 
 /**
  * Encode an object by class; the `object` handler of `by_typenames`, for encoders
- * made by `bind_encoder`.
+ * made by `wtr_with`.
  *
  * Plain objects are maps of their own enumerable string keys (as
  * `Object.entries`), in that order: integer-like keys first, ascending, then
@@ -576,26 +576,40 @@ function w_obj(c, o, fn) {
  *   The entries of a `CBOR_ObjTypeMap`; later pairs replace earlier ones.
  *   Used as `obj_types` of a `CBOR_Proto`.
  * @typedef {CBOR_Writer & {active: object[], obj_type_map: CBOR_ObjTypeMap}} CBOR_Enc
- *   Encoder for any value, made by `bind_encoder`, and given to handlers for nested values: `active`
+ *   Encoder for any value, made by `wtr_with`, and given to handlers for nested values: `active`
  *   has the objects on the current path, outermost first, and `obj_type_map` is made from the
- *   `obj_types` given to `bind_encoder`.
+ *   `obj_types` given to `wtr_with`, and the pairs given to `with`.
  * @typedef {(c: CBOR_WCursor, v: any, fn: CBOR_Enc) => void} CBOR_TypeEncoder
  *   Encoder for one `typeof` kind, with `fn` encoding nested values.
  * @typedef {'boolean' | 'number' | 'bigint' | 'string' | 'object' | 'function' | 'symbol' | 'undefined'} CBOR_Kind
  *   The possible results of `typeof`.
  * @typedef {{readonly [K in CBOR_Kind]?: CBOR_TypeEncoder} & {readonly obj_types?: CBOR_ObjTypePairs, __proto__?: object | null}} CBOR_Proto
- *   Encoders by kind, and by class for `w_obj`, as `bind_encoder` accepts; often
+ *   Encoders by kind, and by class for `w_obj`, as `wtr_with` accepts; often
  *   written with `__proto__: by_typenames` to inherit the defaults.
  */
 /**
  * @template [R=Uint8Array]
- * @typedef {((v: unknown) => R) & {enc: CBOR_Enc}} CBOR_Encoder
- *   Encodes a value as bytes, as made by `bind_encoder`; or as what else its `encode_with` gives. Its `enc` writes a value at a cursor, as
+ * @typedef {((v: unknown) => R) & {
+ *   enc: CBOR_Enc,
+ *   with: (more_types?: CBOR_ObjTypePairs | null) => CBOR_Encoder<R>,
+ * }} CBOR_Encoder
+ *   Encodes a value as bytes, as made by `wtr_with`; or as what else its `encode_with` gives. Its `enc` writes a value at a cursor, as
  *   part of a larger item, e.g. `w_tag(c, n); encode.enc(c, v)`.
+ *
+ *   `with(more_types)` makes another, with encoders for the classes of `more_types`, and those of
+ *   this one for the rest. Make it once, not for each value:
+ *
+ *       const encode_mine = encode.with([[URL, (c, o) => { w_tag(c, 32); w_text(c, o.href) }]])
+ *       encode_mine([new URL('http://a.example/')])
+ *
+ *   A pair replaces the encoder of its class, and 0 makes the class unsupported. Without
+ *   `more_types`, or for null, it is this one. Classes are only looked up by `w_obj`: when the `object`
+ *   handler is another that does not fall back to it, such as `w_array`, they have no effect.
  */
 
 /**
- * Encoders by class, for `w_obj`. Extend with a copy: `[...obj_types, [URL, tag_uri]]`.
+ * Encoders by class, for `w_obj`. Extend by `encode.with([[URL, tag_uri]])`, or for `wtr_with` with
+ * a copy: `[...obj_types, [URL, tag_uri]]`.
  * Plain objects need no entry: `w_obj` writes a map with text keys, unless there is one for Object.
  * @type {CBOR_ObjTypePairs}
  */
@@ -640,17 +654,17 @@ const by_typenames = /** @type {any} */ ({ // cast: TS reads `__proto__: null` a
  * it names. Any other kind throws TypeError; null is always supported. Boxed primitives are
  * unwrapped first.
  *
- *     let encode = bind_encoder({number: w_int, object: w_array}, encode_with)
+ *     let encode = wtr_with(encode_with, {number: w_int, object: w_array})
  *     encode([1, 2])   // 82 01 02
  *
  * Inherit from `by_typenames`, directly or through other overrides, to keep the
- * defaults for everything else. Add classes with `obj_types`; handlers can
- * use `super`, e.g. `super.object(c, o, fn)`, to fall back:
+ * defaults for everything else:
  *
- *     let encode = bind_encoder({
- *       __proto__: by_typenames,
- *       obj_types: [...obj_types, [URL, (c, o) => { w_tag(c, 32); w_text(c, o.href) }]],
- *     }, encode_with)
+ *     let encode = wtr_with(encode_with, {__proto__: by_typenames, function() { throw new TypeError() }})
+ *
+ * Handlers written as methods can use `super`, e.g. `super.object(c, o, fn)`, to fall back.
+ *
+ * To only add classes, use `with` of an encoder that there is, see `CBOR_Encoder`.
  *
  * An encoder must write exactly one item. Writing nothing throws TypeError; more than one, or only a
  * header, is not noticed.
@@ -658,13 +672,27 @@ const by_typenames = /** @type {any} */ ({ // cast: TS reads `__proto__: null` a
  * `obj_types` is read once, here; later changes to it have no effect. Calls may be nested, and nothing
  * is left over when one throws. An object that is being encoded is a cycle in a nested call too.
  * @template R
- * @param {CBOR_Proto} proto encoders by `typeof` kind, and by class
  * @param {(w_fn: CBOR_Writer, v: unknown) => R} encode_with
+ * @param {CBOR_Proto} proto encoders by `typeof` kind, and by class
+ * @param {CBOR_ObjTypePairs} [obj_types] encoders by class, in place of those of `proto`
  * @returns {CBOR_Encoder<R>}
  */
-function bind_encoder(proto, encode_with) {
-  /** @type {CBOR_Enc} */
-  const enc = (c, v) => {
+function wtr_with(encode_with, proto, obj_types=proto.obj_types) {
+  const encode = /** @type {CBOR_Encoder<R>} */ (v => encode_with(enc, v))
+  encode.enc = enc
+  encode.with = more_types =>
+    null == more_types ? encode
+    : wtr_with(encode_with, proto, [...enc.obj_type_map, ...more_types])
+
+  enc.active = /** @type {object[]} */ ([])
+  enc.obj_type_map = /** @type {CBOR_ObjTypeMap} */ (new Map(obj_types))
+  return encode
+
+  /**
+   * @param {CBOR_WCursor} c
+   * @param {any} v
+   */
+  function enc(c, v) {
     if ('object' === typeof v) { // first, as most values are not
       if (null === v) return w_null(c)
       if (v instanceof Number || v instanceof String || v instanceof Boolean || v instanceof BigInt)
@@ -672,17 +700,11 @@ function bind_encoder(proto, encode_with) {
     }
     _item(c, /** @type {any} */ (proto[typeof v]), v, enc) // a kind missing from `proto` throws TypeError
   }
-  enc.active = []
-  enc.obj_type_map = new Map(proto.obj_types)
-
-  const encode = /** @type {CBOR_Encoder<R>} */ (v => encode_with(enc, v))
-  encode.enc = enc
-  return encode
 }
 
 /**
  * Encode any JavaScript value as CBOR bytes; a stand-in for `JSON.stringify`.
- * Uses the encoders of `by_typenames`; see `bind_encoder` to change them.
+ * Uses the encoders of `by_typenames`. `encode.with` adds classes; see `wtr_with` to change the others.
  *
  * `encode.enc` is the same as a writer, for a value inside a larger item, e.g.
  * `w_tag(c, n); encode.enc(c, v)`.
@@ -697,7 +719,7 @@ function bind_encoder(proto, encode_with) {
  * - objects: see `w_obj` (arrays, Sets, Maps, bytes, plain objects, and each `Tag`
  *   and `Simple` that readers give)
  *
- * Instances of any other class throw, unless added to `obj_types` (see `bind_encoder`).
+ * Instances of any other class throw, unless added by `encode.with`.
  * So do values that need another tag, but the `encode` in encoder.js supports Dates, URLs,
  * typed arrays other than Uint8Array, and larger BigInts.
  *
@@ -712,7 +734,7 @@ function bind_encoder(proto, encode_with) {
  * @throws {RangeError} for a BigInt outside the 64-bit argument range, and a `Tag` or `Simple`
  *   with a number that `w_tag` or `w_simple` rejects
  */
-const encode = /* @__PURE__ */ bind_encoder(by_typenames, encode_with)
+const encode = /* @__PURE__ */ wtr_with(encode_with, by_typenames)
 
 
 //////////////////////////////////////////////////////
@@ -735,6 +757,6 @@ export {
   w_obj,
 
   by_typenames, obj_types,
-  bind_encoder,
+  wtr_with,
   encode, encode as default,
 }

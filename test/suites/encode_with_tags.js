@@ -6,7 +6,7 @@ import * as assert from '../assert.js'
 import { skip } from '../harness.js'
 import * as lean from '../../src/encoder_core.js'
 import * as tagged from '../../src/encoder.js'
-import { encode, bind_encoder, encode_with, by_typenames, w_int, w_text, w_null, w_bighead, tag_set, tag_map, tag_text_map, w_array, w_bytes, w_tag, tag_dt_str, tag_dt_epoch, tag_uri, tag_typed_array } from '../../src/encoder.js'
+import { encode, wtr_with, encode_with, by_typenames, w_int, w_text, w_null, w_bighead, tag_set, tag_map, tag_text_map, w_array, w_bytes, w_tag, tag_dt_str, tag_dt_epoch, tag_uri, tag_typed_array } from '../../src/encoder.js'
 import { tag_bignum, tag_date_str, tag_date_epoch, tag_cbor_seq, tag_uuid, tag_base64url, tag_base64, tag_base16, tag_base64url_text, tag_base64_text, tag_cbor, tag_self_describe } from '../../src/tags.js'
 import { decode, decode_with, r_any_std } from '../../src/decoder.js'
 
@@ -167,12 +167,12 @@ export const bignum_encoding = Object.fromEntries([
 
 export const bigints = {
   'beyond 64 bits throws RangeError from encoder_core.js, and with w_bigint for bigint'() {
-    const narrow = bind_encoder({ __proto__: by_typenames, bigint: tagged.w_bigint }, encode_with)
+    const narrow = wtr_with(encode_with, { __proto__: by_typenames, bigint: tagged.w_bigint })
     for (const enc of [lean.encode, narrow])
       for (const v of [2n ** 64n, -(2n ** 64n) - 1n, [Object(2n ** 64n)]]) assert.throws(() => enc(v), RangeError)
   },
   'any size, also by encoder_core.js with tag_bignum for bigint'() {
-    for (const enc of [encode, lean.bind_encoder({ __proto__: lean.by_typenames, bigint: tag_bignum }, lean.encode_with)]) {
+    for (const enc of [encode, lean.wtr_with(lean.encode_with, { __proto__: lean.by_typenames, bigint: tag_bignum })]) {
       for (const [v, hex] of [[2n ** 64n, 'c249010000000000000000'], [-(2n ** 64n) - 1n, 'c349010000000000000000'],
         [[Object(2n ** 64n)], '81c249010000000000000000'], [2n ** 64n - 1n, '1bffffffffffffffff']]) assert.bytes(enc(v), hex)
     }
@@ -244,14 +244,14 @@ export const typed_array_tags = {
 // Context and overrides
 
 class Point { constructor(x) { this.x = x } }
-const epoch_dates = bind_encoder({
+const epoch_dates = wtr_with(encode_with, {
   __proto__: by_typenames,
   object(c, o, fn) {
     if (o instanceof Point) { w_tag(c, 102); fn(c, o.x) }
     else if (o instanceof Date) tag_dt_epoch(c, o)
     else super.object(c, o, fn)
   },
-}, encode_with)
+})
 export const proto_overrides = {
   'overrides take precedence, and super.object keeps the tags': () =>
     assert.bytes(epoch_dates([new Point(1), new Date(1000), Int8Array.of(1)]),
@@ -261,12 +261,12 @@ export const proto_overrides = {
     assert.throws(() => epoch_dates(cyc), TypeError)
   },
   'overriding another kind keeps the tags': () =>
-    assert.bytes(bind_encoder({ __proto__: by_typenames, number: w_null }, encode_with)([1, Int8Array.of(1), 2n]),
+    assert.bytes(wtr_with(encode_with, { __proto__: by_typenames, number: w_null })([1, Int8Array.of(1), 2n]),
       '83f6d848410102'),
   'obj_types extends the tagged types'() {
-    const encode = bind_encoder({
+    const encode = wtr_with(encode_with, {
       __proto__: by_typenames, obj_types: [...tagged.obj_types, [Date, tag_dt_epoch]],
-    }, encode_with)
+    })
     assert.bytes(encode([new Date(1000), Int8Array.of(1)]), '82c101d8484101')
   },
   'encode.enc is the writer of encode': () =>
