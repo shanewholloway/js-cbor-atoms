@@ -27,7 +27,7 @@ export const items = {
     same(r_int, w(w_int, Number.MIN_SAFE_INTEGER), Number.MIN_SAFE_INTEGER)
   },
   'r_int beyond the safe integers throws TypeError'() {
-    for (const m of [0, 0x20]) assert.throws(() => read(r_int, w(w_head, m, 2**53)), TypeError)
+    for (const m of [0, 1]) assert.throws(() => read(r_int, w(w_head, m, 2**53)), TypeError)
   },
   'r_bytes and r_raw are views of the input, not copies'() {
     const u8 = w(w_bytes, U8.of(1, 2))
