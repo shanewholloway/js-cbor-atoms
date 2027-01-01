@@ -4,7 +4,7 @@ import { spawnSync, execFileSync } from 'node:child_process'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
 import os from 'node:os'
-import { BUILT_IN, LIBS, QUICK, without_paths } from './libs/index.js'
+import { LIBS, QUICK, without_paths } from './libs/index.js'
 import { SETS, QUICK_SETS } from './data.js'
 import { report, size_failures } from './report.js'
 
@@ -51,7 +51,7 @@ const {dependencies} = JSON.parse(readFileSync(new URL('./package.json', import.
 
 // Only the sizes need bun: without it, the rest goes on
 let sizes = {}, code = {}
-try { ({sizes, code} = run(['bun'], 'size.js', [`--data=${sets}`, ...libs.filter(name => !BUILT_IN.includes(name))])) }
+try { ({sizes, code} = run(['bun'], 'size.js', [`--data=${sets}`, ...libs])) }
 catch (err) { sizes = {error: err.message}; console.error(without_paths(err.message)); process.exitCode = 1 }
 for (let [name, error] of size_failures(sizes, code)) {
   console.error(`size of ${name}: ${error}`)
@@ -61,6 +61,7 @@ for (let [name, error] of size_failures(sizes, code)) {
 const results = {
   date: new Date().toISOString(), quick: opt.quick,
   machine: {cpu: os.cpus()[0].model, os: `${os.type()} ${os.release()} ${os.arch()}`, load: os.loadavg()[0], cpus: opt.cpus},
+  release: version_of('cbor-atoms'), // that the commit in `versions` is of, or comes after
   versions: {
     'cbor-atoms': process.env.CBOR_ATOMS_VERSION // from docker.js, as its image has no git
       ?? git('rev-parse', '--short', 'HEAD') + (git('status', '--porcelain', '--untracked-files=all', '../src', '../package.json') && ', with changes'),

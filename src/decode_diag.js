@@ -1,4 +1,4 @@
-import { _u8, I } from './codec_common.js'
+import { _u8, _safe, I } from './codec_common.js'
 import { cbor_cursor, r_head, rdr_with, scan, cbor_explain } from './decoder_core.js'
 
 /** @import { CBOR_Error } from './decoder_core.js' */
@@ -15,7 +15,9 @@ import { cbor_cursor, r_head, rdr_with, scan, cbor_explain } from './decoder_cor
  *   What a token shows. `literal` is false, true, null, undefined and `simple(n)`; `tag` a
  *   tag number; `embed` the `<<` and `>>` around embedded CBOR; `encoding` an indicator,
  *   as `_` or `_1`; `space` also has every line break, and the indentation after it.
- * @typedef {[kind: CBOR_DiagKind, text: string]} CBOR_DiagToken
+ * @typedef {[kind: CBOR_DiagKind, text: string, i0?: number]} CBOR_DiagToken
+ *   `i0` is where the item starts that it belongs to: a comma belongs to its array or map, and all of embedded
+ *   CBOR to the byte string. What is said about a whole item, or an error, has none.
  * @typedef {{[n: number | string]: string} | ReadonlyMap<number | bigint, string>} CBOR_TagTable
  *   Descriptions by tag number. In a Map, numbers above 2**53 - 1 are looked up as a bigint.
  * @typedef {{
@@ -35,14 +37,6 @@ import { cbor_cursor, r_head, rdr_with, scan, cbor_explain } from './decoder_cor
 
 //////////////////////////////////////////////////////
 // Text that is safe to print
-
-/**
- * Escapes what could control a terminal or reorder the display: control characters (C0,
- * DEL and C1), line separators, and bidirectional formatting.
- * @type {(s: string) => string}
- */
-const _safe = s => s.replace(/[\0-\x1f\x7f-\x9f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/g,
-  c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'))
 
 /**
  * A comment, which has no escape for its own end: `/` becomes U+2215, that looks like it.
@@ -68,7 +62,7 @@ const OPEN = 1, CLOSE = 2 // first and last token of a group: on one line if it 
 const BREAK = 3, BREAK_END = 4 // the space where a group is broken; the last is before CLOSE
 const MAX_INDENT = 64 // else output is quadratic in the depth of nesting
 
-/** @typedef {[kind: CBOR_DiagKind, text: string, op?: number, end?: number]} DocToken */
+/** @typedef {[kind: CBOR_DiagKind, text: string, i0: number, op?: number, end?: number]} DocToken */
 
 /**
  * Chooses which groups are broken over lines.
@@ -81,9 +75,9 @@ function * _layout(doc, width) {
   // One that is never closed, by an error inside, has no `end`, and is always broken.
   let /** @type {DocToken[]} */ open = [], /** @type {DocToken[]} */ closed = []
   let pos = 0
-  let measure = () => { for (let t of closed) t[3] = pos; closed = [] }
+  let measure = () => { for (let t of closed) t[4] = pos; closed = [] }
   for (let t of doc) {
-    let op = t[2]
+    let op = t[3]
     if (OPEN === op) open.push(t)
     else if (CLOSE === op) closed.push(/** @type {DocToken} */ (open.pop()))
     else if (op) measure() // BREAK or BREAK_END
@@ -94,7 +88,7 @@ function * _layout(doc, width) {
   let /** @type {boolean[]} */ broken = []
   let depth = 0, col = 0
   pos = 0
-  for (let [kind, text, op, end=Infinity] of doc) {
+  for (let [kind, text, i0, op, end=Infinity] of doc) {
     let len = text.length
     if (OPEN === op) {
       let is_broken = col + end - pos > width
@@ -108,7 +102,7 @@ function * _layout(doc, width) {
       text = '\n' + ' '.repeat(Math.min(MAX_INDENT, 2*(BREAK === op ? depth : depth-1)))
       col = text.length - 1
     } else col += len
-    if (text) yield [kind, text]
+    if (text) yield [kind, text, i0]
   }
 }
 
@@ -180,21 +174,24 @@ function _item(u8, i, opts) {
   let {tags} = opts, max = 'max_bytes' in opts ? opts.max_bytes ?? Infinity : 64
   let /** @type {DocToken[]} */ doc = []
   /** @type {(kind: CBOR_DiagKind, text: string, op?: number) => void} */
-  let put = (kind, text, op) => { if (text || op) doc.push([kind, text, op]) }
+  let put = (kind, text, op) => { if (text || op) doc.push([kind, text, outer.length ? outer[0][4] : at, op]) }
+  let at = i // the item that is printed
 
   // Open containers: `n` counts the items so far, and `pad` is inside the brackets. A string
-  // in chunks has where it starts, `i0`, as its end is of the same kind as its chunks
-  let /** @type {{m: number, n: number, pad: string, tag?: any, i0?: number}[]} */ stack = []
+  // in chunks has `chunks`, as its end is of the same kind as these, and starts at `i0` too
+  let /** @type {{m: number, n: number, pad: string, tag?: any, i0: number, chunks?: boolean}[]} */ stack = []
   let next_item = () => { // what comes between items
     let top = stack.at(-1)
     if (!top || 6 === top.m) return
     let n = top.n++
+    at = top.i0
     if (5 === top.m && n & 1) return put('punct', ': ')
     if (n) put('punct', ',')
     put('space', n ? ' ' : top.pad, BREAK)
   }
   let close = (/** @type {CBOR_DiagKind} */ kind, /** @type {string} */ text) => {
-    let {n, pad} = /** @type {any} */ (stack.pop())
+    let {n, pad, i0} = /** @type {any} */ (stack.pop())
+    at = i0
     if (n) put('space', 'embed' === kind ? pad : '', BREAK_END) // [_ 1] and << 1 >>
     else put('space', pad) // [_ ]
     put(kind, text, CLOSE)
@@ -202,7 +199,7 @@ function _item(u8, i, opts) {
 
   // Embedded CBOR is scanned on its own, in place of the byte string; `outer` has what to
   // return to after it
-  let /** @type {[u8: Uint8Array, i: number, it: ReturnType<typeof _scan>, enc: string][]} */ outer = []
+  let /** @type {[u8: Uint8Array, i: number, it: ReturnType<typeof _scan>, enc: string, i0: number][]} */ outer = []
   let it = _scan(u8, i)
   for (;;) {
     let r
@@ -230,12 +227,13 @@ function _item(u8, i, opts) {
     i = r.value.i1
     if (4 === m) close('punct', ']')
     else if (5 === m) close('punct', '}')
-    else if (6 === m) { stack.pop(); put('punct', ')') }
-    else if (m < 4 && i0 === stack.at(-1)?.i0) close('punct', ')')
+    else if (6 === m) { at = i0; stack.pop(); put('punct', ')') }
+    else if (m < 4 && stack.at(-1)?.chunks && i0 === stack.at(-1)?.i0) close('punct', ')')
     else {
       let in_tag = stack.at(-1)?.tag
       let enc = FLOAT === m ? '' : _encoding(u8, i0)
       next_item()
+      at = i0
 
       if (60 === m) {
         let about = _describe(tags, /** @type {number | bigint} */ (tag))
@@ -246,7 +244,7 @@ function _item(u8, i, opts) {
         put('encoding', enc)
         put('space', ' ')
         put('punct', '(')
-        stack.push({m: 6, n: 0, pad: '', tag})
+        stack.push({m: 6, n: 0, pad: '', tag, i0})
         continue
       }
       if (20 === m || 30 === m) {
@@ -259,21 +257,21 @@ function _item(u8, i, opts) {
         }
         put('punct', '(', OPEN)
         put('encoding', enc)
-        stack.push({m: m/10, n: 0, pad: ' ', i0})
+        stack.push({m: m/10, n: 0, pad: ' ', i0, chunks: true})
         continue
       }
       if (m > 9) {
         put('punct', 40 === m ? '[' : '{', OPEN)
         put('encoding', enc)
-        stack.push({m: m/10, n: 0, pad: enc && ' '})
+        stack.push({m: m/10, n: 0, pad: enc && ' ', i0})
         continue
       }
       if (2 === m && 24 === in_tag && _is_cbor(v)) {
         put('embed', '<<', OPEN)
         put('space', ' ')
         put('comment', _comment(`embedded CBOR, ${_count(v.length)}`))
-        stack.push({m: 2, n: 0, pad: ' '})
-        outer.push([u8, i, it, enc])
+        stack.push({m: 2, n: 0, pad: ' ', i0})
+        outer.push([u8, i, it, enc, i0])
         u8 = v; i = 0
         it = _scan(u8, i)
         continue

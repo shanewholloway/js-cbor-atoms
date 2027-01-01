@@ -1,0 +1,165 @@
+/* The look of every page: starts from Web Awesome's default theme, whose layers these unlayered rules go over.
+   Data is monospace, with one color for each kind of CBOR, everywhere. */
+@font-face {
+  font-family: 'Martian Mono';
+  src: url('../vendor/martian-mono.woff2') format('woff2');
+  font-weight: 100 800; font-stretch: 75% 112.5%; font-display: swap;
+}
+
+:root {
+  --wa-font-family-heading: 'Martian Mono', ui-monospace, monospace;
+  --wa-font-family-code: 'Martian Mono', ui-monospace, monospace;
+  --wa-font-weight-heading: 650;
+  --wa-border-radius-scale: .5;
+  --page: 70rem;
+
+  /* The kinds of CBOR, for text, as src/elements/ has them; and behind a header */
+  --cbor-number: var(--wa-color-blue-40);
+  --cbor-text: var(--wa-color-green-40); --cbor-text-fill: var(--wa-color-green-70); --cbor-on-text-fill: var(--wa-color-green-10); --passed: var(--cbor-text-fill);
+  --cbor-bytes: var(--wa-color-yellow-40);
+  --cbor-container: var(--wa-color-purple-40);
+  --cbor-simple: var(--wa-color-pink-40);
+  --cbor-error: var(--wa-color-red-40);
+  /* What is around them */
+  --cbor-bg: var(--wa-color-surface-raised); --cbor-panel: var(--wa-color-surface-lowered);
+  --cbor-line: var(--wa-color-surface-border); --cbor-dim: var(--wa-color-text-quiet);
+  --cbor-selected: color-mix(in oklab, var(--wa-color-blue-80), var(--wa-color-blue-90)); --cbor-within: var(--wa-color-blue-95);
+  --cbor-fg: var(--wa-color-text-normal); --cbor-focus: var(--wa-color-focus);
+  --cbor-radius: var(--wa-border-radius-m);
+  --cbor-mono: condensed .8125rem/1.5 var(--wa-font-family-code);
+}
+.wa-dark {
+  --cbor-number: var(--wa-color-blue-70);
+  --cbor-text: var(--wa-color-green-70); --cbor-text-fill: var(--wa-color-green-20); --cbor-on-text-fill: var(--cbor-text); --passed: var(--cbor-text);
+  --cbor-bytes: var(--wa-color-yellow-70);
+  --cbor-container: var(--wa-color-purple-70);
+  --cbor-simple: var(--wa-color-pink-70);
+  --cbor-error: var(--wa-color-red-70);
+  --cbor-selected: color-mix(in oklab, var(--wa-color-blue-20), var(--cbor-bg) 35%); --cbor-within: color-mix(in oklab, var(--wa-color-blue-20), var(--cbor-bg) 75%);
+}
+
+
+/* Page */
+body { padding-inline: max(1rem, (100vw - var(--page)) / 2) }
+header { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1.5rem; padding-block: 1rem; border-bottom: 1px solid var(--cbor-line) }
+.logo { display: flex; align-items: center; gap: .75rem; font: 650 .9375rem var(--wa-font-family-code); font-stretch: 87%; color: inherit; text-decoration: none }
+.bits { display: flex; gap: 2px }
+.bits i { width: 7px; height: 16px; background: var(--cbor-dim); opacity: .3 }
+.bits .on { opacity: 1 }
+.bits i:nth-child(-n+3) { background: var(--cbor-text) }
+.bits i:nth-child(3) { margin-right: 3px }
+nav { display: flex; flex-wrap: wrap; gap: .25rem 1.25rem; flex: 1; font-size: .9375rem }
+nav a { color: var(--cbor-dim); text-decoration: none; padding-block: .25rem; border-bottom: 2px solid transparent }
+nav a:hover { color: var(--wa-color-text-normal) }
+nav a[aria-current] { color: var(--wa-color-text-normal); border-color: var(--cbor-text) }
+.to-content:not(:focus) { position: absolute; left: -99rem }
+main { padding-block: 3rem 5rem }
+footer { border-top: 1px solid var(--cbor-line); padding-block: 1.5rem 3rem; color: var(--cbor-dim); font-size: .875rem }
+footer p { max-width: 46rem; margin-block-end: .5rem }
+
+h1 { font-size: clamp(1.625rem, 1rem + 2.6vw, 2.75rem); font-stretch: 80%; letter-spacing: -.03em; max-width: 32ch }
+h2 { font-size: 1.25rem; font-stretch: 85%; letter-spacing: -.02em }
+h3 { font-size: 1rem }
+section, main > h2 { margin-block-start: 4rem }
+/* A heading is a CBOR text: these are its bytes, as `encode` writes them */
+.cbor { display: block; width: fit-content; margin-block-end: .75rem; font: 400 .75rem/1.6 var(--wa-font-family-code); font-stretch: 80%; letter-spacing: 0; color: var(--cbor-dim); user-select: none; -webkit-user-select: none; cursor: default }
+.cbor b { font-weight: 400; color: var(--cbor-on-text-fill); background: var(--cbor-text-fill); padding: .2em .4em }
+h1 .cbor { font-size: .875rem }
+main p, main li, main dd { max-width: 44rem }
+.lead { font-size: 1.125rem; color: var(--cbor-dim) }
+.note { border-inline-start: 3px solid var(--cbor-bytes); padding: .5rem 1rem; max-width: 44rem }
+.error { color: var(--cbor-error) }
+
+code, pre, .mono { font-family: var(--wa-font-family-code); font-stretch: 82%; font-size: .8125rem }
+:not(pre) > code { font-size: .85em }
+pre { line-height: 1.6; background: var(--cbor-panel); border: 1px solid var(--cbor-line); border-radius: var(--wa-border-radius-m) }
+.code { position: relative; max-width: 44rem; margin-block-end: var(--wa-content-spacing) }
+.code pre { margin: 0; padding-inline-end: 3rem; overflow-x: auto }
+.code wa-copy-button { position: absolute; top: .375rem; right: .375rem }
+
+button, .button {
+  display: inline-block; height: auto; padding: .5rem .875rem; font: 500 .875rem/1.25 var(--wa-font-family-body); cursor: pointer; text-decoration: none;
+  color: inherit; background: var(--cbor-bg); border: 1px solid var(--wa-form-control-border-color); border-radius: var(--wa-border-radius-m);
+}
+button:hover, .button:hover { background: var(--cbor-panel) }
+button[aria-pressed=true], .button.first { color: var(--wa-color-surface-default); background: var(--wa-color-text-normal); border-color: var(--wa-color-text-normal) }
+.row { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center }
+#theme { padding: .25rem .625rem; font-size: .8125rem; color: var(--cbor-dim) }
+
+/* Home */
+.page-index .lead { margin-block-end: 1.5rem }
+.live { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); border: 1px solid var(--cbor-line); border-radius: var(--wa-border-radius-l); background: var(--cbor-bg); overflow: hidden }
+.live > div { padding: 1rem; min-width: 0 }
+.live > div + div { border-inline-start: 1px solid var(--cbor-line) }
+.live h3 { display: block; font: 500 .8125rem var(--wa-font-family-body); color: var(--cbor-dim); margin: 0 0 .5rem }
+.live * + h3 { margin-block-start: 1.25rem }
+.live .editor { font: var(--cbor-mono) } .live .editor { border: 1px solid var(--cbor-line); border-radius: var(--wa-border-radius-m); overflow: clip }
+.live .editor .cm-editor { min-height: 19rem; max-height: 30rem }
+.live .row { margin-block-start: .75rem }
+.live button { padding: .25rem .625rem; font-size: .8125rem }
+.live pre { background: none; border: 0; padding: 0; max-height: 14rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere }
+#live-status { min-height: 1.5em; font-size: .875rem; margin: .75rem 0 0 }
+.live :is(cbor-hex, cbor-diag) { --cbor-max-height: 16rem }
+.bars { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content; gap: .375rem .75rem; align-items: center; font-size: .875rem; font-variant-numeric: tabular-nums }
+.bars i, .sizes i { display: block; height: .75rem; width: calc(var(--x) * 100%); min-width: 2px; background: var(--cbor-text); transition: width .2s }
+.bars i.json { background: var(--cbor-dim); opacity: .5 }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important } }
+
+.sizes { max-width: 52rem; border: 0; table-layout: fixed; width: 100% }
+.sizes td:last-child { width: 11rem }
+.sizes tr { background: none !important; border: 0; border-bottom: 1px solid var(--cbor-line) }
+.sizes th, .sizes td { padding: .625rem .75rem .625rem 0; text-align: start; vertical-align: middle; font-weight: 500 }
+.sizes th { width: 21rem }
+.sizes td:last-child { padding-inline-end: 0 }
+/* numbers end, and units begin, at the same place in all rows */
+.sizes .bytes { display: grid; grid-template-columns: minmax(0, 1fr) max-content; gap: 0 .5rem; white-space: nowrap; font-variant-numeric: tabular-nums }
+.sizes .bytes b { font-weight: inherit; text-align: end } .sizes .bytes span { color: var(--cbor-dim); font-weight: 400 }
+.sizes small { display: block; font-weight: 400; color: var(--cbor-dim) }
+.ways { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(19rem, 100%), 1fr)); gap: 0 2rem }
+.ways dt { border-top: 1px solid var(--cbor-line); padding-block-start: .875rem; font-weight: 600; grid-row: auto }
+.ways > div { margin-block-end: 1.5rem }
+.ways dd { margin: .25rem 0 0; padding: 0; color: var(--cbor-dim) }
+
+/* Tests: a cell for each */
+.counts { font: 650 1.25rem var(--wa-font-family-code); font-stretch: 80%; min-height: 1.6em; margin-block-end: .5rem }
+.counts .pass { color: var(--cbor-text) } .counts .fail { color: var(--cbor-error) } .counts .skip { color: var(--cbor-dim) }
+.controls { margin-block: 1.25rem }
+.controls input { max-width: 22rem; flex: 1 }
+.suite { border: 0; border-top: 1px solid var(--cbor-line); border-radius: 0; padding: .625rem 0; margin: 0 !important; background: none }
+.suite[open] { padding: .625rem 0 } /* as closed */
+.suite summary { display: grid; grid-template-columns: 16rem minmax(0, 1fr) max-content; gap: .25rem 1rem; align-items: start; padding: 0; cursor: pointer; font-weight: 400 }
+.suite summary::after { display: none }
+.suite summary::before { content: none }
+.suite .n { color: var(--cbor-dim); font-variant-numeric: tabular-nums; font-size: .875rem }
+.cells { display: flex; flex-wrap: wrap; gap: 2px; padding-block-start: .4rem }
+.suite i { display: inline-block; box-sizing: border-box; width: 8px; height: 10px; background: var(--cbor-line) }
+.suite i.pass { background: var(--passed) } .suite i.fail { background: var(--cbor-error) }
+.suite i.skip { background: none; border: 1px solid var(--cbor-dim) } .cells i[hidden] { display: none }
+.suite li i { margin-inline-end: .25rem }
+.tasks { max-width: 60rem; border: 0 } .tasks tr { background: none !important; border: 0; border-bottom: 1px solid var(--cbor-line) }
+.tasks th, .tasks td { padding: .625rem 1.5rem .625rem 0; text-align: start; vertical-align: top; font-weight: 400 } .tasks th { white-space: nowrap }
+.suite ul { list-style: none; margin: .75rem 0 .5rem; padding: 0; font-size: .875rem; columns: 24rem }
+.suite li { break-inside: avoid; margin: 0; overflow-wrap: anywhere } .suite li.fail { color: var(--cbor-error) } .suite li.skip { color: var(--cbor-dim) }
+#failures article { border-inline-start: 3px solid var(--cbor-error); padding: .25rem 1rem; margin-block: 1rem }
+#failures h3 { font: 600 .9375rem var(--wa-font-family-body); margin-block-end: .5rem }
+#failures pre { overflow: auto; max-height: 16rem; white-space: pre-wrap }
+@media (max-width: 48rem) { .suite summary { grid-template-columns: minmax(0, 1fr) max-content } .cells { grid-column: 1 / -1; order: 3 } }
+
+/* Benchmarks: the variables of benchmarks/report.js */
+.report { --page: transparent; --surface: var(--cbor-bg); --ink: var(--wa-color-text-normal); --soft: var(--cbor-dim); --line: var(--cbor-line); margin-block: 1.5rem }
+/* Scan */
+.page-scan { --page: 96rem }
+.page-scan main { padding-block: 1.5rem }
+cbor-scan { --cbor-bg: transparent }
+
+@media (max-width: 48rem) {
+  nav { order: 3; flex-basis: 100% }
+  #theme { margin-inline-start: auto }
+  main { padding-block: 2rem 3rem }
+  section, main > h2 { margin-block-start: 3rem }
+  .live { grid-template-columns: minmax(0, 1fr) }
+  .live > div + div { border-inline-start: 0; border-top: 1px solid var(--cbor-line) }
+  .live .editor .cm-editor { min-height: 14rem }
+  .sizes tr { display: grid; grid-template-columns: minmax(0, 1fr) max-content; align-items: center }
+  .sizes th { width: auto; grid-column: 1 / -1; padding-block-end: 0 }
+}

@@ -26,17 +26,24 @@ export const LIBS = {
   'cbor': 'cbor',
   'json-pack': '@jsonjoy.com/json-pack',
   'cbor-js': 'cbor-js',
-  'json': '`JSON.stringify` and `JSON.parse`, to and from a string: 1.0x',
-  'json-bytes': 'the same, to and from UTF-8 bytes, as CBOR is',
+}
+
+/** The `homepage` that npm has for each, for the names in the report: `npm view cborg homepage`. */
+const X = 'https://github.com/kriszyp/cbor-x#readme'
+export const HOMEPAGE = {
+  'cbor-codec': 'https://github.com/shanewholloway/js-cbor-codec#readme',
+  'cbor-x': X, 'cbor-x-js': X, 'cbor-x-records': X,
+  'cborg': 'https://github.com/rvagg/cborg#readme',
+  'cbor2': 'https://github.com/hildjj/cbor2',
+  'cbor': 'https://github.com/hildjj/node-cbor/tree/main/packages/cbor',
+  'json-pack': 'https://github.com/streamich/json-joy/tree/master/packages/json-pack',
+  'cbor-js': 'https://github.com/paroga/cbor-js',
 }
 
 /** Environment variables that `load` sets for a library, before it is loaded. */
 export const ENV = {
   'cbor-x-js': {CBOR_NATIVE_ACCELERATION_DISABLED: 'true'},
 }
-
-/** Built into the runtime, so without code of their own to measure. */
-export const BUILT_IN = ['json', 'json-bytes']
 
 const cbor_x = {decode: ['decode', 'cbor-x/decode']} // cbor-x/encode has the decoder too
 /**
@@ -53,7 +60,7 @@ export const APART = {
 }
 
 /** What a quick run compares, unless told otherwise. */
-export const QUICK = ['atoms', 'atoms-core', 'atoms-by-hand', 'cbor-x', 'json-pack', 'json']
+export const QUICK = ['atoms', 'atoms-core', 'atoms-by-hand', 'cbor-x', 'json-pack']
 
 /** Where an error text has the folders of this machine, or of its user: without them. */
 const root = fileURLToPath(new URL('../../', import.meta.url)), home = homedir()

@@ -208,8 +208,16 @@ class Simple {
 }
 
 
+/**
+ * Escapes what could control a terminal or reorder the display: control characters (C0,
+ * DEL and C1), line separators, and bidirectional formatting.
+ * @type {(s: string) => string}
+ */
+const _safe = s => s.replace(/[\0-\x1f\x7f-\x9f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/g,
+  c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'))
+
 export {
-  U8, AB, DV, _u8, _dv, _type_error, _utf8dec, _is_plain,
+  U8, AB, DV, _u8, _dv, _type_error, _utf8dec, _safe, _is_plain,
   _cbor_err, _skip, _item,
   I, as_bytes,
   as_obj, CBORMap, Tag, Simple,

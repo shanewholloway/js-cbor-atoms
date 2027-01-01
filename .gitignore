@@ -17,3 +17,6 @@ test/vectors/
 # Local mise overrides
 mise.local.toml
 .mise.local.toml
+
+# The built site (`mise run site`)
+_site/

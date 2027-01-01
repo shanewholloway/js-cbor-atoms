@@ -1,6 +1,6 @@
 # Tooling versions are pinned here; `mise install` provisions everything.
 # Library itself remains zero-dependency -- test tooling lives in mise, except
-# fast-check (a devDependency) for the property tests.
+# the devDependencies: see the task deps.
 [settings]
 
 [tools]
@@ -9,6 +9,7 @@ deno = "2.9.9"
 bun = "1.5.0"
 pnpm = "12.30.1"
 jq = "latest"
+caddy = "2.11.7" # for site:serve
 
 [tasks.vectors]
 description = "Download test vectors: RFC 8949 Appendix A, and examples of COSE messages"
@@ -20,6 +21,7 @@ outputs = ["test/vectors/appendix_a.json", "test/vectors/cose_examples.json", "t
 
 [tasks.types]
 description = "Generate types/*.d.ts from JSDoc (and type-check it)"
+depends = ["deps"]
 run = "bun scripts/build-types.mjs"
 
 [tasks."build:min"]
@@ -71,7 +73,7 @@ depends = ["vectors"]
 run = "bun test --parallel ./scripts/test-node/*.mjs"
 
 [tasks.deps]
-description = "Install devDependencies (fast-check, for the property tests; terser, for test:shake)"
+description = "Install devDependencies (fast-check, for the property tests; terser, for test:shake; lit, for src/elements)"
 run = "pnpm install --frozen-lockfile"
 sources = ["package.json", "pnpm-lock.yaml"]
 outputs = ["node_modules/.modules.yaml"]
@@ -102,15 +104,23 @@ run = "bun scripts/test-shake.mjs"
 
 [tasks."test:types"]
 description = "Type-check the JSDoc, and the declarations for a lib without Temporal (writes types/)"
+depends = ["deps"]
 run = [
   "bun check",
   "bun scripts/build-types.mjs",
-  "bun check --lib es2025,dom types/*.d.ts types/cose/*.d.ts",
+  "bun check --lib es2025,dom types/*.d.ts types/cose/*.d.ts types/elements/*.d.ts",
 ]
 
 [tasks."test:pack"]
 description = "Pack the library, install that in an empty project, and try every entry of it on node, bun and deno, with types"
+depends = ["deps"]
 run = "node scripts/test-pack.mjs"
+
+# Not in test:all, as it needs browsers, which mise does not install
+[tasks."test:browser"]
+description = "Test the elements in Chrome and Firefox, headless, as installed on this machine"
+depends = ["deps"]
+run = "node scripts/test-browser.mjs"
 
 [tasks."test:all"]
 description = "Run unit tests across every runtime, and check types"
@@ -138,6 +148,7 @@ run = "node run.js --quick"
 
 [tasks."bench:docker"]
 description = "Run the benchmarks on other machines, by contexts of Docker, with the packed library; options as for bench, and --box, --ref"
+depends = ["deps"]
 dir = "{{config_root}}/benchmarks"
 run = "node docker.js"
 
@@ -147,7 +158,7 @@ dir = "{{config_root}}/benchmarks"
 run = "node compare.js"
 
 [tasks."bench:html"]
-description = "Write RESULTS.html again from results.json, in benchmarks/results/ or the folder given"
+description = "Write RESULTS.html again from results.json, in benchmarks/results/ or the folder given; or from the RESULTS.html given"
 dir = "{{config_root}}/benchmarks"
 run = "node report.js"
 
@@ -156,3 +167,26 @@ description = "Show which functions take the time and memory; ours and records, 
 depends = ["bench:deps"]
 dir = "{{config_root}}/benchmarks"
 run = "node profile.js"
+
+# The site has a package.json of its own too, see site/README.md
+[tasks."site:deps"]
+description = "Install what the site needs from others, without their scripts"
+dir = "{{config_root}}/site"
+run = "pnpm install --frozen-lockfile --ignore-scripts"
+sources = ["package.json", "pnpm-lock.yaml"]
+outputs = ["node_modules/.modules.yaml"]
+
+[tasks.site]
+description = "Build the site in _site/, with links to the sources; --deploy makes copies, as for GitHub Pages"
+depends = ["site:deps", "vectors"]
+run = "bun site/build.mjs"
+
+[tasks."site:serve"]
+description = "Serve the site at http://localhost:8080/js-cbor-atoms/, for this machine only; PORT is for another port"
+depends = ["site:deps", "vectors"]
+run = "bun site/serve.mjs"
+
+[tasks."site:check"]
+description = "Build the site as for deployment, in a temporary folder, and open every page of it in headless Chrome"
+depends = ["site:deps", "vectors"]
+run = "bun site/check.mjs"

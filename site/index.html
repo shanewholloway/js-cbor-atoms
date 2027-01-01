@@ -1,0 +1,48 @@
+<title>cbor-atoms: CBOR for JavaScript, in small pieces</title>
+<meta name="description" content="A CBOR library without dependencies, made of small pieces: a bundler keeps only the ones you use.">
+<h1>You pay only for the atoms you use</h1>
+<p class="lead">CBOR for JavaScript: like JSON, but as bytes, and with dates, sets, typed arrays and big integers. Encode and decode any value, or compose just the pieces your data needs, and a bundler drops the rest. It has no dependencies.</p>
+<div class="row">
+  <a class="button first" href="./setup.html">Set it up</a>
+  <a class="button" href="./examples.html">See what a bundler keeps</a>
+</div>
+
+<section>
+  <h2>Try a value</h2>
+  <div class="live" id="live">
+    <div>
+      <h3>JavaScript value</h3>
+      <div class="editor" id="value"></div>
+      <div class="row" id="samples"></div>
+      <p id="live-status" role="status"></p>
+    </div>
+    <div id="encoded" data-cbor>
+      <h3>Its bytes, by <code>encode</code></h3>
+      <cbor-hex></cbor-hex>
+      <h3>Read back, as diagnostic notation</h3>
+      <cbor-diag width="56"></cbor-diag>
+      <h3>Size</h3>
+      <div class="bars" id="bars"></div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2>What a bundler keeps</h2>
+  <p>Four programs, bundled by Rollup, minified by terser, and then compressed with brotli, as many servers do.</p>
+  {{sizes}}
+  <p><a href="./examples.html">Edit programs like these</a>, and see what that does to their size.</p>
+</section>
+
+<section>
+  <h2>On this site</h2>
+  <dl class="ways">
+    <div><dt><a href="./examples.html">Examples</a></dt><dd>Programs to edit and run, with the code that is left of the library.</dd></div>
+    <div><dt><a href="./scan.html">Scan</a></dt><dd>Paste CBOR, or drop a file, to see every item in it and where it is.</dd></div>
+    <div><dt><a href="./tests.html">Tests</a></dt><dd>The unit tests of the library, in your own browser.</dd></div>
+    <div><dt><a href="./benchmarks.html">Benchmarks</a></dt><dd>Speed and size next to other CBOR libraries, and what is not fair about that.</dd></div>
+    <div><dt><a href="./setup.html">Setup</a></dt><dd>For Vite, esbuild, Rollup and Bun, or without a bundler.</dd></div>
+    <div><dt><a href="{{repo}}/tree/main/docs">Documentation</a></dt><dd>Atoms, encoding, decoding, tags, COSE and diagnostics, on GitHub.</dd></div>
+  </dl>
+</section>
+<script type="module" src="./lib/live.js"></script>

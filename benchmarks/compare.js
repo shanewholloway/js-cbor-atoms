@@ -3,7 +3,7 @@
 // few rounds may agree by chance. A machine that was busier for all of one run still looks like a change.
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { ms, apart } from './report.js'
+import { us, apart } from './report.js'
 
 /** A table in Markdown. */
 const table = (head, rows) => {
@@ -40,9 +40,9 @@ for (let [runtime, {version, libs}] of Object.entries(a.runtimes)) {
     let by = 100 * (Math.max(x.ms, y.ms) / Math.min(x.ms, y.ms) - 1), within = Math.max(apart(x), apart(y), FLOOR)
     let changed = by > within
     if (!changed) same++
-    rows.push([`${name} ${task.replace(':', ' ')}`, ms(x.ms), ms(y.ms), `${(y.ms / x.ms).toFixed(2)}x`, `${within.toFixed(0)}%`,
+    rows.push([`${name} ${task.replace(':', ' ')}`, us(x.ms), us(y.ms), `${(y.ms / x.ms).toFixed(2)}x`, `${within.toFixed(0)}%`,
       !changed ? 'no change' : y.ms < x.ms ? 'faster' : 'slower'])
   }
   console.log(`\n## ${runtime}: ${same} of ${rows.length} without a change\n`)
-  if (rows.length) console.log(table(['', 'before ms', 'after ms', 'time', 'rounds within', ''], rows))
+  if (rows.length) console.log(table(['', 'before μs', 'after μs', 'time', 'rounds within', ''], rows))
 }

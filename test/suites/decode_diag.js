@@ -247,6 +247,12 @@ export const chunked_strings = {
 
 const EMBED = v => cat(0xd8, 24, hex_bytes(v))
 export const embedded = {
+  'offsets of tokens are those of their items, and inside embedded CBOR, of its byte string'() {
+    const at = hex => Array.from(iter_diag(from_hex(hex)), ([, text, i0]) => text.trim() && `${text}@${i0 ?? ''}`).filter(Boolean).slice(0, -1).join(' ')
+    assert.equal(at('82a161610105'), '[@0 {@1 "a"@2 : @1 1@4 }@1 ,@0 5@5 ]@0')
+    assert.equal(at('5f4101ff'), "(@0 _@0 h'01'@1 )@0")
+    assert.equal(at('82d818430102f505'), '[@0 /tag/@1 24@1 (@1 <<@3 /embedded CBOR, 3 bytes/@3 1@3 ,@3 2@3 ,@3 true@3 >>@3 )@1 ,@0 5@7 ]@0')
+  },
   'one item or several'() {
     assert.equal(diag1(EMBED('a10102')), '/tag/ 24 (<< /embedded CBOR, 3 bytes/ {1: 2} >>)')
     assert.equal(diag1(EMBED('01f5')), '/tag/ 24 (<< /embedded CBOR, 2 bytes/ 1, true >>)')

@@ -1,0 +1,11 @@
+<title>Benchmarks · cbor-atoms</title>
+<meta name="description" content="Speed and size of cbor-atoms next to other CBOR libraries, and what is not fair about comparing them.">
+<h1>Benchmarks</h1>
+<p class="lead">How long it takes to encode and decode, and how much code that needs, next to other CBOR libraries. They were not run in your browser: these are results of one machine, which are kept with the library.</p>
+<p>They are here to show where our own time goes. Libraries differ in what they write and in what they check, so read <a href="#what-is-not-fair">what is not fair</a> before you choose by a number. Sizes here are compressed with brotli, and bundled by Bun; elsewhere on this site they are only minified, and bundled by Rollup.</p>
+{{benchmarks}}
+<h2>Reading the results</h2>
+{{reading-benchmarks}}
+<h2>What is not fair</h2>
+{{unfair-benchmarks}}
+<p>To run them on your own machine, see <a href="{{repo}}/tree/main/benchmarks">benchmarks/</a>.</p>

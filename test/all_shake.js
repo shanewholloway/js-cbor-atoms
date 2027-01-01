@@ -134,7 +134,7 @@ const BUDGETS = {
   tag_18_COSE_Sign1: { tag_cose_sign1: 2235, rtag_cose_sign1: 1425, cose_sign1: 2875, cose_verify1: 5585 },
   tag_61_CWT: { cwt_payload: 3145, cwt_claims: 4150, tag_cwt: 480, untag_cwt: 710 },
   cose_key: { jwk_from_cose_key: 3130, jwks_from_cose_key_set: 3330, cose_key_from_jwk: 4285 },
-  decode_diag: { iter_diag: 6865, diag: 6925, diag_ansi: 7075, diag_console: 7295, diag_log: 7715, diag_tags: 1580 },
+  decode_diag: { iter_diag: 7000, diag: 7060, diag_ansi: 7210, diag_console: 7435, diag_log: 7855, diag_tags: 1580 },
 }
 const CONSTANT_BUDGET = 35 // h_brk...
 
@@ -314,6 +314,50 @@ export const features = {
   async 'encoder_core.js never includes typed array tags, dates, bignums or UUIDs'() {
     for (const text of ['BigUint64Array', 'toISOString', 'getTime', 'Temporal', 'fromHex'])
       assert.equal(await exports_with('encoder_core', text), '', text)
+  },
+}
+
+
+//////////////////////////////////////////////////////
+// Elements: importing one defines its tag, a side effect to keep, and nothing else has any of them
+
+/** Minified, with lit left out: it is the same for all, and of another package. */
+async function elements_bundle(code) {
+  const { outputs } = await Bun.build({
+    entrypoints: [entry], files: { [entry]: code }, target: 'browser', minify: true, external: ['lit'],
+  })
+  return outputs[0].text()
+}
+const ELEMENTS = { cbor_details: 21200, cbor_diag: 26400, cbor_hex: 26200, cbor_input: 22700, cbor_scan: 41500, cbor_table: 24100 }
+export const elements = {
+  ...Object.fromEntries(Object.entries(ELEMENTS).map(([name, budget]) => [
+    `import '${name}.js' defines its tag, in ${budget} B without lit`, async () => {
+      const code = await elements_bundle(`import './src/elements/${name}.js'`)
+      assert.ok(code.includes(`"${name.replace('_', '-')}"`) && code.includes('customElements.define'), 'the tag is not defined')
+      under(code.length, budget, name)
+    }])),
+  async 'an element brings only the others it is made of'() {
+    for (const [name, others] of Object.entries({ cbor_details: '', cbor_diag: '', cbor_hex: '', cbor_input: '', cbor_scan: 'cbor-details,cbor-hex,cbor-input,cbor-table', cbor_table: '' })) {
+      const code = await elements_bundle(`import './src/elements/${name}.js'`)
+      const tags = Object.keys(ELEMENTS).map(k => k.replace('_', '-')).filter(tag => new RegExp(`\\("${tag}",`).test(code))
+      assert.equal(tags.filter(tag => tag !== name.replace('_', '-')).join(), others, name)
+    }
+  },
+  async 'every tag is of a module, in package.json too'() {
+    const { exports, sideEffects, dependencies } = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'))
+    const names = files.filter(f => /^elements\/cbor_/.test(f))
+    assert.equal(names.join(), Object.keys(ELEMENTS).map(name => `elements/${name}.js`).join())
+    for (const name of names) assert.equal(exports[`./${name}`]?.default, `./src/${name}`)
+    assert.equal(sideEffects.join(), './src/elements/cbor_*.js')
+    assert.equal(Object.keys(dependencies).length, 0)
+  },
+  async 'nothing outside src/elements imports lit or an element'() {
+    for (const f of files) if (!f.startsWith('elements/'))
+      assert.ok(!/['"](lit\b|[^'"]*elements\/)/.test(await readFile(new URL(f, src), 'utf8')), f)
+  },
+  async 'what elements share leaves nothing behind, unless used'() {
+    for (const name of ['bytes_text', 'scan_rows', 'link'])
+      assert.equal(await bundle(`import * as unused from './src/elements/${name}.js'`), '', name)
   },
 }
 

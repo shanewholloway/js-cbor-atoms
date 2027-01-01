@@ -1,0 +1,77 @@
+<title>Setup · cbor-atoms</title>
+<meta name="description" content="How to use cbor-atoms with Vite, esbuild, Rollup and Bun, or without a bundler.">
+<h1>Setup</h1>
+<p class="lead">There is little to set up: the library is plain ES modules, without dependencies, and says that it has no side effects, so bundlers leave out what you don't use by default.</p>
+<div class="code"><pre><code id="install">npm install cbor-atoms</code></pre><wa-copy-button from="install"></wa-copy-button></div>
+<p>Each recipe below bundles this <code>main.js</code>. It imports four atoms, so the bundle has little more than those.</p>
+<div class="code"><pre><code id="main-js" data-lang="js">import { encode_with, wh_map, w_int, w_text } from 'cbor-atoms/encoder_core.js'
+
+const w_point = (c, {x, y}) =&gt; {
+  wh_map(c, 2)
+  w_text(c, 'x'); w_int(c, x)
+  w_text(c, 'y'); w_int(c, y)
+}
+
+document.body.append(encode_with(w_point, {x: 1, y: 2}).toHex())
+</code></pre><wa-copy-button from="main-js"></wa-copy-button></div>
+<p>For Vite, and to open the result, it needs an <code>index.html</code>:</p>
+<div class="code"><pre><code id="index-html" data-lang="html">&lt;!DOCTYPE html&gt;
+&lt;body&gt;
+&lt;script type="module" src="./main.js"&gt;&lt;/script&gt;
+</code></pre><wa-copy-button from="index-html"></wa-copy-button></div>
+<p>Go to <a href="#vite">Vite</a>, <a href="#esbuild">esbuild</a>, <a href="#rollup">Rollup</a>, <a href="#bun">Bun</a>, or <a href="#no-bundler">no bundler</a>.</p>
+
+<h2>Vite</h2>
+<div class="code"><pre><code id="vite-1">npm install --save-dev vite
+npx vite          # to develop
+npx vite build    # writes dist/
+</code></pre><wa-copy-button from="vite-1"></wa-copy-button></div>
+<p>It needs no configuration for the library.</p>
+
+<h2>esbuild</h2>
+<div class="code"><pre><code id="esbuild-1">npm install --save-dev esbuild
+npx esbuild main.js --bundle --minify --format=esm --outfile=dist/main.js
+</code></pre><wa-copy-button from="esbuild-1"></wa-copy-button></div>
+
+<h2>Rollup</h2>
+<p>Rollup finds packages, and minifies, only with a plugin for each:</p>
+<div class="code"><pre><code id="rollup-1">npm install --save-dev rollup @rollup/plugin-node-resolve @rollup/plugin-terser
+npx rollup --config rollup.config.mjs
+</code></pre><wa-copy-button from="rollup-1"></wa-copy-button></div>
+<p>With this <code>rollup.config.mjs</code>:</p>
+<div class="code"><pre><code id="rollup-2" data-lang="js">import resolve from '@rollup/plugin-node-resolve'
+import terser from '@rollup/plugin-terser'
+
+export default {
+  input: 'main.js',
+  output: { dir: 'dist', format: 'es' },
+  plugins: [resolve(), terser()],
+}
+</code></pre><wa-copy-button from="rollup-2"></wa-copy-button></div>
+
+<h2>Bun</h2>
+<div class="code"><pre><code id="bun-1">bun add cbor-atoms
+bun build main.js --minify --outdir=dist
+</code></pre><wa-copy-button from="bun-1"></wa-copy-button></div>
+
+<h2>No bundler</h2>
+<p>An import map tells the browser where the modules are. Copy <code>node_modules/cbor-atoms/src/</code> to your site, such as to <code>cbor-atoms/</code>:</p>
+<div class="code"><pre><code id="map-1" data-lang="html">&lt;!DOCTYPE html&gt;
+&lt;body&gt;
+&lt;script type="importmap"&gt;
+{"imports": {
+  "cbor-atoms": "./cbor-atoms/index.js",
+  "cbor-atoms/": "./cbor-atoms/"
+}}
+&lt;/script&gt;
+&lt;script type="module" src="./main.js"&gt;&lt;/script&gt;
+</code></pre><wa-copy-button from="map-1"></wa-copy-button></div>
+<p>Or leave the files to a CDN for npm, with these two lines instead, and nothing to install:</p>
+<div class="code"><pre><code id="map-2" data-lang="js">  "cbor-atoms": "https://cdn.jsdelivr.net/npm/cbor-atoms@{{version}}/src/index.js",
+  "cbor-atoms/": "https://cdn.jsdelivr.net/npm/cbor-atoms@{{version}}/src/"
+</code></pre><wa-copy-button from="map-2"></wa-copy-button></div>
+<p>The browser then loads whole modules, not only the atoms you use: fine for a small page, or to try something. Modules don't load from <code>file://</code>, so serve the folder over HTTP.</p>
+
+<h2>Then what?</h2>
+<p>TypeScript declarations are included. The library needs Chrome 140, Firefox 133, Safari 18.2, Node.js 26, Deno 2.9 or Bun 1.5, or later. From here on, the <a href="./examples.html">examples</a> only show the code that you write.</p>
+<script type="module" src="./lib/setup.js"></script>

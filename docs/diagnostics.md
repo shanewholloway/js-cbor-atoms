@@ -30,7 +30,7 @@ The input is a `Uint8Array` or `ArrayBuffer`. All of these take the same options
 | `diag_ansi(u8, opts)` | text with ANSI colors, always |
 | `diag_console(u8, opts)` | arguments for `console.log`, with styles for the console of a browser |
 | `diag_log(u8, opts)` | nothing: logs one of the above to the console |
-| `iter_diag(u8, opts)` | a generator of `[kind, text]` tokens, to render in your own way |
+| `iter_diag(u8, opts)` | a generator of `[kind, text, i0]` tokens, to render in your own way. `i0` is where the item starts that the token belongs to |
 
 ```js
 console.log(diag_ansi(u8))

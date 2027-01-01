@@ -7,6 +7,7 @@ import { isAbsolute, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { LIBS, load } from './libs/index.js'
+import { us } from './report.js'
 import { task } from './common.js'
 import { SETS } from './data.js'
 
@@ -87,8 +88,8 @@ for (let direction of opt.direction.split(',')) {
   for (let {callFrame: f, positionTicks=[]} of profile.nodes) if (f.url.startsWith('file:'))
     for (let {line, ticks} of positionTicks) add(lines, place({...f, lineNumber: line - 1}), ticks)
 
-  console.log(`\n# ${opt.lib} ${direction} ${opt.data}: ${(total/1000/n).toPrecision(3)} ms a call, while profiled`)
-  print('Self time, by function, for each call', self, total, v => `${(v/1000/n).toPrecision(2)} ms`)
+  console.log(`\n# ${opt.lib} ${direction} ${opt.data}: ${us(total/1000/n)} μs a call, while profiled`)
+  print('Self time, by function, for each call', self, total, v => `${us(v/1000/n)} μs`)
   print('and by line', lines, profile.samples.length, () => '')
 
   // Sampled too: each 16 kB on average, with what was collected since

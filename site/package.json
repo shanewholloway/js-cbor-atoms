@@ -1,0 +1,15 @@
+{
+  "name": "cbor-atoms-site",
+  "private": true,
+  "type": "module",
+  "description": "What the pages of the site need from others; build.mjs copies it to _site/vendor/",
+  "license": "BSD-2-Clause",
+  "dependencies": {
+    "@awesome.me/webawesome": "3.16.0",
+    "@fontsource-variable/martian-mono": "6.0.3",
+    "@rollup/browser": "5.2.1",
+    "es-module-lexer": "3.0.6",
+    "lit": "3.3.3",
+    "terser": "5.51.4"
+  }
+}

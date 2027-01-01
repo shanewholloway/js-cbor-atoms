@@ -1,0 +1,34 @@
+<title>Tests · cbor-atoms</title>
+<meta name="description" content="The unit tests of cbor-atoms, run in your own browser.">
+<h1>Tests, in your browser</h1>
+<p class="lead">These are the unit tests of the library, the same files that run on Node.js, Deno and Bun. A square is one test. The slow ones, with deep nesting and long waits, run last.</p>
+
+<p class="counts" id="counts" role="status">Not run yet</p>
+<p id="problem" class="note" hidden></p>
+<div class="row controls">
+  <button type="button" id="in-worker" disabled>Run in a web worker</button>
+  <button type="button" id="in-page" disabled>Run on the main thread</button>
+  <button type="button" id="stop" disabled>Stop</button>
+  <input type="search" id="filter" placeholder="Filter by name" aria-label="Filter by name">
+  <span id="only"></span>
+</div>
+
+<div id="failures"></div>
+<div id="suites"></div>
+
+<h2>Where the examples come from</h2>
+<p>The tests compare with the examples in Appendix A of <a href="https://www.rfc-editor.org/rfc/rfc8949">RFC 8949</a>. Their file, <code>appendix_a.json</code>, isn't redistributed here: your browser gets it from its own repository, <a href="https://github.com/cbor/test-vectors">cbor/test-vectors</a> on GitHub. The COSE messages are the <a href="https://github.com/cose-wg/Examples">examples of the COSE working group</a>, which are in the public domain.</p>
+<p>What needs cryptography uses WebCrypto. Browsers differ in what they have of that, so some tests may be skipped.</p>
+<h2>What else is tested</h2>
+<p>The tests above are one part. The others need a bundler, other runtimes or random data, and run on a developer's machine, by <a href="https://mise.jdx.dev">mise</a>, which also pins the versions of all the tools. Except for the last two, they also run on GitHub for each pull request and each push to <code>main</code>.</p>
+<table class="tasks">
+<tr><th scope="row"><code>test</code><br><code>test:node</code><br><code>test:deno</code><br><code>test:bun</code></th><td><b>Every runtime.</b> The unit tests of this page, by a plain runner, and by the test runners of Node.js, Deno and Bun.</td></tr>
+<tr><th scope="row"><code>test:shake</code></th><td><b>Size and tree-shaking.</b> Importing a module without using it must leave nothing in a bundle. Each export has a budget in bytes, which it may not exceed when it is the only one imported, so none can grow unnoticed. What is left must still work, and terser must be able to minify every module.</td></tr>
+<tr><th scope="row"><code>test:props</code></th><td><b>Random data.</b> Properties that hold for any input, such as that what is encoded decodes to the same, tried with <a href="https://fast-check.dev">fast-check</a> on all three runtimes. Each run uses a new seed, and a failure is reduced to the smallest input that shows it.</td></tr>
+<tr><th scope="row"><code>test:types</code></th><td><b>Types.</b> The JSDoc is checked as TypeScript, and so are the declarations that are made from it.</td></tr>
+<tr><th scope="row"><code>test:pack</code></th><td><b>The package.</b> Packs the library as npm gets it, installs that in an empty project, and imports every entry on all three runtimes, with its types. All but the elements must work without <code>lit</code>.</td></tr>
+<tr><th scope="row"><code>test:browser</code></th><td><b>The elements.</b> The web components, such as <code>&lt;cbor-scan&gt;</code>, in Chrome and Firefox.</td></tr>
+<tr><th scope="row"><code>site:check</code></th><td><b>This site.</b> Opens each page in Chrome, runs these tests and all examples, compares the sizes that the examples show with a build outside the browser, and looks for errors and dead links. It also runs before each deployment.</td></tr>
+</table>
+<p><code>mise run test:all</code> runs the first four rows. The size of each module is kept in <a href="{{repo}}/blob/main/docs/compressed.md">Module size</a>, and speed is measured apart from the tests, in the <a href="./benchmarks.html">benchmarks</a>. To run any of this yourself, see <a href="{{repo}}/blob/main/test/README.md">test/README.md</a>.</p>
+<script type="module" src="./lib/tests.js"></script>

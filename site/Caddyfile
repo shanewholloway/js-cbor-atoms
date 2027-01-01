@@ -1,0 +1,22 @@
+# Serves _site/ as GitHub Pages would, below /js-cbor-atoms/, to this machine only: `mise run site:serve`.
+# It keeps apart from any other Caddy here: no admin endpoint, no saved config, and a folder of its own.
+{
+	admin off
+	persist_config off
+	auto_https off
+	storage file_system {$SITE_TMP}
+	log {
+		level ERROR
+	}
+}
+
+http://localhost:{$PORT:8080} {
+	bind 127.0.0.1
+	header Cache-Control no-store
+	handle_path /js-cbor-atoms/* {
+		root {$SITE_DIR}
+		file_server
+	}
+	redir / /js-cbor-atoms/
+	redir /js-cbor-atoms /js-cbor-atoms/
+}

@@ -12,7 +12,7 @@ process.chdir(fileURLToPath(new URL('..', import.meta.url)))
 await rm('types', { recursive: true, force: true })
 
 const { outputs } = await Bun.build({
-  entrypoints: ['./src/index.js', './src/encoder_core.js', './src/encoder.js', './src/encoder_streams.js', './src/decoder_core.js', './src/decoder_streams.js', './src/decoder.js', './src/decode_diag.js', './src/tags.js', './src/cose/tag_16_COSE_Encrypt0.js', './src/cose/tag_17_COSE_Mac0.js', './src/cose/tag_18_COSE_Sign1.js', './src/cose/tag_61_CWT.js', './src/cose/cose_key.js'],
+  entrypoints: ['./src/index.js', './src/encoder_core.js', './src/encoder.js', './src/encoder_streams.js', './src/decoder_core.js', './src/decoder_streams.js', './src/decoder.js', './src/decode_diag.js', './src/tags.js', './src/cose/tag_16_COSE_Encrypt0.js', './src/cose/tag_17_COSE_Mac0.js', './src/cose/tag_18_COSE_Sign1.js', './src/cose/tag_61_CWT.js', './src/cose/cose_key.js', './src/elements/cbor_diag.js', './src/elements/cbor_details.js', './src/elements/cbor_hex.js', './src/elements/cbor_input.js', './src/elements/cbor_scan.js', './src/elements/cbor_table.js', './src/elements/link.js'],
   root: './src', // else bun may choose the parent, and write types/src/
   dts: true,
 })

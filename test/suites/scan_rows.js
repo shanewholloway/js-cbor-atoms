@@ -1,0 +1,93 @@
+// What <cbor-scan> and <cbor-hex> show, as data. The elements themselves are tested in a browser: see ../elements.js
+import * as assert from '../assert.js'
+import { bytes_of_text } from '../../src/elements/bytes_text.js'
+import { ScanRows, describe, details_of, path_of, status_of } from '../../src/elements/scan_rows.js'
+
+function rows_of(hex, max = Infinity) {
+  const model = new ScanRows(Uint8Array.fromHex(hex))
+  model.read(max)
+  return model
+}
+const shown = (hex, what = row => describe(row, 80)) => rows_of(hex).rows.map(what)
+const paths = hex => shown(hex, path_of).join(' ')
+
+export const text = {
+  async 'hex, with separators and comments'() {
+    for (const s of ['8201f5', '82 01 F5', '0x82,0x01, 0xf5', '82:01:f5', '# all\n82 01 # two\nf5'])
+      assert.bytes(bytes_of_text(s), '8201f5', s)
+    assert.bytes(bytes_of_text(''), '')
+  },
+  async 'base64 and base64url, when it can not be hex or by format'() {
+    assert.bytes(bytes_of_text('ggH1'), '8201f5')
+    assert.bytes(bytes_of_text('_-8'), 'ffef')
+    assert.bytes(bytes_of_text('/+8='), 'ffef')
+    assert.bytes(bytes_of_text('abcd', 'base64'), '69b71d')
+  },
+  async 'what is wrong with other text'() {
+    for (const [s, format, why] of [['123', undefined, 'Not hex or base64: '], ['123', 'hex', 'Not hex: odd number of digits'], ['zz', 'hex', 'Not hex: '], ['!', 'base64', 'Not base64: ']]) {
+      const err = assert.throws(() => bytes_of_text(s, format), SyntaxError)
+      assert.ok(err.message.startsWith(why), err.message)
+    }
+  },
+}
+
+export const rows = {
+  async 'each element, and where containers end'() {
+    assert.expect(shown('83016161a1f543010203'), ['array(3)', '1', '"a"', 'map(1)', 'true', `h'010203'`, 'end of map, 1 pair', 'end of array, 3 items'])
+    assert.expect(shown('bf6161c101ff'), ['map(_)', '"a"', 'tag(1) epoch time', '1', 'end of tag', 'end of map, 1 pair'])
+    assert.expect(shown('7f61616162ff'), ['text(_)', '"a"', '"b"', 'end of text, 2 chunks: "ab"'])
+    assert.expect(shown('f98000f8ff1bffffffffffffffff'), ['-0', 'simple(255)', '18446744073709551615'])
+    assert.expect(shown('80a0'), ['array(0)', 'end of array, 0 items', 'map(0)', 'end of map, 0 pairs'])
+  },
+  async 'control and bidirectional characters are escaped'() {
+    assert.expect(shown('64e280ae1b'), ['"\\u202e\\u001b"'])
+  },
+  async 'the path of each'() {
+    assert.equal(paths('82a1616101f5'), '$ $[0] $[0].key(0) $[0]["a"] $[0] $[1] $')
+    assert.equal(paths('a18105c105'), '$ $.key(0) $.key(0)[0] $.key(0) $[array key] $[array key].content $[array key] $')
+    assert.equal(paths('01815f4101ff'), '$ item 2 item 2[0] item 2[0].chunk(0) item 2[0] item 2')
+    assert.ok(rows_of('81'.repeat(1e5) + '01').rows.map(row => row.at % 5e4 ? '' : path_of(row).length).join('').length < 1000)
+  },
+  async 'errors, after what was read before them'() {
+    assert.expect(shown('830119'), ['array(3)', '1', 'truncated: at least 2 more bytes needed'])
+    const { rows: [, , bad], done } = rows_of('83011c')
+    assert.expect([bad.kind, bad.i0, bad.i1, bad.role, done], ['error', 2, 3, '[1]', true])
+    assert.expect(shown('5f01ff'), ['bytes(_)', 'chunk that is not a definite-length string of the same kind'])
+  },
+  async 'details'() {
+    const model = rows_of('82f93c0061c3'), names = i => details_of(model.rows[i], model.u8).map(([name]) => name).join()
+    assert.equal(names(0), 'Path,Header,With content,First byte,Element')
+    assert.equal(names(1), 'Path,Bytes,First byte,Width,Value')
+    assert.equal(names(2), 'Path,Bytes,First byte,Characters,Value')
+    const truncated = rows_of('81')
+    assert.equal(details_of(truncated.rows[1], truncated.u8).map(([name]) => name).join(), 'Path,Bytes,Error')
+  },
+}
+
+export const reading = {
+  async 'in steps gives the same rows'() {
+    const hex = '9f01a1616102c100ff5f4101ff830105', all = shown(hex), model = rows_of(hex, 0)
+    for (let n = 0; !model.done; n++) {
+      assert.equal(model.rows.length, n)
+      model.read(1)
+    }
+    assert.expect(model.rows.map(row => describe(row, 80)), all)
+    model.read(1)
+    assert.equal(model.rows.length, all.length)
+  },
+  async 'which element a byte is of'() {
+    const model = rows_of('9f0161619fffff', 0)
+    assert.equal(model.at_byte(0), undefined)
+    model.read(2)
+    assert.equal(model.at_byte(2), undefined)
+    model.read(Infinity)
+    assert.equal([0, 1, 2, 3, 4, 5, 6].map(i => describe(model.at_byte(i), 9)).join(), 'array(_),1,"a","a",array(_),end of array, 0 items,end of array, 3 items')
+    for (const i of [-1, 7, NaN]) assert.equal(model.at_byte(i), undefined)
+  },
+  async 'the status, in one line'() {
+    assert.equal(status_of(rows_of('')).text, '')
+    assert.equal(status_of(rows_of('01')).text, '1 byte, well-formed')
+    assert.equal(status_of(rows_of('0102', 1)).text, 'Read 1 of 2 bytes so far')
+    assert.expect(status_of(rows_of('0119')), { text: '2 bytes. Stopped at 1 (0x0001): truncated: at least 2 more bytes needed', is_err: true })
+  },
+}

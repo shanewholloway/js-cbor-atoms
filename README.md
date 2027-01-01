@@ -57,6 +57,7 @@ encode_with(w_point, {x: 1, y: 2})   // a2 61 78 01 61 79 02
 | `cbor-atoms/cose/tag_16_COSE_Encrypt0.js` | encrypt and decrypt [messages](./docs/cose.md#encryption), with encryption that you supply |
 | `cbor-atoms/cose/tag_61_CWT.js` | write and check the claims of [CBOR Web Tokens](./docs/cose.md#tokens) |
 | `cbor-atoms/decode_diag.js` | `diag`: CBOR as readable [diagnostic notation](./docs/diagnostics.md), with optional colors |
+| `cbor-atoms/elements/cbor_diag.js`, `cbor_details.js`, `cbor_hex.js`, `cbor_table.js`, `cbor_input.js`, `cbor_scan.js` | [web components](./docs/elements.md) that show CBOR in a page; they need [Lit](https://lit.dev), which you install yourself |
 
 Bundlers keep only what you use, also from `cbor-atoms`: `encoder.w_int` costs the same as `w_int` from
 its own module.
@@ -85,6 +86,8 @@ from 139 and Safari from 27.3.
 
 ## Documentation
 
+The [overview](./docs/README.md) helps to find your way. The guides:
+
 - [Atoms](./docs/atoms.md): compose an encoder for your own data structure
 - [Encoding](./docs/encoding.md): `encode` any value, use tags, support your own types
 - [Decoding](./docs/decoding.md): decode documents, sequences and streams
@@ -93,6 +96,7 @@ from 139 and Safari from 27.3.
 - [Tags](./docs/tags.md): write and read dates, bignums, URLs, UUIDs, base64, sets, maps, maps with text keys, typed arrays and embedded CBOR
 - [COSE](./docs/cose.md): signed messages, messages with a MAC, encrypted messages, tokens, and keys
 - [Diagnostics](./docs/diagnostics.md): print CBOR for people to read, in a terminal or browser
+- [Elements](./docs/elements.md): web components that show CBOR in your page
 
 For complete programs, see the COSE examples, which use WebCrypto:
 [`cose_sign1.js`](./examples/cose_sign1.js) for signatures,
@@ -100,7 +104,7 @@ For complete programs, see the COSE examples, which use WebCrypto:
 [`cose_encrypt0.js`](./examples/cose_encrypt0.js) for encryption and
 [`cwt.js`](./examples/cwt.js) for tokens.
 [`generic_object.js`](./examples/generic_object.js) writes and reads your own classes, with tag 27.
-To inspect CBOR in a browser,
+To inspect CBOR in a browser, run `mise run deps`,
 serve the repository over HTTP and open [`cbor_scan.html`](./examples/cbor_scan.html).
 
 ## Testing

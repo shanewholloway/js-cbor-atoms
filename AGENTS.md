@@ -32,6 +32,11 @@
   size budgets without asking, then run mise run test:all. While I'm still
   refactoring, leave them alone.
 
+### Releases
+
+- Before a release, and when asked to update the website, go through "For each release"
+  in site/README.md. The user publishes to npm, and pushes `main` and the tag.
+
 ### Background workers
 
 - Name each worker's branch and worktree after its task, not an agent id. Create

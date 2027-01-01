@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <!-- 0x6a, the first byte of "cbor-atoms" in CBOR: 011 for text, then 01010 for ten bytes -->
+  <style>.t{fill:#00883c}.n{fill:#555b69}.o{fill-opacity:.25}@media(prefers-color-scheme:dark){.t{fill:#5dc36f}.n{fill:#c7cad3}}</style>
+  <g class="t"><path class="o" d="M1 3h9v13H1z"/><path d="M11.500 3h9v13h-9zM22 3h9v13h-9z"/></g>
+  <g class="n"><path class="o" d="M1 18h5v11H1zM13.500 18h5v11h-5zM26 18h5v11h-5z"/><path d="M7.250 18h5v11h-5zM19.750 18h5v11h-5z"/></g>
+</svg>

@@ -18,7 +18,9 @@
     "bun": ">=1.5"
   },
   "type": "module",
-  "sideEffects": false,
+  "sideEffects": [
+    "./src/elements/cbor_*.js"
+  ],
   "module": "./src/index.js",
   "types": "./types/index.d.ts",
   "exports": {
@@ -78,6 +80,34 @@
       "types": "./types/cose/cose_key.d.ts",
       "default": "./src/cose/cose_key.js"
     },
+    "./elements/cbor_diag.js": {
+      "types": "./types/elements/cbor_diag.d.ts",
+      "default": "./src/elements/cbor_diag.js"
+    },
+    "./elements/cbor_details.js": {
+      "types": "./types/elements/cbor_details.d.ts",
+      "default": "./src/elements/cbor_details.js"
+    },
+    "./elements/cbor_hex.js": {
+      "types": "./types/elements/cbor_hex.d.ts",
+      "default": "./src/elements/cbor_hex.js"
+    },
+    "./elements/cbor_input.js": {
+      "types": "./types/elements/cbor_input.d.ts",
+      "default": "./src/elements/cbor_input.js"
+    },
+    "./elements/cbor_scan.js": {
+      "types": "./types/elements/cbor_scan.d.ts",
+      "default": "./src/elements/cbor_scan.js"
+    },
+    "./elements/cbor_table.js": {
+      "types": "./types/elements/cbor_table.d.ts",
+      "default": "./src/elements/cbor_table.js"
+    },
+    "./elements/link.js": {
+      "types": "./types/elements/link.d.ts",
+      "default": "./src/elements/link.js"
+    },
     "./package.json": "./package.json"
   },
   "files": [
@@ -86,8 +116,17 @@
     "./types/"
   ],
   "dependencies": {},
+  "peerDependencies": {
+    "lit": "^3.3.0"
+  },
+  "peerDependenciesMeta": {
+    "lit": {
+      "optional": true
+    }
+  },
   "devDependencies": {
     "fast-check": "^5.0.1",
+    "lit": "^3.3.3",
     "terser": "^5.51.4"
   },
   "scripts": {

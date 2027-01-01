@@ -1,6 +1,6 @@
 # Benchmarks
 
-Compares this checkout of cbor-atoms with other CBOR libraries, and with `JSON`. They are here to show
+Compares this checkout of cbor-atoms with other CBOR libraries. They are here to show
 where our own time goes, so that we can improve it, before anything else, and how much code that takes.
 
 The folder has its own `package.json` and lockfile. The library and its tests need nothing from here.
@@ -11,11 +11,12 @@ mise run bench:quick      # node, rough, a few libraries and data sets, in under
 mise run bench            # node, all of them, in some 15 minutes
 mise run bench:docker     # the same on other machines, with the packed library
 mise run bench:compare results/before results/after
-mise run bench:html       # writes results/RESULTS.html again from results.json, or in the folder given
+mise run bench:html       # writes results/RESULTS.html again from results.json, or in the folder given; or from a RESULTS.html itself
 mise run bench:profile    # which of our functions take the time and memory
 ```
 
-Results are written to `results/RESULTS.html`, as graphs, and with more detail to `results/results.json`. Each run
+Results are written to `results/RESULTS.html`, as graphs, and with more detail to `results/results.json`. The site shows a copy of
+the first: `cp results/RESULTS.html ../site/benchmarks.html`. Each run
 replaces them, unless you give another folder with `--out`. Git ignores `results/`. These two files have
 no user or host name, and no full paths, but the `.cpuprofile` files of the profiler do: check before you
 share one.
@@ -29,8 +30,6 @@ share one.
 | `--runtime=node,bun,deno` | these runtimes, one after the other; node by default |
 | `--cpus=0,2` | only these CPUs, by `taskset`, on Linux |
 | `--out=results/before` | another folder for the results, relative to `benchmarks/` |
-
-Include `json` in `--lib`, or there are no multiples of JSON.
 
 Use `--cpus` where some CPUs are faster than others, as in many laptops, or a result may depend more on
 where it ran than on the library. Give two of the fast ones that are on different cores, as the runtime
@@ -47,7 +46,7 @@ mise run bench:compare results/before results/after
 ```
 
 It says `no change` unless the difference is larger than how far the rounds of either run were apart, and
-than 5%. What runs beside it still counts as a change, if it slows down all of one run: when `json` changed too,
+than 5%. What runs beside it still counts as a change, if it slows down all of one run: when the other libraries changed too,
 or the load average differs, run both again. For small differences, leave out `:quick`.
 
 ## On other machines
@@ -64,7 +63,8 @@ or the load average differs, run both again. For small differences, leave out `:
 
 It packs the library, and on each box builds an image with it, and with the versions of node, bun, deno and pnpm in
 `mise.toml`. The build has a smoke test, which `mise run test:pack` runs here, without Docker: it installs the
-package in an empty project, tries every entry of it on each runtime, and checks the types. If that fails,
+package in an empty project, tries every entry of it on each runtime, and checks the types. In the image that leaves out the elements,
+as they need lit. If that fails,
 nothing is timed. As with npm, untracked files in `src/` and `docs/` are packed too, and so sent to the boxes.
 
 A box is left out if it can't be reached, has such a run already, or uses more than 10% of its CPUs for
@@ -112,16 +112,18 @@ such as `Array.prototype.flat`, are not listed, and count as time of their calle
 
 ## Reading the results
 
-- A bar is the median time of one call, for the whole data set: shorter is better. Its label, **x JSON**, is
-  that divided by the time of `JSON.stringify` or `JSON.parse` for the same data, which is the dashed line:
-  2.0x takes twice as long. Where JSON can't hold the data, the label is in ms.
-- Each graph has a scale of its own, so compare lengths only within one. A bar with a break in it is longer
+- A bar is the median time of one call, for the whole data set, in microseconds (μs): shorter is better.
+- Click a row to compare with it: it becomes 1.0x, and all others in that table multiples of it, so 2.0x takes twice as long, or is
+  twice as large. Click it again for the numbers themselves. A column where that row has no number stays as it is.
+- Each library has a row for each runtime that was measured. The boxes at the top hide those of a runtime, and change no
+  numbers.
+- Each column has a scale of its own, so compare lengths only within one. A bar with a break in it is longer
   than it is drawn, so that it doesn't flatten the others: go by its label.
 - **encode code** and **decode code** are what a bundler keeps to go from that data set to bytes, or back, with
   as little of the other direction as the bundler can: minified, and compressed with brotli. It is the same in each
   graph for a library whose one `encode` takes any value, but not for `atoms-by-hand`, which has only the atoms that
   the data needs.
-- `json` and `json-bytes` have 0 for code, as `JSON` is built in. A library has no code shown for what it gets wrong,
+- A library has no code shown for what it gets wrong,
   or throws for: code that can't do the work would look small. Where measuring a size failed, it says so, and the reason
   is under **Size**.
 - Compressed sizes vary by a few bytes, as the minifier picks different names. `encode_text_short` and
@@ -129,8 +131,6 @@ such as `Array.prototype.flat`, are not listed, and count as time of their calle
 - **output** is the number of bytes that `encode` writes.
 - Point at a bar for more: rounds for a time, and the size minified and with zstd for code. Or open **Numbers** for
   all of them.
-- `json` works on strings, which is what most code uses. `json-bytes` also converts to and from UTF-8, as
-  CBOR libraries have to, so it is the fairer comparison.
 - There are three rounds, or two in quick mode, each in a new process, and the fastest counts, as other
   work only ever makes one slower. The line after a bar, and **rounds**, are how much slower the
   slowest was: results that are closer together than that may well be the same. When it is much, the machine was busy.
@@ -145,7 +145,7 @@ in a process of its own, never two at once. Results are kept in a global, so tha
 ## What is not fair
 
 - All decode the same bytes, written by cbor-atoms, with floats of 32 bits where exact, and dates as text, in
-  tag 0. `cbor-x-records` and JSON decode what they wrote themselves.
+  tag 0. `cbor-x-records` decodes what it wrote itself.
 - Libraries write different bytes for the same data. Dates are the clearest case: text in tag 0 here, a
   number in tag 1 for most others, which is less work and shorter. cborg also sorts the keys of maps.
 - `atoms` looks at the keys of each map: it gives an object when all are text, and none is repeated or `__proto__`,
