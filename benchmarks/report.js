@@ -52,6 +52,9 @@ function bars(rows, cells) {
   })}
 }
 
+/** The title of a column, which sorts by it when it is clicked. */
+const sorts = html => `<button type="button" class="sort">${html}</button>`
+
 /**
  * Rows, each `{name, runtime}`, and their bars; `columns` is `{kind, title, unit, cells}` for each. The kind is `time`, `code` or
  * `output`, and sets the colors. `client` makes a row that is clicked 1.0x, by the values in `data-v`.
@@ -61,7 +64,7 @@ function graph(rows, columns) {
   let drawn = columns.map(({cells}) => bars(rows, cells)), per_runtime = rows.some(row => row.runtime)
   return `<p class="base" role="status">${HINT}</p>
 <table class="graph"><thead><tr><th class="name"></th><th class="rt"></th>${columns.map(({title, unit}, c) =>
-    `<th class="head" data-max="${drawn[c].max}"><b>${title}</b> <span data-unit="${unit}">${unit}</span></th>`).join('')}</tr></thead><tbody>
+    `<th class="head" data-max="${drawn[c].max}">${sorts(`<b>${title}</b> <span data-unit="${unit}">${unit}</span>`)}</th>`).join('')}</tr></thead><tbody>
 ${rows.map((row, i) => {
     let {name, runtime} = row, again = i && name === rows[i - 1].name
     return `<tr class="${ours(name) ? 'ours' : ''}${again ? ' again' : ''}" data-name="${esc(name)}"${runtime ? ` data-rt="${esc(runtime)}"` : ''}><th class="name" scope="row">${link(name)}</th>` +
@@ -72,10 +75,10 @@ ${rows.map((row, i) => {
 </tbody></table>\n`
 }
 
-/** `rows` are `[runtime, name, ...cells]`. */
-const table = (head, rows) => `<div class="wide"><table><tr>${head.map(s => `<th>${esc(s)}</th>`).join('')}</tr>
-${rows.map(([runtime, ...r]) => `<tr data-rt="${esc(runtime)}">${r.map((s, i) => i ? `<td>${esc(s ?? '')}</td>` : `<th>${esc(s)}</th>`).join('')}</tr>`).join('\n')}
-</table></div>\n`
+/** `rows` are `[runtime, name, ...cells]`, and `head` has '' for a column that can't be sorted by. */
+const table = (head, rows) => `<div class="wide"><table><thead><tr>${head.map(s => `<th>${s && sorts(esc(s))}</th>`).join('')}</tr></thead><tbody>
+${rows.map(([runtime, ...r]) => `<tr data-name="${esc(r[0])}" data-rt="${esc(runtime)}">${r.map((s, i) => i ? `<td>${esc(s ?? '')}</td>` : `<th>${esc(s)}</th>`).join('')}</tr>`).join('\n')}
+</tbody></table></div>\n`
 
 const details = (title, html) => `<details><summary>${title}</summary>\n${html}</details>\n`
 
@@ -201,6 +204,8 @@ a { color: inherit; text-decoration-color: var(--axis); text-underline-offset: 3
 .again th.name > *, .again .once > :not(s) { visibility: hidden } .again th.name { font-size: 0 }
 .rt button { all: unset; cursor: pointer; color: var(--soft); line-height: 22px; padding: 0 6px 0 0 } .rt button:focus-visible { outline: 2px solid var(--ours); border-radius: 3px }
 .picked .rt button { color: var(--ink); font-weight: 600 }
+.sort { all: unset; cursor: pointer } .sort:focus-visible { outline: 2px solid var(--ours); border-radius: 3px }
+.sort::after { content: ' ↕'; color: var(--axis) } .sort:hover::after { color: inherit } [aria-sort] .sort::after { content: ' ↑'; color: var(--ink) }
 /* 4.5em are for the label, after the longest bar */
 .graph .cell { position: relative; height: 22px; box-shadow: inset 1px 0 var(--axis); --w: calc(100% - 4.5em) }
 .cell > * { position: absolute }
@@ -227,7 +232,7 @@ td, th { padding: 3px 10px; border-bottom: 1px solid var(--line); text-align: ri
 @media (max-width: 700px) { section { overflow-x: auto } .graph { font-size: 11px; min-width: 680px } }
 `
 
-const HINT = 'Click a row to compare the others with it.'
+const HINT = 'Click a row to compare the others with it, or the title of a column to sort by it.'
 
 /**
  * The script of the page. The report may be in the page itself, or in a shadow root of `.report`, as on the site, where
@@ -274,12 +279,42 @@ function client(HINT) {
     if (!ev.target.closest('a') && !getSelection().toString()) pick(graph, ev.target.closest('tr'))
   })
 
+  // The title of a column sorts by it, until it is clicked again. A library counts by the best of its runtimes that are
+  // shown, and its rows stay together, in their own order. Those without a number come last
+
+  const sorted = all('thead').map(thead => {
+    let body = thead.parentElement.tBodies[0], rows = [...body.rows]
+    function sort() {
+      let i = thead.querySelector('[aria-sort]')?.cellIndex
+      const value = ({cells: {[i]: td}}) => {
+        let v = parseFloat(td.dataset.v ?? td.textContent.replace(/[,+]/g, ''))
+        return v >= 0 ? v : Infinity
+      }
+      let libs = [...Map.groupBy(rows, row => row.dataset.name).values()]
+      if (i) {
+        let best = new Map(libs.map(lib => [lib, Math.min(...lib.filter(row => !row.hidden).map(value))]))
+        libs.sort((a, b) => best.get(a) - best.get(b))
+      }
+      body.append(...libs.flat())
+    }
+    thead.addEventListener('click', ev => {
+      let th = ev.target.closest('.sort')?.parentElement
+      if (!th) return
+      let is_back = th.hasAttribute('aria-sort')
+      thead.querySelector('[aria-sort]')?.removeAttribute('aria-sort')
+      if (!is_back) th.setAttribute('aria-sort', 'ascending')
+      sort()
+    })
+    return sort
+  })
+
   // Runtimes to show. The name of a library is in the first row that is left of it
 
   const KEY = 'cbor-atoms-benchmarks-off', boxes = all('input', bar)
   function show_runtimes() {
     let off = boxes.filter(box => !box.checked).map(box => box.value)
     for (let row of all('tr[data-rt]')) row.hidden = off.includes(row.dataset.rt)
+    for (let sort of sorted) sort()
     for (let graph of all('.graph')) {
       let last
       for (let row of all('tbody tr:not([hidden])', graph)) {
@@ -401,7 +436,8 @@ ${about_table(results)}
 <span><u></u>from the fastest to the slowest of ${quick ? 'two' : 'three'} rounds</span></div>
 <p>Shorter is better. Bars are the median time of one call for the whole data set, in the fastest round. When the line of one bar
 reaches the end of another, the two may well be the same. Each column has a scale of its own; a bar with a break is longer than it could show.
-Click a row to make it 1.0x, and the others multiples of it. Point at a bar for more.</p>
+Click a row to make it 1.0x, and the others multiples of it. Point at a bar for more.
+Click the title of a column to sort by it, each library by its best runtime, and again for the order from before.</p>
 <p><b>Code</b> is what a bundler keeps of a library to encode, or to decode, that data set, minified and compressed with brotli.
 <b>Output</b> is what <code>encode</code> writes. Both are the same on each runtime, so they are shown once.</p>
 ${details('What each row is', list(libs.map(name => `${link(name)}: ${rich(LIBS[name])}`)))}`

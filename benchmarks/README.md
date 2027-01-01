@@ -117,6 +117,8 @@ such as `Array.prototype.flat`, are not listed, and count as time of their calle
 - A bar is the median time of one call, for the whole data set, in microseconds (μs): shorter is better.
 - Click a row to compare with it: it becomes 1.0x, and all others in that table multiples of it, so 2.0x takes twice as long, or is
   twice as large. Click it again for the numbers themselves. A column where that row has no number stays as it is.
+- Click the title of a column to sort by it, shortest first, and again for the order from before. The runtimes of a library stay
+  together, and the best of those that are shown counts. Libraries without a number there come last.
 - Each library has a row for each runtime that was measured. The boxes at the top hide those of a runtime, and change no
   numbers.
 - Each column has a scale of its own, so compare lengths only within one. A bar with a break in it is longer
