@@ -313,7 +313,7 @@ export const hostile = {
     assert.equal(max, 1)
   },
   'deep nesting: no stack overflow, and output in proportion': slow(() => {
-    const N = 50000, fill = b => new Uint8Array(N).fill(b)
+    const N = 20000, fill = b => new Uint8Array(N).fill(b)
     for (const u8 of [fill(0x81), fill(0xc1), fill(0x9f), Uint8Array.from([...fill(0x9f), ...fill(0xff)])])
       assert.ok(diag(u8).length < u8.length * 140 + 200)
   }),

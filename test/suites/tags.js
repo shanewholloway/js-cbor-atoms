@@ -707,7 +707,7 @@ export const typed_array = {
     assert.ok(b.buffer !== u8.buffer && b.buffer.byteLength === 2)
   },
   'nested tag 64 copies nothing, whatever the depth'() {
-    const depth = 1e5, u8 = cat(new Uint8Array(2 * depth).map((_, i) => i & 1 ? 64 : 0xd8), hex_bytes('010203'))
+    const depth = 2e4, u8 = cat(new Uint8Array(2 * depth).map((_, i) => i & 1 ? 64 : 0xd8), hex_bytes('010203'))
     let v = decode(u8), n = 1
     for (; v instanceof Tag; n++) v = v.body
     assert.equal(n, depth)

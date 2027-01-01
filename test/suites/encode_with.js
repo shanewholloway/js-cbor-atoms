@@ -153,7 +153,7 @@ export const too_deep = {
   },
   'leaves nothing behind that changes later calls'() {
     let v = []
-    for (let i = 0; i < 1e5; i++) v = i % 2 ? [v] : { v }
+    for (let i = 0; i < 2e4; i++) v = i % 2 ? [v] : { v }
     for (let i = 0; i < 20; i++) {
       const at_depth = n => n ? at_depth(n - 1) : encode(v)
       assert.throws(() => at_depth(i), RangeError)

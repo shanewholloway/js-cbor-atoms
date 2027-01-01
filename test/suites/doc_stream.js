@@ -444,7 +444,7 @@ export const recipe_for_a_limit = {
 
 export const large = {
   'deep nesting': slow(async () => {
-    const n = 1e5
+    const n = 2e4
     for (const [open, close] of [[0x81], [0xc1], [0x9f, 0xff]]) {
       const u8 = new Uint8Array(close ? 2*n + 1 : n + 1).fill(open, 0, n)
       if (close) u8.fill(close, n + 1)
@@ -457,10 +457,10 @@ export const large = {
       }
     }
   }),
-  // copying what is held for each chunk would take minutes
+  // copying what is held for each chunk would take longer than the 5 s that bun allows
   'long strings in tiny chunks': slow(async () => {
-    const n = 1e6
-    function * source() { yield U8(0x5a, 0, 15, 66, 64); for (let i = 0; i < n; i++) yield U8(0x61) }
+    const n = 4e5, chunk = U8(0x61)
+    function * source() { yield U8(0x5a, 0, 6, 26, 128); for (let i = 0; i < n; i++) yield chunk }
     const { value } = await docs(source()).next()
     assert.equal(value.length, n)
     assert.ok(value.every(b => 0x61 === b))

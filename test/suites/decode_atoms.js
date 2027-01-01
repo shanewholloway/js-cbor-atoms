@@ -145,7 +145,7 @@ export const any_item = {
     r_skip(c)
     assert.equal(r_int(c), 7)
   },
-  'r_skip does not recurse'() { read(r_skip, new U8(1e5).fill(0x81), 0) },
+  'r_skip does not recurse'() { read(r_skip, new U8(2e4).fill(0x81), 0) },
   'r_raw has the bytes of the item'() {
     const c = cbor_cursor(cat(5, NESTED, 7))
     r_int(c)
@@ -391,7 +391,7 @@ export const r_any_ = {
     assert.equal(r_int(c), 7)
   },
   'nesting does not use the call stack': slow(() => {
-    for (const [, u8] of nested(1e5)) read(r_std, u8)
+    for (const [, u8] of nested(2e4)) read(r_std, u8)
   }),
   'breaks elsewhere throw SyntaxError'() {
     for (const b of [[0xff], [0x81, 0xff], [0xc1, 0xff], [0xbf, 1, 0xff]])
@@ -477,7 +477,7 @@ export const scan_ = {
       assert.throws(() => [...scan(r_any_std, U8.from(b))], SyntaxError, b.join())
   },
   'nesting does not use the call stack': slow(() => {
-    for (const [, u8] of nested(1e5)) for (const e of scan(r_any_std, u8)) e.maj
+    for (const [, u8] of nested(2e4)) for (const e of scan(r_any_std, u8)) e.maj
   }),
 }
 

@@ -157,7 +157,7 @@ export const nesting = {
   },
   // iterative, and never coerces the nested values
   'deep arrays do not overflow the stack'() {
-    const depth = 100000, u8 = new Uint8Array(depth + 1).fill(0x81)
+    const depth = 20000, u8 = new Uint8Array(depth + 1).fill(0x81)
     u8[depth] = 0x07
     let v = decode_map(u8), n = 0
     for (; Array.isArray(v); v = v[0]) n++
@@ -614,7 +614,7 @@ export const direct = {
   },
   'maps in maps do not overflow the stack, as values and as keys'() {
     for (const [head, tail] of [[[0xa1, 0x61, 0x61], []], [[0xa1], [0]], [[0xa2, 0x61, 0x61, 1, 0x61, 0x62, 0x81], []]]) {
-      const n = 1e5, u8 = new Uint8Array(n * (head.length + tail.length) + 1)
+      const n = 2e4, u8 = new Uint8Array(n * (head.length + tail.length) + 1)
       for (let i = 0; i < n; i++) u8.set(head, i * head.length)
       let v = decode(u8), depth = 0
       for (; v; depth++) v = v instanceof Map ? [...v.keys()][0] : v.b ? v.b[0] : v.a

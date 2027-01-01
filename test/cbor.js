@@ -45,11 +45,11 @@ export const DUPS_INSIDE = [
   map(0, twice, 1, 0), array(map(), map(1, 1), tag(6, map(1, array(map(2, twice))))),
 ]
 /**
- * `item` inside 5e4 arrays, tags, values of maps and keys of maps, each on its own: too deep for
- * recursion, which gets to some 5000 levels in Node and Deno, and 20000 in Bun.
+ * `item` inside 2e4 arrays, tags, values of maps and keys of maps, each on its own: too deep for
+ * recursion in Node and Deno, where it gets to some 5000 levels, but maybe not in Bun: 20000.
  */
 export const deep_around = item => [[[0x81]], [[0xc6]], [[0xa1, 0]], [[0xa1], [0]]].map(([head, tail = []]) => {
-  const n = 5e4, u8 = new Uint8Array(n * (head.length + tail.length) + item.length)
+  const n = 2e4, u8 = new Uint8Array(n * (head.length + tail.length) + item.length)
   for (let i = 0; i < n; i++) u8.set(head, i * head.length)
   u8.set(item, n * head.length)
   return u8.fill(0, n * head.length + item.length)

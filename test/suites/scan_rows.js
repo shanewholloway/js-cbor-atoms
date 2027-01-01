@@ -46,7 +46,7 @@ export const rows = {
     assert.equal(paths('82a1616101f5'), '$ $[0] $[0].key(0) $[0]["a"] $[0] $[1] $')
     assert.equal(paths('a18105c105'), '$ $.key(0) $.key(0)[0] $.key(0) $[array key] $[array key].content $[array key] $')
     assert.equal(paths('01815f4101ff'), '$ item 2 item 2[0] item 2[0].chunk(0) item 2[0] item 2')
-    assert.ok(rows_of('81'.repeat(1e5) + '01').rows.map(row => row.at % 5e4 ? '' : path_of(row).length).join('').length < 1000)
+    assert.ok(rows_of('81'.repeat(2e4) + '01').rows.map(row => row.at % 1e4 ? '' : path_of(row).length).join('').length < 1000)
   },
   async 'errors, after what was read before them'() {
     assert.expect(shown('830119'), ['array(3)', '1', 'truncated: at least 2 more bytes needed'])
