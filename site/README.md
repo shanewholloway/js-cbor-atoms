@@ -63,10 +63,29 @@ published. Set this once, in the settings of the repository on GitHub:
 
 1. Pages, Build and deployment, Source: **GitHub Actions**.
 2. Environments, `github-pages`, or make it by that name. Deployment branches and tags: **Selected branches and tags**, and add a rule of
-   the type **tag** for `v*`. By default only the main branch may deploy, and a tag is refused.
+   the type **tag** for `v*`, and of the type **branch** for `main` and `site/*`. By default only the main branch may deploy, and a tag is refused.
 
 A push to `main` changes nothing on the site. To deploy a version again, such as after a fault of esm.sh, run the workflow by
 hand under Actions, Pages, Run workflow, and choose its tag under "Use workflow from".
+
+### Between releases
+
+To change the site without a release, such as for new benchmarks, commit that to `main`. This deploys all of `main`, so do it only if `src/` is
+still the same as in the last release, as else the demos, sizes and tests are of code that isn't released:
+
+```sh
+git diff --stat v0.0.5 main -- src     # prints nothing if it is the same
+git push origin main
+mise x -- gh workflow run pages.yml --ref main
+```
+
+Otherwise, make the same change on a branch of the release too, and deploy that:
+
+```sh
+git switch -c site/0.0.5 v0.0.5        # then change the page, and commit
+git push origin site/0.0.5
+mise x -- gh workflow run pages.yml --ref site/0.0.5
+```
 
 `_site/vendor/LICENSES.txt` has the licenses of all that is in `vendor/`.
 
