@@ -1,9 +1,12 @@
 // The box on the home page: a value, its bytes, how it reads, and its size next to JSON.
 import { create_editor } from './editor.js'
 import { encode } from 'cbor-atoms'
-import 'cbor-atoms/elements/cbor_diag.js'
-import 'cbor-atoms/elements/cbor_hex.js'
+import { Diag } from 'cbor-atoms/elements/diag.js'
+import { Hex } from 'cbor-atoms/elements/hex.js'
 import { js_literal } from './js_literal.js'
+
+customElements.define('cbor-hex', Hex)
+customElements.define('cbor-diag', Diag)
 
 const $ = id => document.getElementById(id)
 const el = (tag, props, ...children) => {

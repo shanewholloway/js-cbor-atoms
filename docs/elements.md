@@ -1,179 +1,164 @@
 # Elements
 
-Web components that show CBOR in a page, and take it as input:
-
-| element | import | |
-|---|---|---|
-| [`<cbor-diag>`](#cbor-diag) | `cbor-atoms/elements/cbor_diag.js` | [diagnostic notation](./diagnostics.md), in colors |
-| [`<cbor-hex>`](#cbor-hex) | `cbor-atoms/elements/cbor_hex.js` | the bytes, colored by the kind of CBOR they are |
-| [`<cbor-details>`](#cbor-details) | `cbor-atoms/elements/cbor_details.js` | all about one element: its path, bytes and value |
-| [`<cbor-table>`](#cbor-table) | `cbor-atoms/elements/cbor_table.js` | every element, in a table: where it is, its role and its value |
-| [`<cbor-input>`](#cbor-input) | `cbor-atoms/elements/cbor_input.js` | takes hex, base64 or a file |
-| [`<cbor-scan>`](#cbor-scan) | `cbor-atoms/elements/cbor_scan.js` | a debugger: every element, where it is, and its value |
-
-They are made with [Lit](https://lit.dev), version 3.3 or later, which you install yourself. The rest of the library
-does not need it:
-
-```sh
-npm install cbor-atoms lit
-```
-
-Importing a module defines its tag:
+Web components that show CBOR in a page, and take it as input. This is a whole page:
 
 ```html
-<script type="module">
-  import 'cbor-atoms/elements/cbor_diag.js'
-</script>
+<!DOCTYPE html>
+<script type="module" src="https://cdn.jsdelivr.net/npm/cbor-atoms@VERSION/src/elements/define.js?input&hex&diag"></script>
 
-<cbor-diag data-cbor="8201f5"></cbor-diag>
-```
-
-Each module also exports the class: `CBORDiag`, `CBORHex`, `CBORDetails`, `CBORTable`, `CBORInput` and `CBORScan`. A tag that is defined already,
-as by another copy of the library, stays as it is. The class then gets a tag of its own, such as `cbor-diag-2`, so that
-`new CBORDiag()` still works, as do the elements inside `<cbor-scan>`.
-
-## data-cbor
-
-An element shows the CBOR of the nearest `data-cbor`: its own, or else that of an element around it or beside it. So one
-attribute can serve many, and those with the same one are linked: select an entry in one, or point at it, and all show it.
-
-```html
-<div data-cbor="82a1616101f5">
+<main data-cbor="82a1616101f5">
+  <cbor-input></cbor-input>
   <cbor-hex></cbor-hex>
   <cbor-diag></cbor-diag>
-  <cbor-details></cbor-details>
-</div>
+</main>
 ```
 
-| value | for |
+`data-cbor` marks a group: all in it show the same CBOR, which begins as `82a1616101f5`. Type something else, and all show that. Select an
+entry in one, or point at it, and all show it. An entry is one piece of CBOR: an item, such as a number, or where an array, map or tag begins.
+
+| element | class | import from `cbor-atoms/elements/` | |
+|---|---|---|---|
+| [`<cbor-diag>`](#cbor-diag) | `Diag` | `diag.js` | [diagnostic notation](./diagnostics.md), in colors |
+| [`<cbor-hex>`](#cbor-hex) | `Hex` | `hex.js` | the bytes, colored by the kind of CBOR they are |
+| [`<cbor-details>`](#cbor-details) | `Details` | `details.js` | all about one entry: its path, bytes and value |
+| [`<cbor-table>`](#cbor-table) | `Table` | `table.js` | every entry, in a table: where it is, its role and its value |
+| [`<cbor-input>`](#cbor-input) | `Input` | `input.js` | takes hex, base64 or a file |
+| [`<cbor-scan>`](#cbor-scan) | `Scan` | `scan.js` | a debugger: the four before this, linked |
+| [`<cbor-link>`](#cbor-link) | `Link` | `link.js` | shows nothing: holds CBOR for others |
+
+They need nothing else to be installed.
+
+## Defining tags
+
+Importing a module defines no tag. With a bundler, you choose those:
+
+```js
+import { Diag } from 'cbor-atoms/elements/diag.js'
+customElements.define('cbor-diag', Diag)
+```
+
+Without one, `define.js` defines those that its own address names, and loads only these elements:
+
+```html
+<script type="module" src="./cbor-atoms/elements/define.js?hex&diag=my-diag"></script>
+
+<cbor-hex data-cbor="8201f5"></cbor-hex>
+<my-diag data-cbor="8201f5"></my-diag>
+```
+
+- The names are `diag`, `hex`, `details`, `table`, `input`, `scan`, `link`, and `diag-core`, `hex-core`, `table-core` and `input-core`. A tag is
+  `cbor-` and that name, unless you give another.
+- `scan` also defines the four that it is made of, unless they have a tag already.
+- It throws for any other name, for none at all, and, as `customElements.define` does, for a tag that is taken. So name all that a page
+  needs in one address.
+- The tags are there once the modules have loaded, which may be after the page has: wait for `customElements.whenDefined('cbor-hex')`
+  before you use one by a script.
+
+The address can be that of a CDN that serves the files as they are, as jsDelivr does above, or the same path on `unpkg.com`, or after
+`https://raw.esm.sh/`. By `https://esm.sh/` it throws, as that serves another module, which imports this one without the names.
+
+## Core or full
+
+Four have a smaller class, which shows the same, without what takes most of the code:
+
+| | full | core | import from `cbor-atoms/elements/` | core leaves out |
+|---|---|---|---|---|
+| `Diag` | 27.5 / 10.4 kB | 13.7 / 5.8 kB | `DiagCore` of `diag_core.js` | |
+| `Hex` | 27.8 / 10.5 kB | 10.4 / 4.4 kB | `HexCore` of `hex_core.js` | the tooltip, and the outline |
+| `Table` | 25.7 / 9.6 kB | 13.4 / 5.5 kB | `TableCore` of `table_core.js` | the box for `hide_ends` |
+| `Input` | 23.0 / 8.7 kB | 6.5 / 2.5 kB | `InputCore` of `input_core.js` | samples |
+| `Details` | 22.2 / 8.6 kB | | | |
+| `Scan` | 42.0 / 14.3 kB | | | |
+| `Link` | 19.6 / 7.7 kB | | | |
+| `Hex` and `Diag` | 35.2 / 12.8 kB | 16.6 / 6.7 kB | | |
+
+Each is of that alone, with all it needs, minified and after brotli. Two share most of it, as the last row shows.
+
+Take core to show some bytes, each element its own. What they leave out besides:
+
+- They are not linked: only their own `data-cbor` counts, and only as hex or base64. There is no `link:`, `#`, `?name` or URL.
+- There is no selection, there are no arrow keys, and no events, but for [`InputCore`](#cbor-input).
+- `DiagCore` and `TableCore` have the names of tags only if you set `tags`, as to `diag_tags`.
+
+All else is as for the full ones, which are made from these: properties, attributes, variables and parts.
+
+## The elements
+
+All have these. The core ones have only `cbor` and `error`.
+
+| property | |
 |---|---|
-| `82 01 f5`, or `hex:` or `b16:` before it | hex. It may have spaces, commas, colons and `0x` between its bytes, and comments, from `#` to the end of the line |
-| `base64:` or `b64:` and text | base64 or base64url |
-| `data:`, `http:` or `https:` and the rest of a URL | what is there, loaded with `fetch` |
-| `#` | what is after the `#` in the address of the page, in any form above but `http:` and `https:` |
-| `?name` | the same, of `name` in the query of the address |
-| empty | nothing yet |
-
-- While there is nothing, as with an empty value, or while it loads, the elements say so. That is not an error.
-- It may be changed at any time: `box.dataset.cbor = u8.toHex()`.
-- An element looks for it when it is added to the page, and then stays with the one that it found, also when a nearer one comes
-  later: see `cbor_link` below. While there is none, it waits for one. Its own goes first at any time.
-- Nearest is the smallest element around it that has a `data-cbor`, or has one inside. There, one with a value goes before one that is
-  empty.
-- From inside a shadow root they look there first, and then where its host is. So an element of yours can be made of these,
-  and have the `data-cbor` itself. What is in a `<slot>` belongs to the page, and looks there.
-- The address is written by whoever makes the link to your page. So that can't have your page ask others for something.
-
-## Properties
-
-All six elements have:
-
-| | |
-|---|---|
-| `cbor` | the bytes that are shown, as a `Uint8Array`, or `undefined` while there is nothing. Set it to change `data-cbor`, as below |
-| `cbor_link` | the element whose `data-cbor` is shown, which may be this one, or `null` if there is none. Set it to `null` to look for the nearest again |
+| `cbor` | the bytes that are shown, as a `Uint8Array`, or `undefined` while there is nothing. Set it to show others, in all that are linked |
 | `error` | read-only: why there is nothing, if that is an error, or an empty string |
+| `cbor_link` | read-only: the element whose CBOR is shown, which may be this one. `null` while a [`link:`](#link) finds none |
 | `selection` | the selected [entry](#events), or `null`. Set it to any place, as `{i0: 5}`, or to `null` |
 | `hover` | the entry under the pointer, in the same way |
+| `tags` | descriptions of tags, as [for `diag`](./diagnostics.md#options), such as `epoch time`. By default `diag_tags`; `null` for none |
 
-`cbor` takes a `Uint8Array`, an `ArrayBuffer` or a `DataView`, any text that `data-cbor` takes, and `null` for nothing. It sets
-`data-cbor` of the element, for it and for all that are linked by it:
+`cbor` takes a `Uint8Array`, an `ArrayBuffer` or a `DataView`, any text that [`data-cbor`](#data-cbor) takes but `link:`, and `null` for nothing.
+Anything else throws a `TypeError`. The attribute stays as it is: it only says what to begin with. Changes made inside an array later
+are not seen; set another one.
 
-```js
-diag.cbor = encode({a: 1})     // <cbor-diag data-cbor="a1616101">
-diag.cbor = 'b64:oWFhAQ'       // <cbor-diag data-cbor="b64:oWFhAQ">
-```
-
-An element that shows the `data-cbor` of another one only reads it: to set its `cbor` throws an `Error`. Write to the other one,
-as `diag.cbor_link.cbor = u8`, or if that is not one of these elements, as a `<div>`, to its `data-cbor`. Anything but bytes and text
-throws a `TypeError`. Changes made inside an array later are not seen; set another one.
-
-Malformed or truncated CBOR does not throw: you see what was read before it, and then where and why it failed.
+Malformed or truncated CBOR is no error: you see what was read before it, and then where and why it failed.
 Large input is shown in part, with a button for more, so that it does not freeze the page.
 
-## Events
+### Values
 
-| event | when someone | fired by |
-|---|---|---|
-| `cbor-select` | selects an entry | all but `<cbor-input>` |
-| `cbor-hover` | points at another entry, or no longer at any | `<cbor-hex>`, `<cbor-table>`, `<cbor-diag>` |
-| `change` | gives other CBOR, by typing, choosing or dropping it | `<cbor-input>` |
-
-`<cbor-scan>` is made of the others, and has the events of them all. They never fire for what your code does.
-
-`cbor-change` does: it is for any other CBOR, from someone or from your code, once it has loaded. Its `detail` is `{cbor, error}`.
-
-Those that begin with `cbor-` fire from the element with the `data-cbor`, from where they bubble, also out of shadow roots. So listen there,
-or anywhere around it, to hear of all that are linked, each time once. When someone did it in another element, it fires from that too, first,
-without bubbling: listen on one element to hear only of that.
-
-For `cbor-select` and `cbor-hover`, `detail` is the entry, or `null` when the pointer leaves:
-
-| | |
-|---|---|
-| `i0`, `i1` | its bytes, from `i0` up to `i1`: for an array, map, tag or string in chunks, its header |
-| `i_end` | where the content of those ends, if that was read yet |
-| `end` | `true` for where one ends; then `i0` up to `i1` is all of it |
-| `kind` | `uint`, `nint`, `bytes`, `text`, `array`, `map`, `tag`, `simple`, `literal`, `float` or `error` |
-| `path` | where it is, as `$["a"][0]` |
-| `text` | its value, shortened, as `"abc"` or `array(2)` |
+`elements_with` gives elements a `value`, by an encoder and a decoder of your choice:
 
 ```js
-box.addEventListener('cbor-select', ({detail}) => { line.textContent = `${detail.path} is ${detail.text}` })
+import { encode, decode } from 'cbor-atoms'
+import { diag_tags } from 'cbor-atoms/decode_diag.js'
+import { elements_with } from 'cbor-atoms/elements/with.js'
+import { Hex } from 'cbor-atoms/elements/hex.js'
+import { Diag } from 'cbor-atoms/elements/diag.js'
+
+const my = elements_with({Hex, Diag}, {encode, decode, tags: {...diag_tags, 1234: 'my tag'}})
+my.define({Hex: 'cbor-hex', Diag: 'my-diag'})
+
+const el = document.querySelector('my-diag')
+el.value = {a: 1}     // shows a1616101
+el.value              // {a: 1}
 ```
 
-## Your own elements
+It returns a subclass of each class, such as `my.Hex`. The ones you gave stay as they are, and may be used beside them, as may
+others that are made by another call. All of them can be linked.
 
-An element of yours can be linked too, by a `CBORLink`. That needs no Lit:
-
-```js
-import { CBORLink } from 'cbor-atoms/elements/link.js'
-
-class MyPath extends HTMLElement {
-  link = new CBORLink(this, () => this.draw())
-  connectedCallback() { this.link.connect() }
-  disconnectedCallback() { this.link.disconnect() }
-
-  draw() { this.textContent = this.link.selection?.path ?? '' }
-}
-customElements.define('my-path', MyPath)
-```
-
-| | |
+| option | |
 |---|---|
-| `cbor` | as above, also to set it |
-| `error`, `busy` | why there is none, and whether it is loading |
-| `source`, `clear()` | as `cbor_link`, and to set that to `null` |
-| `selection`, `hover` | as above |
-| `select(place)`, `point(place)` | for what someone does in your element: the same, and fires `cbor-select` or `cbor-hover`, as above |
-| `give({u8})` | for other CBOR from someone, for all that show this |
+| `encode` | gives the bytes for a `value` that is set. Without it, that throws a `TypeError` |
+| `decode` | gives the `value` of the bytes that are shown. Without it, to read that throws a `TypeError` |
+| `tags` | the `tags` that each element starts with |
 
-The function is called after each change, with `'bytes'`, `'selection'`, `'hover'`, or `'read'` when more was read.
+- To set `value` sets `cbor`. `undefined` and `null` are encoded too: for nothing, set `cbor` to `null`.
+- To read `value` decodes all of it, each time. It is `undefined` while there is nothing, as `cbor` is, and also when `decode` throws, as
+  for malformed CBOR, or a sequence of items. Call `decode(el.cbor)` yourself to know why.
+- `my.define` defines the tags that you name, and throws as `customElements.define` does.
+- `Scan` is made of those in the same call, where there are any, and else of the original ones.
 
-## cbor-diag
+### cbor-diag
 
 | property | attribute | default | |
 |---|---|---|---|
 | `width` | `width` | 80 | columns an array, map or embedded CBOR must fit in to stay on one line |
 | `max_bytes` | `max-bytes` | 64 | byte strings longer than this are shortened; `Infinity` for none |
-| `tags` | | `diag_tags` | descriptions of tags, as [for `diag`](./diagnostics.md#options); `null` for none |
 
 A click selects an entry: on a bracket, all that is in it. Anything inside embedded CBOR stands for its byte string.
 
 It shows some 5000 items at first. A text or byte string is cut after 10000 characters.
 
-## cbor-hex
+### cbor-hex
 
 A click on a byte selects its entry, and so do the left and right arrow keys.
 
-Each byte has the color of its kind, and the first byte of each element is bold, as is a break, so that you can tell two
+Each byte has the color of its kind, and the first byte of each entry is bold, as is a break, so that you can tell two
 of the same kind apart. Point at a byte, and a tooltip says what its color stands for, the value, and where it is. An outline
-then shows the whole element: from its header to the end of its content.
+then shows the whole entry: from its header to the end of its content.
 
 A row has 4, 8, 12, 16, 32, 48 or 64 bytes, as many as there is room for, and always the offset of its first. It shows 4096 bytes at a
 time.
 
-## cbor-details
+### cbor-details
 
 | property | attribute | default | |
 |---|---|---|---|
@@ -185,13 +170,13 @@ selects what that leads to.
 
 Where an error comes before `at`, it says so. It leaves out the end of an entry with more than 50000 others inside.
 
-## cbor-table
+### cbor-table
 
 | property | attribute | default | |
 |---|---|---|---|
 | `hide_ends` | `hide-ends` | `false` | leaves out the rows that show where arrays, maps, tags and strings in chunks end. The box above the table sets it too |
 
-Each column can be left out, by an attribute: `hide-offset`, `hide-length`, `hide-bytes`, `hide-role` and `hide-element`.
+Each column can be left out, by an attribute: `hide-offset`, `hide-length`, `hide-bytes`, `hide-role` and `hide-value`.
 
 ```html
 <cbor-table data-cbor="8201f5" hide-length hide-role></cbor-table>
@@ -202,40 +187,161 @@ The bytes have the same colors as in `<cbor-hex>`, with the first in bold, and a
 A click on a row selects it, the up and down arrow keys step through the entries, and left goes to the container. It shows
 2000 entries at a time, with a button for more.
 
-## cbor-input
+### cbor-input
 
-| | |
-|---|---|
-| `samples` | property: samples to choose from, by name, each as bytes or hex. `null` by default, which hides the choice |
-| `sample` | attribute and property: the name of the chosen sample; set it to choose one. Empty after any other input |
-| `open_file(file)` | method: reads a `File` or `Blob`, such as one dropped elsewhere on the page. Returns a promise that never rejects: an error is shown |
+It takes hex and base64, and files, chosen or dropped, for all that it is linked with, and shows what they show. What someone gives it fires
+[`cbor-change`](#events); there is no `change`. `InputCore` fires that from itself, and only for what someone gives it.
 
-What someone gives it is for all that it is linked with. It shows what they show, and `sample` is for while there is nothing else.
+The method `open_file(file)` reads a `File` or `Blob`, such as one dropped elsewhere on the page. It returns a promise that never rejects: an
+error is shown.
+
+To offer samples, put a `<select slot="samples">` of your own inside:
 
 ```html
-<div>
-  <cbor-input data-cbor="8201f5"></cbor-input>
-  <cbor-diag></cbor-diag>
-</div>
+<cbor-input>
+  <select slot="samples" aria-label="Samples">
+    <option value="">Samples…</option>
+    <option value="8201f5">Small array</option>
+    <option value="https://example.com/large.cbor">Large one</option>
+  </select>
+</cbor-input>
 ```
 
-It fires `change`, an `Event`, at each change that someone makes, after `cbor-change`. Then `cbor` has the new value, or is `undefined` if
-there is an `error`. What they write does not change `data-cbor`, as typing in an `<input>` leaves its `value` attribute.
+- The value of an option is any text that `data-cbor` takes, but `link:`, `#` and `?name`.
+- An option with `selected` is loaded once it is there, if there is nothing else by then.
+- After any other input, it goes back to the option with an empty value, or to none.
 
-## cbor-scan
+### cbor-scan
 
 A `<cbor-input>`, a [`<cbor-hex>`](#cbor-hex), a [`<cbor-details>`](#cbor-details) and a [`<cbor-table>`](#cbor-table), linked: select an
-element in the table or by its bytes, and see its path, its bytes and its value. It has the properties, method and events of [`<cbor-input>`](#cbor-input), but for
-`samples` it has some of its own. Set that to `null` to have none.
+entry in the table or by its bytes, and see its path, its bytes and its value. It takes samples and has `open_file`, as
+[`<cbor-input>`](#cbor-input) does.
 
 In a wide place it has two columns, and else one.
 [`cbor_scan.html`](../examples/cbor_scan.html) is a page with only this element, that opens what is after the `#` in its
 address, by `data-cbor="#"`.
 
+Those four need a tag too, or it can't be constructed. Define them first, by any name:
+
+```js
+import { elements_with } from 'cbor-atoms/elements/with.js'
+import { Scan } from 'cbor-atoms/elements/scan.js'
+
+for (let [name, cls] of Object.entries(Scan.parts)) customElements.define(`cbor-${name.toLowerCase()}`, cls)
+customElements.define('cbor-scan', Scan)
+
+// or with options
+const my = elements_with({...Scan.parts, Scan}, {encode, decode})
+my.define({Input: 'my-input', Hex: 'my-hex', Details: 'my-details', Table: 'my-table', Scan: 'my-scan'})
+```
+
 To hide a part, such as the input when your page gives the bytes, use its `part`:
 
 ```css
 cbor-scan::part(input) { display: none; }
+```
+
+### cbor-link
+
+It holds CBOR, and shows nothing. It marks a group, as any element with a `data-cbor` does, but also has the properties above, for your script:
+
+```html
+<cbor-link data-cbor="8201f5">
+  <cbor-hex></cbor-hex>
+  <cbor-diag></cbor-diag>
+</cbor-link>
+```
+
+- It is not in the way of a layout: what is in it is placed as if it were not there, by `display: contents`. Or leave it empty, and
+  have others find it by [`link:`](#link).
+- It needs a `data-cbor` of its own, which can't be `link:`, and never takes that of a group around it. If it is missing or empty, those linked
+  to it show an error, and so does the console, unless you set its `cbor` right after you add it.
+
+## Linking
+
+### data-cbor
+
+An element is in the group of its own `data-cbor`, or else of the nearest element around it that has one, at any depth. What is
+beside it does not count. Without one it stands alone. So in a layout where the elements are far apart, put it on what contains them all, as
+the grid.
+
+Its value is what the group begins with. From then on the bytes are in memory: `cbor` of any of its elements, or what someone types, changes them for
+all, and leaves the attribute as it is.
+
+| value | for |
+|---|---|
+| `82 01 f5`, or `hex:` or `b16:` before it | hex. It may have spaces, commas, colons and `0x` between its bytes, and comments, from `#` to the end of the line |
+| `base64:` or `b64:` and text | base64 or base64url |
+| `data:`, `http:` or `https:` and the rest of a URL | what is there, loaded with `fetch` |
+| `link:` and a CSS selector | the CBOR of another element, [as below](#link) |
+| `#` | what is after the `#` in the address of the page, in any form above but `http:`, `https:` and `link:` |
+| `?name` | the same, of `name` in the query of the address |
+| empty | nothing yet |
+
+- While there is nothing, as with an empty value, or while it loads, the elements say so. That is not an error.
+- Set it at any time to load that, also to the same text again: `box.dataset.cbor = u8.toHex()`. Of this and `cbor`, the last one set wins.
+- From inside a shadow root they look there first, and then at its host, and around that. So an element of yours can be made of these,
+  and have the `data-cbor` itself. What is in a `<slot>` belongs to the page, and looks there.
+- A `cbor` that is set before an element is added to the page is for the group that it comes to, if that was set last. Where both come to the
+  page together, that can't be known: then a `data-cbor` goes first, unless it is empty.
+- The address is written by whoever makes the link to your page. So that can't have your page ask others for something.
+
+### link:
+
+`data-cbor="link:selector"` shows what another element shows, and shares it both ways. That is for elements in different places, or that repeat:
+
+```html
+<section class="card">
+  <header><cbor-hex data-cbor="link:cbor-input"></cbor-hex></header>
+  <cbor-input></cbor-input>
+</section>
+<section class="card">
+  <header><cbor-hex data-cbor="link:cbor-input"></cbor-hex></header>
+  <cbor-input></cbor-input>
+</section>
+```
+
+- It finds the nearest match: the first inside the closest element around it that has one, or is one, and so on outward, also out of shadow
+  roots. Here, that is the input of the same card.
+- It works on any element, for a group: `<section data-cbor="link:cbor-input">` links all in it to the first input inside. What is inside the
+  element itself comes first.
+- It shows what the match shows, not what is in that: for an input in a card, write `link:.card cbor-input`, as with `link:.card` there is
+  nothing to show.
+- While there is no match it waits for one, and says that there is no CBOR yet. It looks again when elements are added or removed, or
+  a `data-cbor` changes, but not for other attributes: a `link:.chosen` does not follow a class.
+- A `link:` may lead to another one, but not to a third: that shows an error, and is reported as one that nobody caught. So is a
+  circle. A bad selector only shows an error.
+
+`find_near(el, selector)` finds the same for your script, or `null`:
+
+```js
+import { find_near } from 'cbor-atoms/elements/near.js'
+```
+
+## Events
+
+| event | when | `detail` |
+|---|---|---|
+| `cbor-change` | there is other CBOR, from someone or from your code, once it has loaded | `{cbor, error, by}` |
+| `cbor-select` | someone selects an entry | `{entry, by}` |
+| `cbor-hover` | someone points at another entry, or no longer at any: then `entry` is `null` | `{entry, by}` |
+
+Each fires once, from the element of the group, `cbor_link`, from where it bubbles, also out of shadow roots. So listen there, or anywhere
+around it. `by` is the element where someone did it, or `null` if that was your code. `cbor-select` and `cbor-hover` never fire for your code.
+
+An entry is also what `selection` and `hover` give:
+
+| | |
+|---|---|
+| `i0`, `i1` | its bytes, from `i0` up to `i1`: for an array, map, tag or string in chunks, its header |
+| `i_end` | where the content of those ends, if that was read yet |
+| `end` | `true` for where one ends; then `i0` up to `i1` is all of it |
+| `kind` | `uint`, `nint`, `bytes`, `text`, `array`, `map`, `tag`, `simple`, `literal`, `float` or `error` |
+| `path` | where it is, as `$["a"][0]` |
+| `text` | its value, shortened, as `"abc"` or `array(2)` |
+
+```js
+box.addEventListener('cbor-select', ({detail: {entry}}) => { line.textContent = `${entry.path} is ${entry.text}` })
 ```
 
 ## Style
@@ -282,9 +388,35 @@ For anything else there is `::part()`:
 | `<cbor-hex>` | `bytes`, `tip`, `error` |
 | `<cbor-details>` | `list`, `error` |
 | `<cbor-table>` | `bar`, `error` |
-| all but `<cbor-input>` and `<cbor-scan>` | `none`, while there is nothing |
+| all but `<cbor-input>`, `<cbor-scan>` and `<cbor-link>` | `none`, while there is nothing |
 | `<cbor-input>` | `text`, `bar`, `error` |
-| `<cbor-scan>` | `input`, `hex`, `details`, `elements` |
+| `<cbor-scan>` | `input`, `hex`, `details`, `table` |
+
+## Elements of your own
+
+An element of yours can be linked too, by a `Linker`:
+
+```js
+import { Linker } from 'cbor-atoms/elements/linker.js'
+
+class MyPath extends HTMLElement {
+  link = new Linker(this, () => this.draw())
+  connectedCallback() { this.link.connect() }
+  disconnectedCallback() { this.link.disconnect() }
+
+  draw() { this.textContent = this.link.selection?.path ?? '' }
+}
+customElements.define('my-path', MyPath)
+```
+
+| | |
+|---|---|
+| `cbor`, `error`, `cbor_link`, `selection`, `hover`, `tags` | as [above](#the-elements); `tags` are for the `text` of an entry |
+| `busy` | whether it is loading |
+| `select(place)`, `point(place)` | for what someone does in your element: set `selection` or `hover`, and fire `cbor-select` or `cbor-hover` |
+| `give({u8})` | for other CBOR from someone, for all that show this |
+
+The function is called after each change, with `'bytes'`, `'selection'`, `'hover'`, or `'read'` when more was read.
 
 ## Browsers
 

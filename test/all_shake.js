@@ -28,10 +28,11 @@ const path_of = module => `./src/${/COSE|CWT|^cose_/.test(module) ? 'cose/' : ''
 
 const entry = fileURLToPath(new URL('../__shake_entry.js', import.meta.url)) // in memory only
 
-/** Bundle and minify `code`, a module at the repository root. */
-async function bundle(code, minify = true) {
+/** Bundle and minify `code`, a module at the repository root, with any `others` there that are not on disk either. */
+async function bundle(code, minify = true, others = {}) {
+  const files = Object.fromEntries(Object.entries(others).map(([name, code]) => [fileURLToPath(new URL(`../${name}`, import.meta.url)), code]))
   const { outputs } = await Bun.build({
-    entrypoints: [entry], files: { [entry]: code }, target: 'browser', minify,
+    entrypoints: [entry], files: { ...files, [entry]: code }, target: 'browser', minify,
   })
   return (await outputs[0].text()).trim()
 }
@@ -341,45 +342,74 @@ export const features = {
 
 
 //////////////////////////////////////////////////////
-// Elements: importing one defines its tag, a side effect to keep, and nothing else has any of them
+// Elements: only define.js defines tags, so a class costs nothing unless it is used, and nothing else has any of them
 
-/** Minified, with lit left out: it is the same for all, and of another package. */
-async function elements_bundle(code) {
-  const { outputs } = await Bun.build({
-    entrypoints: [entry], files: { [entry]: code }, target: 'browser', minify: true, external: ['lit'],
-  })
-  return outputs[0].text()
+const element_only = name => bundle(`import { ${name} } from './src/elements/${MODULE_OF[name]}.js'; globalThis.x=[${name}]`)
+const element_bundle = (...names) => bundle(names.map(name =>
+  `import { ${name} } from './src/elements/${MODULE_OF[name]}.js'; customElements.define('my-${name.toLowerCase()}', ${name})`).join('\n'))
+const MODULE_OF = {
+  HexCore: 'hex_core', DiagCore: 'diag_core', TableCore: 'table_core', InputCore: 'input_core',
+  Hex: 'hex', Diag: 'diag', Table: 'table', Input: 'input', Details: 'details', Scan: 'scan',
+  Link: 'link', Linker: 'linker', find_near: 'near', elements_with: 'with',
 }
-const ELEMENTS = { cbor_details: 21200, cbor_diag: 26400, cbor_hex: 26200, cbor_input: 22700, cbor_scan: 41500, cbor_table: 24100 }
+const ELEMENTS = {
+  HexCore: 10800, DiagCore: 14600, TableCore: 14200, InputCore: 7150,
+  Hex: 29300, Diag: 28950, Table: 26950, Input: 24300, Details: 23200, Scan: 45900,
+  Link: 20600, Linker: 15650, find_near: 260, elements_with: 645,
+}
+const CORES = Object.keys(ELEMENTS).filter(name => name.endsWith('Core'))
+// feature -> [text in the bundle, the only elements with it]
+const ELEMENT_FEATURES = {
+  'links': ['cbor-select', ['Hex', 'Diag', 'Table', 'Input', 'Details', 'Scan', 'Link', 'Linker']],
+  'names of tags': ['COSE_', ['Hex', 'Diag', 'Table', 'Input', 'Details', 'Scan', 'Link', 'Linker']],
+  'loading URLs': ['fetch(', ['Hex', 'Diag', 'Table', 'Input', 'Details', 'Scan', 'Link', 'Linker']],
+  'arrow keys': ['Arrow', ['Hex', 'Diag', 'Table', 'Input', 'Details', 'Scan', 'Link']],
+  'a tooltip': ['showPopover', ['Hex', 'Scan']],
+  'samples': ['"samples"', ['Input', 'Scan']],
+  'following link:': ['.querySelectorAll(', ['Hex', 'Diag', 'Table', 'Input', 'Details', 'Scan', 'Link', 'Linker', 'find_near']],
+  'encoding': ['TextEncoder', []],
+  'defining tags': ['customElements.define(', ['elements_with']],
+}
 export const elements = {
   ...Object.fromEntries(Object.entries(ELEMENTS).map(([name, budget]) => [
-    `import '${name}.js' defines its tag, in ${budget} B without lit`, async () => {
-      const code = await elements_bundle(`import './src/elements/${name}.js'`)
-      assert.ok(code.includes(`"${name.replace('_', '-')}"`) && code.includes('customElements.define'), 'the tag is not defined')
-      under(code.length, budget, name)
+    `${name} <= ${budget} B`, async () => under((await element_only(name)).length, budget, name)])),
+  async 'two elements share what they have in common'() {
+    under((await element_bundle('HexCore', 'DiagCore')).length, 17850, 'HexCore and DiagCore')
+    under((await element_bundle('Hex', 'Diag')).length, 37650, 'Hex and Diag')
+  },
+  ...Object.fromEntries(Object.entries(ELEMENT_FEATURES).map(([feature, [text, names]]) =>
+    [`${feature}: ${names.length ? `only in ${names.join(', ')}` : 'never'}`, async () => {
+      const has = await Promise.all(Object.keys(ELEMENTS).map(async name => (await element_only(name)).replaceAll('\\u2026', '…').includes(text) ? [name] : []))
+      assert.equal(has.flat().sort().join(), [...names].sort().join())
     }])),
-  async 'an element brings only the others it is made of'() {
-    for (const [name, others] of Object.entries({ cbor_details: '', cbor_diag: '', cbor_hex: '', cbor_input: '', cbor_scan: 'cbor-details,cbor-hex,cbor-input,cbor-table', cbor_table: '' })) {
-      const code = await elements_bundle(`import './src/elements/${name}.js'`)
-      const tags = Object.keys(ELEMENTS).map(k => k.replace('_', '-')).filter(tag => new RegExp(`\\("${tag}",`).test(code))
-      assert.equal(tags.filter(tag => tag !== name.replace('_', '-')).join(), others, name)
+  async 'importing one -core element from a module that exports them all brings in only that one'() {
+    const all = CORES.map(name => `export { ${name} } from './src/elements/${MODULE_OF[name]}.js'`).join('\n')
+    for (const name of CORES) {
+      const code = await bundle(`import { ${name} } from './all_cores.js'; globalThis.x=[${name}]`, true, { './all_cores.js': all })
+      under(code.length, (await element_only(name)).length + 5, name) // minified names may differ a little
     }
   },
-  async 'every tag is of a module, in package.json too'() {
-    const { exports, sideEffects, dependencies } = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'))
-    const names = files.filter(f => /^elements\/cbor_/.test(f))
-    assert.equal(names.join(), Object.keys(ELEMENTS).map(name => `elements/${name}.js`).join())
-    for (const name of names) assert.equal(exports[`./${name}`]?.default, `./src/${name}`)
-    assert.equal(sideEffects.join(), './src/elements/cbor_*.js')
-    assert.equal(Object.keys(dependencies).length, 0)
+  async 'every module is exported, and only define.js has side effects'() {
+    const { exports, sideEffects, dependencies, peerDependencies } = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'))
+    const inner = ['bytes_text', 'core', 'linked', 'scan_rows'], names = files.filter(f => f.startsWith('elements/'))
+    assert.equal(names.join(), [...Object.values(MODULE_OF), 'define', ...inner].map(name => `elements/${name}.js`).sort().join())
+    for (const name of names) assert.equal(exports[`./${name}`]?.default, inner.includes(name.slice(9, -3)) ? undefined : `./src/${name}`)
+    assert.equal(sideEffects.join(), './src/elements/define.js')
+    assert.equal(Object.keys({ ...dependencies, ...peerDependencies }).length, 0)
   },
-  async 'nothing outside src/elements imports lit or an element'() {
-    for (const f of files) if (!f.startsWith('elements/'))
-      assert.ok(!/['"](lit\b|[^'"]*elements\/)/.test(await readFile(new URL(f, src), 'utf8')), f)
+  async 'nothing outside src/elements imports an element, and no module a package'() {
+    for (const f of files) for (const [, name] of (await readFile(new URL(f, src), 'utf8')).matchAll(/^(?:import|export)\b[^'"(=]*['"]([^'"]*)['"]/gm)) {
+      assert.ok(name.startsWith('.'), `${f}: ${name}`)
+      assert.ok(f.startsWith('elements/') || !name.includes('elements/'), `${f}: ${name}`)
+    }
   },
-  async 'what elements share leaves nothing behind, unless used'() {
-    for (const name of ['bytes_text', 'scan_rows', 'link'])
-      assert.equal(await bundle(`import * as unused from './src/elements/${name}.js'`), '', name)
+  async 'an import that is not used leaves nothing behind'() {
+    for (const f of files) if (f.startsWith('elements/') && !f.endsWith('/define.js'))
+      assert.equal(await bundle(`import * as unused from './src/${f}'`), '', f)
+  },
+  async 'define.js is kept, as it has side effects'() {
+    const code = await bundle(`import './src/elements/define.js'`)
+    assert.ok(code.includes('customElements.define('))
   },
 }
 

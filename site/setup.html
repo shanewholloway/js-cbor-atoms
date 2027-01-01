@@ -72,6 +72,19 @@ bun build main.js --minify --outdir=dist
 </code></pre><wa-copy-button from="map-2"></wa-copy-button></div>
 <p>The browser then loads whole modules, not only the atoms you use: fine for a small page, or to try something. Modules don't load from <code>file://</code>, so serve the folder over HTTP.</p>
 
+<h2>Elements</h2>
+<p>The <a href="{{repo}}/blob/main/docs/elements.md">web components</a> that show CBOR are classes, and you choose their tags. With a bundler:</p>
+<div class="code"><pre><code id="elements-js" data-lang="js">import { Hex } from 'cbor-atoms/elements/hex.js'
+customElements.define('cbor-hex', Hex)
+</code></pre><wa-copy-button from="elements-js"></wa-copy-button></div>
+<p>Without one, <code>define.js</code> defines those that its address names, and loads only them. This is a whole page:</p>
+<div class="code"><pre><code id="elements-html" data-lang="html">&lt;!DOCTYPE html&gt;
+&lt;body data-cbor="82a1616101f5"&gt;
+&lt;cbor-hex&gt;&lt;/cbor-hex&gt;
+&lt;cbor-diag&gt;&lt;/cbor-diag&gt;
+&lt;script type="module" src="https://cdn.jsdelivr.net/npm/cbor-atoms@{{version}}/src/elements/define.js?hex&amp;diag"&gt;&lt;/script&gt;
+</code></pre><wa-copy-button from="elements-html"></wa-copy-button></div>
+
 <h2>Then what?</h2>
 <p>TypeScript declarations are included. The library needs Chrome 140, Firefox 133, Safari 18.2, Node.js 26, Deno 2.9 or Bun 1.5, or later. From here on, the <a href="./examples.html">examples</a> only show the code that you write.</p>
 <script type="module" src="./lib/setup.js"></script>

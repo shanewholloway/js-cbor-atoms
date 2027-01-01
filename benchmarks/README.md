@@ -63,8 +63,7 @@ or the load average differs, run both again. For small differences, leave out `:
 
 It packs the library, and on each box builds an image with it, and with the versions of node, bun, deno and pnpm in
 `mise.toml`. The build has a smoke test, which `mise run test:pack` runs here, without Docker: it installs the
-package in an empty project, tries every entry of it on each runtime, and checks the types. In the image that leaves out the elements,
-as they need lit. If that fails,
+package in an empty project, tries every entry of it on each runtime, and checks the types. If that fails,
 nothing is timed. As with npm, untracked files in `src/` and `docs/` are packed too, and so sent to the boxes.
 
 A box is left out if it can't be reached, has such a run already, or uses more than 10% of its CPUs for

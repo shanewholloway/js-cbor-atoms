@@ -153,6 +153,6 @@ Set this up once, before the first release by `publish.yml`:
 Now and then, not for each release:
 
 - `site/package.json`: Web Awesome, lit, Rollup, terser, es-module-lexer and the font. `pnpm outdated` in `site/`. New versions of Rollup or terser change all
-  sizes. Keep lit and terser at the versions of the root `package.json`.
+  sizes. Keep terser at the version of the root `package.json`.
 - CodeMirror, in the import map of `layout/page.html`: all of its packages together, as they share one copy of each other.
 - The actions in `.github/workflows/`, and the libraries in `benchmarks/package.json`, with the links in `HOMEPAGE` of `benchmarks/libs/index.js`.

@@ -1,6 +1,7 @@
 // What <cbor-scan> and <cbor-hex> show, as data. The elements themselves are tested in a browser: see ../elements.js
 import * as assert from '../assert.js'
-import { bytes_of_text } from '../../src/elements/bytes_text.js'
+import { diag_tags } from '../../src/decode_diag.js'
+import { bytes_of_text, format_of } from '../../src/elements/bytes_text.js'
 import { ScanRows, describe, details_of, path_of, status_of } from '../../src/elements/scan_rows.js'
 
 function rows_of(hex, max = Infinity) {
@@ -8,10 +9,14 @@ function rows_of(hex, max = Infinity) {
   model.read(max)
   return model
 }
-const shown = (hex, what = row => describe(row, 80)) => rows_of(hex).rows.map(what)
+const shown = (hex, what = row => describe(row, 80, diag_tags)) => rows_of(hex).rows.map(what)
 const paths = hex => shown(hex, path_of).join(' ')
 
 export const text = {
+  async 'the format that data-cbor begins with'() {
+    for (const [s, format, text] of [['01', 'hex', '01'], ['hex: 01', 'hex', ' 01'], ['B16:01', 'hex', '01'], ['b64:AQ', 'base64', 'AQ'], ['Base64:AQ', 'base64', 'AQ'], ['', 'hex', '']])
+      assert.expect(format_of(s), { text, format }, s)
+  },
   async 'hex, with separators and comments'() {
     for (const s of ['8201f5', '82 01 F5', '0x82,0x01, 0xf5', '82:01:f5', '# all\n82 01 # two\nf5'])
       assert.bytes(bytes_of_text(s), '8201f5', s)
@@ -32,6 +37,12 @@ export const text = {
 }
 
 export const rows = {
+  async 'the names of tags are those that are given'() {
+    const names = tags => shown('c101db002000000000000102', row => describe(row, 80, tags)).filter(s => s.startsWith('tag')).join()
+    assert.equal(names(), 'tag(1),tag(9007199254740993)')
+    assert.equal(names({ 1: 'mine' }), 'tag(1) mine,tag(9007199254740993)')
+    assert.equal(names(new Map([[1, 'mine'], [2n ** 53n + 1n, 'big']])), 'tag(1) mine,tag(9007199254740993) big')
+  },
   async 'each element, and where containers end'() {
     assert.expect(shown('83016161a1f543010203'), ['array(3)', '1', '"a"', 'map(1)', 'true', `h'010203'`, 'end of map, 1 pair', 'end of array, 3 items'])
     assert.expect(shown('bf6161c101ff'), ['map(_)', '"a"', 'tag(1) epoch time', '1', 'end of tag', 'end of map, 1 pair'])
@@ -56,7 +67,7 @@ export const rows = {
   },
   async 'details'() {
     const model = rows_of('82f93c0061c3'), names = i => details_of(model.rows[i], model.u8).map(([name]) => name).join()
-    assert.equal(names(0), 'Path,Header,With content,First byte,Element')
+    assert.equal(names(0), 'Path,Header,With content,First byte,Entry')
     assert.equal(names(1), 'Path,Bytes,First byte,Width,Value')
     assert.equal(names(2), 'Path,Bytes,First byte,Characters,Value')
     const truncated = rows_of('81')
@@ -71,7 +82,7 @@ export const reading = {
       assert.equal(model.rows.length, n)
       model.read(1)
     }
-    assert.expect(model.rows.map(row => describe(row, 80)), all)
+    assert.expect(model.rows.map(row => describe(row, 80, diag_tags)), all)
     model.read(1)
     assert.equal(model.rows.length, all.length)
   },

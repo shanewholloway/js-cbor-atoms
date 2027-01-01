@@ -3,11 +3,14 @@
 // Nothing runs, and neither Rollup nor terser is loaded, until a click. The first click for a size gives that of every
 // snippet on the page. An edit takes it away, until the next click.
 import { LitElement, css, html, nothing } from 'lit'
-import 'cbor-atoms/elements/cbor_diag.js'
-import 'cbor-atoms/elements/cbor_hex.js'
+import { Diag } from 'cbor-atoms/elements/diag.js'
+import { Hex } from 'cbor-atoms/elements/hex.js'
 import { create_editor } from './editor.js'
 import { run } from './run.js'
 import { load_tools, resolve, shake, source_of } from './shake.js'
+
+customElements.define('cbor-hex', Hex)
+customElements.define('cbor-diag', Diag)
 
 const MAX_BYTES = 4096 // shown, and in a link
 const bytes_text = n => `${n.toLocaleString('en')} byte${1 === n ? '' : 's'}`

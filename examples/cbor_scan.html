@@ -4,22 +4,13 @@
 <meta name="viewport" content="width=device-width">
 <title>CBOR scan</title>
 <!--
-  A debugger for CBOR: every element that `scan` reads, where it is, and its value. A page around <cbor-scan>, see
+  A debugger for CBOR: every entry that `scan` reads, where it is, and its value. A page around <cbor-scan>, see
   docs/elements.md
 
-  Run `mise run deps`, which installs lit. Then serve the repository root over HTTP (ES modules don't load from
-  file://), e.g. `deno run -A jsr:@std/http/file-server`, and open /examples/cbor_scan.html
+  Serve the repository root over HTTP (ES modules don't load from file://), e.g. `deno run -A jsr:@std/http/file-server`,
+  and open /examples/cbor_scan.html
   Add hex after a # to open that, or base64url after #b64: as in /examples/cbor_scan.html#8201f5
 -->
-<!-- lit imports its other packages by name, and pnpm keeps those in a folder of its own -->
-<script type="importmap">{"imports": {
-  "cbor-atoms/": "../src/",
-  "lit": "../node_modules/lit/index.js",
-  "lit-html": "../node_modules/.pnpm/node_modules/lit-html/lit-html.js",
-  "lit-html/": "../node_modules/.pnpm/node_modules/lit-html/",
-  "lit-element/": "../node_modules/.pnpm/node_modules/lit-element/",
-  "@lit/reactive-element": "../node_modules/.pnpm/node_modules/@lit/reactive-element/reactive-element.js"
-}}</script>
 <style>
   :root { color-scheme: light dark; }
   body { margin: 0; padding: 1rem; background: light-dark(#fff, #16181d); font: 14px/1.45 system-ui, sans-serif; }
@@ -27,11 +18,21 @@
 </style>
 
 <h1>CBOR scan</h1>
-<cbor-scan data-cbor="#" sample="Mixed values">Loading… If this stays, run `mise run deps`, and serve the repository over HTTP.</cbor-scan>
+<cbor-scan data-cbor="#">
+  Loading… If this stays, serve the repository over HTTP.
+  <select slot="samples" aria-label="Samples">
+    <option value="">Samples…</option>
+    <option selected value="a8646e616d656a63626f722d61746f6d736573697a657383013901f31b100000000000000065726174696ffb3ff199999999999a626f6bf5646e6f6e65f66372617743010203647768656ec07818313937302d30312d30315430303a30303a30302e3030305a6562795f6964a201636f6e650280">Mixed values</option>
+    <option value="d28443a10132a1044231314568656c6c6f5840abababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababab">COSE_Sign1, with a dummy signature</option>
+    <option value="bf61610161629f0203ff61637f657374726561646d696e67ffff">Indefinite lengths</option>
+    <option value="01820203a1616104">Sequence of items</option>
+    <option value="8301820203">Truncated</option>
+    <option value="8301a1616b1c02">Malformed</option>
+  </select>
+</cbor-scan>
 
+<script type="module" src="../src/elements/define.js?scan"></script>
 <script type="module">
-import 'cbor-atoms/elements/cbor_scan.js'
-
 const scan = document.querySelector('cbor-scan')
 
 // a file may be dropped anywhere, not only on the element

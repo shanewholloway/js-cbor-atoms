@@ -1,5 +1,5 @@
 // scan.html: <cbor-scan> itself takes what is after the `#`. A file may be dropped anywhere on the page.
-import 'cbor-atoms/elements/cbor_scan.js'
+import 'cbor-atoms/elements/define.js?scan'
 
 const scan = document.querySelector('cbor-scan')
 

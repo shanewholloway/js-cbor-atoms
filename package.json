@@ -19,7 +19,7 @@
   },
   "type": "module",
   "sideEffects": [
-    "./src/elements/cbor_*.js"
+    "./src/elements/define.js"
   ],
   "module": "./src/index.js",
   "types": "./types/index.d.ts",
@@ -80,33 +80,65 @@
       "types": "./types/cose/cose_key.d.ts",
       "default": "./src/cose/cose_key.js"
     },
-    "./elements/cbor_diag.js": {
-      "types": "./types/elements/cbor_diag.d.ts",
-      "default": "./src/elements/cbor_diag.js"
+    "./elements/diag.js": {
+      "types": "./types/elements/diag.d.ts",
+      "default": "./src/elements/diag.js"
     },
-    "./elements/cbor_details.js": {
-      "types": "./types/elements/cbor_details.d.ts",
-      "default": "./src/elements/cbor_details.js"
+    "./elements/diag_core.js": {
+      "types": "./types/elements/diag_core.d.ts",
+      "default": "./src/elements/diag_core.js"
     },
-    "./elements/cbor_hex.js": {
-      "types": "./types/elements/cbor_hex.d.ts",
-      "default": "./src/elements/cbor_hex.js"
+    "./elements/hex.js": {
+      "types": "./types/elements/hex.d.ts",
+      "default": "./src/elements/hex.js"
     },
-    "./elements/cbor_input.js": {
-      "types": "./types/elements/cbor_input.d.ts",
-      "default": "./src/elements/cbor_input.js"
+    "./elements/hex_core.js": {
+      "types": "./types/elements/hex_core.d.ts",
+      "default": "./src/elements/hex_core.js"
     },
-    "./elements/cbor_scan.js": {
-      "types": "./types/elements/cbor_scan.d.ts",
-      "default": "./src/elements/cbor_scan.js"
+    "./elements/table.js": {
+      "types": "./types/elements/table.d.ts",
+      "default": "./src/elements/table.js"
     },
-    "./elements/cbor_table.js": {
-      "types": "./types/elements/cbor_table.d.ts",
-      "default": "./src/elements/cbor_table.js"
+    "./elements/table_core.js": {
+      "types": "./types/elements/table_core.d.ts",
+      "default": "./src/elements/table_core.js"
+    },
+    "./elements/details.js": {
+      "types": "./types/elements/details.d.ts",
+      "default": "./src/elements/details.js"
+    },
+    "./elements/input.js": {
+      "types": "./types/elements/input.d.ts",
+      "default": "./src/elements/input.js"
+    },
+    "./elements/input_core.js": {
+      "types": "./types/elements/input_core.d.ts",
+      "default": "./src/elements/input_core.js"
+    },
+    "./elements/scan.js": {
+      "types": "./types/elements/scan.d.ts",
+      "default": "./src/elements/scan.js"
+    },
+    "./elements/with.js": {
+      "types": "./types/elements/with.d.ts",
+      "default": "./src/elements/with.js"
+    },
+    "./elements/define.js": {
+      "types": "./types/elements/define.d.ts",
+      "default": "./src/elements/define.js"
     },
     "./elements/link.js": {
       "types": "./types/elements/link.d.ts",
       "default": "./src/elements/link.js"
+    },
+    "./elements/linker.js": {
+      "types": "./types/elements/linker.d.ts",
+      "default": "./src/elements/linker.js"
+    },
+    "./elements/near.js": {
+      "types": "./types/elements/near.d.ts",
+      "default": "./src/elements/near.js"
     },
     "./package.json": "./package.json"
   },
@@ -116,17 +148,8 @@
     "./types/"
   ],
   "dependencies": {},
-  "peerDependencies": {
-    "lit": "^3.3.0"
-  },
-  "peerDependenciesMeta": {
-    "lit": {
-      "optional": true
-    }
-  },
   "devDependencies": {
     "fast-check": "^5.0.1",
-    "lit": "^3.3.3",
     "terser": "^5.51.4"
   },
   "scripts": {

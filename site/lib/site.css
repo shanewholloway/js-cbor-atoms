@@ -151,6 +151,7 @@ button[aria-pressed=true], .button.first { color: var(--wa-color-surface-default
 .page-scan { --page: 96rem }
 .page-scan main { padding-block: 1.5rem }
 cbor-scan { --cbor-bg: transparent }
+cbor-scan > select { width: auto; max-width: 100%; height: auto; min-height: 0; padding-block: .125rem; margin: 0 }
 
 @media (max-width: 48rem) {
   nav { order: 3; flex-basis: 100% }

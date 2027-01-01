@@ -35,7 +35,7 @@ Browser: serve the repo root over HTTP and open `/test/browser.html`
 | `props/*.js` | property-based suites; `arbitraries.js` holds their generators and oracles |
 | `all_props.js` | composite suite of the property-based suites |
 | `all_shake.js` | tree-shaking tests; needs bun as the bundler |
-| `elements.js`, `elements.html` | tests of `src/elements`, and the page that runs them; they need a browser and lit |
+| `elements.js`, `elements.html` | tests of `src/elements`, and the page that runs them; they need a browser |
 | `../scripts/test-*.mjs` | short runners binding the suite to each runtime |
 | `../scripts/test-node/*.mjs` | one file per group for node:test, so that runtimes run them in parallel |
 | `vectors/` | downloaded by `scripts/fetch-test-vectors.mjs` (`mise run vectors`); do not edit |
@@ -85,7 +85,7 @@ to check that importing one atom does not bring in the rest:
 - every export has a byte budget, when imported on its own;
 - features such as typed array tags are only in the exports that need them;
 - the bundles still work;
-- importing an element keeps the definition of its tag, and nothing else brings in elements or lit;
+- importing an element defines no tag, costs nothing unless it is used, and brings in no other; only `define.js` has side effects;
 - terser can minify every module, as it refuses some valid code.
 
 When the first fails, a new top-level expression looks like it has side effects;

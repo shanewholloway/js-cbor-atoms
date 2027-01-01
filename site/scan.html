@@ -2,5 +2,15 @@
 <meta name="description" content="Paste CBOR, or drop a file, to see every item in it: where it is, its bytes and its value.">
 <h1>Scan</h1>
 <p class="lead">Every item in your CBOR: where it is, its bytes, and its value. Nothing leaves your browser. To link to some bytes, put them after a <code>#</code>, as hex, or as base64url after <code>#b64:</code>, such as <a href="#d74401020304">scan.html#d74401020304</a></p>
-<cbor-scan data-cbor="#" sample="Mixed values"></cbor-scan>
+<cbor-scan data-cbor="#">
+  <select slot="samples" aria-label="Samples">
+    <option value="">Samples…</option>
+    <option selected value="a8646e616d656a63626f722d61746f6d736573697a657383013901f31b100000000000000065726174696ffb3ff199999999999a626f6bf5646e6f6e65f66372617743010203647768656ec07818313937302d30312d30315430303a30303a30302e3030305a6562795f6964a201636f6e650280">Mixed values</option>
+    <option value="d28443a10132a1044231314568656c6c6f5840abababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababab">COSE_Sign1, with a dummy signature</option>
+    <option value="bf61610161629f0203ff61637f657374726561646d696e67ffff">Indefinite lengths</option>
+    <option value="01820203a1616104">Sequence of items</option>
+    <option value="8301820203">Truncated</option>
+    <option value="8301a1616b1c02">Malformed</option>
+  </select>
+</cbor-scan>
 <script type="module" src="./lib/scan.js"></script>

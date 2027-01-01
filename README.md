@@ -57,7 +57,9 @@ encode_with(w_point, {x: 1, y: 2})   // a2 61 78 01 61 79 02
 | `cbor-atoms/cose/tag_16_COSE_Encrypt0.js` | encrypt and decrypt [messages](./docs/cose.md#encryption), with encryption that you supply |
 | `cbor-atoms/cose/tag_61_CWT.js` | write and check the claims of [CBOR Web Tokens](./docs/cose.md#tokens) |
 | `cbor-atoms/decode_diag.js` | `diag`: CBOR as readable [diagnostic notation](./docs/diagnostics.md), with optional colors |
-| `cbor-atoms/elements/cbor_diag.js`, `cbor_details.js`, `cbor_hex.js`, `cbor_table.js`, `cbor_input.js`, `cbor_scan.js` | [web components](./docs/elements.md) that show CBOR in a page; they need [Lit](https://lit.dev), which you install yourself |
+| `cbor-atoms/elements/diag.js`, `hex.js`, `table.js`, `details.js`, `input.js`, `scan.js`, `link.js` | [web components](./docs/elements.md) that show CBOR in a page; `diag_core.js`, `hex_core.js`, `table_core.js` and `input_core.js` are smaller ones |
+| `cbor-atoms/elements/with.js`, `define.js` | give the elements your encoder and decoder, or [their tags](./docs/elements.md#defining-tags) without a bundler |
+| `cbor-atoms/elements/linker.js`, `near.js` | link [elements of your own](./docs/elements.md#elements-of-your-own) with these |
 
 Bundlers keep only what you use, also from `cbor-atoms`: `encoder.w_int` costs the same as `w_int` from
 its own module.
@@ -104,8 +106,7 @@ For complete programs, see the COSE examples, which use WebCrypto:
 [`cose_encrypt0.js`](./examples/cose_encrypt0.js) for encryption and
 [`cwt.js`](./examples/cwt.js) for tokens.
 [`generic_object.js`](./examples/generic_object.js) writes and reads your own classes, with tag 27.
-To inspect CBOR in a browser, run `mise run deps`,
-serve the repository over HTTP and open [`cbor_scan.html`](./examples/cbor_scan.html).
+To inspect CBOR in a browser, serve the repository over HTTP and open [`cbor_scan.html`](./examples/cbor_scan.html).
 
 ## Testing
 

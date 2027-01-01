@@ -1,4 +1,4 @@
-// Bytes to and from the text that people paste, and small texts about them. Needs no lit.
+// Bytes to and from the text that people paste, and small texts about them.
 
 /**
  * How text is read: 'auto' takes it as base64 if it has anything that is not hex.
@@ -26,6 +26,16 @@ export function bytes_of_text(text, format='auto') {
   } catch (err) {
     throw new SyntaxError(`Not ${'auto' === format ? 'hex or base64' : format}: ${/** @type {Error} */ (err).message}`)
   }
+}
+
+/**
+ * What a `data-cbor` begins with, as the format of the text after it. Without that, it is hex.
+ * @param {string} spec
+ * @returns {{text: string, format: BytesFormat}}
+ */
+export function format_of(spec) {
+  let [, name, text] = /^(hex|b16|base64|b64):([^]*)$/i.exec(spec) ?? [, 'hex', spec]
+  return {text, format: /64$/.test(name) ? 'base64' : 'hex'}
 }
 
 /** @type {(n: number, what: string) => string} */

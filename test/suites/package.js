@@ -51,3 +51,17 @@ export const entry_point = {
     assert.ok(m.decode === modules.decoder.decode, 'decode should be of decoder.js')
   },
 }
+
+// They are tested in a browser, by ../elements.js
+export const elements = {
+  async 'the elements load without a page, as on a server, and define no tag'() {
+    const classes = {}
+    for (const name of ['details', 'diag', 'diag_core', 'hex', 'hex_core', 'input', 'input_core', 'link', 'linker', 'near', 'scan', 'table', 'table_core', 'with'])
+      Object.assign(classes, await import(`../../src/elements/${name}.js`))
+    assert.equal(Object.keys(classes).filter(name => /^[A-Z][a-z]/.test(name)).sort().join(), 'Details,Diag,DiagCore,Hex,HexCore,Input,InputCore,Link,Linker,Scan,Table,TableCore')
+    const { elements_with, Hex, Scan } = classes, my = elements_with({ Hex, Scan })
+    assert.ok(my.Hex.prototype instanceof Hex && my.Scan.parts.Hex === my.Hex && Scan.parts.Hex === Hex)
+    if (globalThis.customElements) assert.ok(!customElements.getName(Hex))
+    else await import('../../src/elements/define.js') // in a page, it throws without names
+  },
+}

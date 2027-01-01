@@ -1,11 +1,11 @@
-// What `<cbor-scan>` and `<cbor-hex>` show, as data: every element that `scan` reads, where it is, what contains it,
-// and texts about it. Needs neither lit nor a browser.
+// What the elements show, as data: every entry that `scan` reads, where it is, what contains it,
+// and texts about it. Needs no browser.
 import { _safe, I } from '../codec_common.js'
 import { scan, cbor_explain, r_any_std } from '../decoder_core.js'
-import { diag_tags } from '../decode_diag.js'
 import { hex_of, hex2, offset, plural } from './bytes_text.js'
 
 /** @import { CBOR_ScanEvent, CBOR_Error } from '../decoder_core.js' */
+/** @import { CBOR_TagTable } from '../decode_diag.js' */
 
 /**
  * @typedef {{
@@ -148,7 +148,7 @@ const _is_string = ({kind}) => 'text' === kind || 'bytes' === kind
 const _items_in = row => 'map' === row.kind ? plural(row.count >> 1, 'pair') : plural(row.count, _is_string(row) ? 'chunk' : 'item')
 
 /**
- * The value of an element, as in diagnostic notation (RFC 8949 §8).
+ * The value of an entry, as in diagnostic notation (RFC 8949 §8).
  * @param {ScanRow} row
  * @param {number} max bytes or characters
  */
@@ -159,18 +159,22 @@ function _show({kind, v}, max) {
   return Object.is(v, -0) ? '-0' : String(v)
 }
 
+/** As iter_diag does. @type {(tags: any, n: number | bigint) => string | undefined} */
+const _about = (tags, n) => 'function' === typeof tags?.get ? tags.get(n) : tags?.[`${n}`]
+
 /**
  * What a row is, in one line.
  * @param {ScanRow} row
  * @param {number} max bytes or characters of a value
+ * @param {CBOR_TagTable | null} [tags] descriptions by tag number
  */
-export function describe(row, max) {
+export function describe(row, max, tags) {
   let {kind, z, n, start} = row
   if (row.why) return row.why
   if (start) return `end of ${kind}${'tag' === kind ? '' : `, ${_items_in(start)}`}${_is_string(row) ? `: ${_show(row, max)}` : ''}`
   if (!z) return _show(row, max)
   if ('tag' !== kind) return `${kind}(${n ?? '_'})`
-  let about = diag_tags[/** @type {number} */ (n)]
+  let about = _about(tags, /** @type {number | bigint} */ (n))
   return `tag(${n})${about ? ` ${about}` : ''}`
 }
 
@@ -189,9 +193,10 @@ export function path_of(row) {
  * All there is to say about a row, as pairs of a name and a text.
  * @param {ScanRow} row
  * @param {Uint8Array} u8
+ * @param {CBOR_TagTable | null} [tags]
  * @returns {[name: string, text: string][]}
  */
-export function details_of(row, u8) {
+export function details_of(row, u8, tags) {
   let {i0, i1, i_end, kind, z, start, v} = row, b = u8[i0]
   /** @type {(from: number, to: number) => string} */
   let span = (from, to) => `${from} up to ${to} (0x${offset(from)} up to 0x${offset(to)}), ${plural(to - from, 'byte')}`
@@ -201,7 +206,7 @@ export function details_of(row, u8) {
   if (undefined !== b) list.push(['First byte', `0x${hex2(b)}: major type ${b >> 5}, additional information ${b & 31}`])
   if ('float' === kind) list.push(['Width', `${16 << b - 0xf9} bits`])
   if ('text' === kind && !z && v.length < 1e6) list.push(['Characters', `${[...v].length}`]) // slow for more
-  list.push([row.why ? 'Error' : z || start ? 'Element' : 'Value', describe(row, 1e4)])
+  list.push([row.why ? 'Error' : z || start ? 'Entry' : 'Value', describe(row, 1e4, tags)])
   return list
 }
 
