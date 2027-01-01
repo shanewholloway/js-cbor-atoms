@@ -95,7 +95,7 @@ const _skip = (c, n, i=c.i) => (c.i = i+n) > c.u8.length ? c.err(c) : i // past 
  * by assignment, such as `Object.assign`, then would.
  * @type {(z: Iterable<[any, any]>) => {[k: string]: any}}
  */
-const as_obj = /* @__PURE__ */ Object.fromEntries
+const as_obj = Object.fromEntries
 
 /**
  * The Map that readers give for a map: with an `as_obj()`, and `dups` when a key was

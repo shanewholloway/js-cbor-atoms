@@ -54,7 +54,8 @@ const under = (size, budget, what) =>
 // Nothing used, nothing kept
 
 // Fails when a top-level expression may have side effects, as far as a bundler
-// can tell; mark the call or `new` with /* @__PURE__ */.
+// can tell; mark the call or `new` with /* @__PURE__ */, and nothing else: Rollup
+// warns about it anywhere else.
 export const unused_imports = Object.fromEntries(
   [...Object.keys(MODULES), 'index'].map(module => [
     `${module}.js leaves nothing behind`, async () =>

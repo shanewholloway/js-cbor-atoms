@@ -613,7 +613,7 @@ function w_obj(c, o, fn) {
  * Plain objects need no entry: `w_obj` writes a map with text keys, unless there is one for Object.
  * @type {CBOR_ObjTypePairs}
  */
-const obj_types = /* @__PURE__ */ [
+const obj_types = [
   [Simple, (c, v) => w_simple(c, v.simple)],
   [Array, w_array],
   [Map, w_map],
