@@ -215,8 +215,8 @@ const rtag_date_str = v => /^\d{4}-\d\d-\d\d$/.test(_need_text(v))
  *     encode_with(tag_bignum, 5n)         // 05
  *     encode_with(tag_bignum, 2n**64n)    // c2 49 01 00 00 00 00 00 00 00 00
  *
- * `encode` throws for those beyond 64 bits. To have it write them so, add the encoder:
- * `bind_encoder({__proto__: by_typenames, bigint: tag_bignum}, encode_with)`.
+ * `encode` of encoder.js writes every BigInt with it. That of encoder_core.js throws for those
+ * beyond 64 bits, unless you add it: `{__proto__: by_typenames, bigint: tag_bignum}`.
  *
  * The content of the tag is the big-endian bytes, without leading zeros, of the value for
  * tag 2, and of -1n - value for tag 3. The tagged form requires `Uint8Array.fromHex`.
@@ -235,8 +235,7 @@ function tag_bignum(c, v) {
 
 /**
  * BigInt from the content of tag 2 or 3: big-endian bytes. Leading zeros are valid, and so
- * are empty bytes, as 0. Always a BigInt, also when small. Not in `lut_basic`: add it, by
- * `by_tag(lut_basic, [[2, rtag_bignum], [3, rtag_bignum]])`. Integers that `tag_bignum`
+ * are empty bytes, as 0. Always a BigInt, also when small. Integers that `tag_bignum`
  * writes without a tag do not come here: `r_any` gives those as number or BigInt.
  * Requires `Uint8Array.prototype.toHex`.
  * @param {Uint8Array} v
@@ -244,6 +243,7 @@ function tag_bignum(c, v) {
  * @returns {bigint}
  * @throws {TypeError} when `v` is not a Uint8Array
  * @throws {RangeError} for another tag number
+ * @throws {Error} that depends on the engine, when too large for its BigInt, from some 128 MB
  */
 function rtag_bignum(v, n) {
   let z = BigInt('0x0' + v.toHex())
@@ -711,8 +711,8 @@ function rtag_typed_array(u8buf, n) {
 // All together
 
 /**
- * Decoders of the small tags, for `by_tag`: dates with a time, URIs, sets, maps, and maps
- * with text keys. Not `rtag_bignum`, for tags 2 and 3, `rtag_cbor`, for 24, `rtag_uuid`, for 37, nor
+ * Decoders of the small tags, for `by_tag`: dates with a time, bignums, URIs, sets, maps, and maps
+ * with text keys. Not `rtag_cbor`, for 24, `rtag_uuid`, for 37, nor
  * `rtag_cbor_seq`, for 63: add them as `[[24, rtag_cbor]]`. Nor `lut_date`, which needs `Temporal`, nor
  * `lut_byte_encodings`.
  * @type {CBOR_TagTable}
@@ -720,6 +720,8 @@ function rtag_typed_array(u8buf, n) {
 const lut_basic = [
   [0, rtag_dt_str],
   [1, rtag_dt_epoch],
+  [2, rtag_bignum],
+  [3, rtag_bignum],
   [32, rtag_uri],
   [258, rtag_set],
   [259, rtag_map],

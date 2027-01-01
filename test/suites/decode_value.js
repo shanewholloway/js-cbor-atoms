@@ -33,8 +33,8 @@ const rejects = (...hexes) => Object.fromEntries(hexes.map(h => [h, () => {
 const VALUES = {
   '1bffffffffffffffff': 2n ** 64n - 1n,
   '3bffffffffffffffff': -(2n ** 64n),
-  'c249010000000000000000': new Tag(2, U8(1, 0, 0, 0, 0, 0, 0, 0, 0)),
-  'c349010000000000000000': new Tag(3, U8(1, 0, 0, 0, 0, 0, 0, 0, 0)),
+  'c249010000000000000000': 2n ** 64n,
+  'c349010000000000000000': -(2n ** 64n) - 1n,
   'f97c00': Infinity, 'fa7f800000': Infinity, 'fb7ff0000000000000': Infinity,
   'f9fc00': -Infinity, 'faff800000': -Infinity, 'fbfff0000000000000': -Infinity,
   'f97e00': NaN, 'fa7fc00000': NaN, 'fb7ff8000000000000': NaN,

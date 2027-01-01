@@ -173,7 +173,7 @@ another tag, such as 61, the parts are the `body` of the `Tag` of that one.
 
 As `r_any` and `decode` convert tags, a byte string that was in tag 64, or a map in tag 259 or 275, is accepted
 here, and by `jwk_from_cose_key`. A label that is a bignum, tag 2 or 3, throws `TypeError`, unless your
-reader [converts those](./tags.md#bignums) and it is of 2^53 or more, or below -2^53. `cose_verify1`
+reader [converts those](./tags.md#bignums), as `r_any` does, and it is of 2^53 or more, or below -2^53. `cose_verify1`
 and the others that read the message themselves refuse those.
 
 `tag_cose_sign1` is the reverse: it writes such parts, as an [atom](./atoms.md), with `protected_bytes` as they are. It

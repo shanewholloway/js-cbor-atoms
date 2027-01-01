@@ -9,7 +9,7 @@ export { U8, AB, DV, as_bytes, Tag, Simple } from './codec_common.js'
 //
 // Everything but specific tags: `w_tag` writes any tag header, and `encode` a `Tag` that was read,
 // but nothing here chooses one. encoder.js is a superset, with the same names, that adds `tag_*`
-// helpers, and teaches `encode` about Dates, URLs, typed arrays, and the tag for Sets.
+// helpers, and teaches `encode` about Dates, URLs, typed arrays, large BigInts, and the tag for Sets.
 
 /**
  * @typedef {{u8: Uint8Array, i: number, adv: (n: number) => number, buf: (u8: Uint8Array, owned?: boolean) => void}} CBOR_WCursor
@@ -698,8 +698,8 @@ function bind_encoder(proto, encode_with) {
  *   and `Simple` that readers give)
  *
  * Instances of any other class throw, unless added to `obj_types` (see `bind_encoder`).
- * So do values that need another tag, but the `encode` in encoder.js supports Dates, URLs and
- * typed arrays other than Uint8Array; and `tag_bignum` of tags.js, larger BigInts.
+ * So do values that need another tag, but the `encode` in encoder.js supports Dates, URLs,
+ * typed arrays other than Uint8Array, and larger BigInts.
  *
  * Like JSON.stringify, a cyclic structure throws TypeError; shared
  * (non-cyclic) references are encoded once per occurrence. Unlike it there

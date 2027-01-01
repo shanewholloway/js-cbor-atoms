@@ -3,7 +3,7 @@ import { by_tag_common } from './tags.js'
 
 /** @import { CBOR_AnyResults } from './decoder_core.js' */
 
-// Any item or document, with the common tags as what they stand for: a Date, URL, Set,
+// Any item or document, with the common tags as what they stand for: a Date, BigInt, URL, Set,
 // Map, object or typed array. Any other stays a `Tag`. A map without a tag is an object when all of
 // its keys are text, else a Map.
 // Over the atoms of decoder_core.js and those decoders of tags.js, which this includes. For every
@@ -11,6 +11,7 @@ import { by_tag_common } from './tags.js'
 export * from './decoder_core.js'
 export {
   rtag_dt_str, rtag_dt_epoch,
+  rtag_bignum,
   rtag_uri,
   rtag_set, rtag_map, rtag_text_map,
   rtag_typed_array,
@@ -25,7 +26,7 @@ export {
 /** @typedef {import('./tags.js').CBOR_TagTable} CBOR_TagTable */
 
 /**
- * Any one item, as `r_any_std`, but the common tags converted: dates, URIs, sets, maps,
+ * Any one item, as `r_any_std`, but the common tags converted: dates, bignums, URIs, sets, maps,
  * maps with text keys and typed arrays; see `by_tag`. One whose content is bad stays a `Tag`, with
  * an `error`, and so does one directly around another tag, without. What `decode` uses. For other tags:
  *

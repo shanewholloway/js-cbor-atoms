@@ -155,10 +155,10 @@ export const modules = {
     const err = assert.throws(() => lean.encode(v))
     assert.ok(err instanceof TypeError, `unexpected ${err}`)
   }),
-  'encode of both: a BigInt as bigint, so RangeError beyond 64 bits': prop(any_bigint, n => {
-    for (const enc of [encode, lean.encode])
-      if (n <= U64_MAX && n >= -1n - U64_MAX) is_bytes(enc([n]), [0x81, ...int_bytes(n)])
-      else assert.throws(() => enc([n]), RangeError)
+  'encode of both: a BigInt as bigint; beyond 64 bits as tag_bignum, but RangeError from encoder_core.js': prop(any_bigint, n => {
+    is_bytes(encode([n]), [0x81, ...w(tag_bignum, n)])
+    if (n <= U64_MAX && n >= -1n - U64_MAX) is_bytes(lean.encode([n]), [0x81, ...int_bytes(n)])
+    else assert.throws(() => lean.encode([n]), RangeError)
   }),
 }
 

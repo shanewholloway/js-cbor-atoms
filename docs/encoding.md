@@ -20,6 +20,7 @@ of import path:
 | `Date` | throws `TypeError` | tag 0, date/time string |
 | `URL` | throws `TypeError` | tag 32, URI |
 | typed arrays other than `Uint8Array` | throws `TypeError` | [RFC 8746][] tags |
+| `BigInt` beyond 64 bits | throws `RangeError` | [tag 2 or 3](./tags.md#bignums), bignum |
 | anything else | same bytes | same bytes |
 
 ```js
@@ -47,7 +48,7 @@ encoder.encode_with(encoder.w_int, 1000)   // 19 03 e8
 |---|---|
 | safe integers | integer |
 | other numbers, and -0 | float: 32 bits when exact, else 64 |
-| `BigInt` | integer; beyond 64 bits throws `RangeError`, unless you [add tags 2 and 3](./tags.md#bignums) |
+| `BigInt` | integer; beyond 64 bits, `encoder.js` writes [tag 2 or 3](./tags.md#bignums), and `encoder_core.js` throws `RangeError` |
 | strings | text string; lone surrogates throw `TypeError` |
 | `Uint8Array`, `ArrayBuffer`, `DataView` | byte string |
 | arrays | array |
@@ -124,6 +125,7 @@ that it uses for such a value, or none:
 |---|---|
 | tag 0 | tag 0, in UTC, with milliseconds |
 | tag 1 | tag 0 |
+| 2 and 3 | the same, without leading zeros; a plain integer when it fits 64 bits |
 | 32 | tag 32, with the URL normalized |
 | 64 to 86 | the byte order of the host; tag 64 as a byte string, without the tag |
 | 258 | the same |

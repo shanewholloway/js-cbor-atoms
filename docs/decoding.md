@@ -21,8 +21,7 @@ decode(Uint8Array.of(0x82, 1, 2))              // [1, 2]
 | array | array |
 | map with only text keys | [object](#objects-and-maps) |
 | any other map | `Map`, also when a key is [repeated](#duplicate-keys) |
-| [common tag](./tags.md) | what it stands for: a `Date`, `URL`, `Set`, `Map`, object or typed array |
-| bignum, tag 2 or 3 | [`Tag`](#tags), unless you [add its decoder](./tags.md#bignums) |
+| [common tag](./tags.md) | what it stands for: a `Date`, `BigInt`, `URL`, `Set`, `Map`, object or typed array |
 | other tag, [directly nested](./tags.md#nested-tags), or bad content | [`Tag`](#tags), with its number as `tag`, and its content as `body` |
 | false, true, null, undefined | the same |
 | unassigned simple value | [`Simple`](#simple-values), with its number as `simple` |
@@ -162,6 +161,9 @@ bad content, so you get a `Tag`, whose `body` is the `Map`. The [COSE](./cose.md
 
 Keys are the same when a `Map` takes them for the same: also `1` and the float `1.0`, which CBOR
 tells apart. Keys that are objects, such as arrays, byte strings and dates, are compared by identity, so never are.
+
+A number and a `BigInt` are different keys, and a [bignum](./tags.md#bignums) is always a `BigInt`. So `5` and 5 in tag 2
+are two keys, `5` and `5n`, without `dups`; but `encode` writes both as `05`, a duplicate. The same goes for the items of a `Set`.
 
 `dups` does not change with the map. An object by `as_obj()`, a copy by `new Map(m)`, and what `encode` writes have
 only the last of each key. To write all pairs, give `dups` to [`w_map`](./atoms.md).
@@ -318,7 +320,8 @@ for await (let [is_cbor, u8] of iter_atoms(source))
 - Bad content of a tag is not refused: see [Tags](#tags).
 - Duplicate map keys are not refused: see [Duplicate keys](#duplicate-keys).
 - Limit the size of input that you don't trust. The keys of a map can be chosen so that a `Map` is slow
-  to build, bignums most of all, if you [convert them](./tags.md#bignums), in V8, the engine of Node.js and Chrome: 1 MB of them took 22 seconds.
+  to build, [bignums](./tags.md#bignums) most of all, in V8, the engine of Node.js and Chrome: 1 MB of them took 53 seconds.
+  Integers above 2^53 - 1 are not much better: 400 kB took 4 seconds. The same goes for the items of a `Set`.
 
 To see what is in a document, also a malformed one, print it with
 [`diag`](./diagnostics.md).

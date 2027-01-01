@@ -4,11 +4,10 @@
 import * as assert from '../assert.js'
 import { w, cat, from_hex, hex_bytes, utf8_text, array, map, tag, DUPS_INSIDE } from '../cbor.js'
 import { w_bytes, w_int } from '../../src/encoder_core.js'
-import { decode_with, r_any, r_any_std, as_obj, by_tag, lut_basic, lut_typed_array } from '../../src/decoder.js'
-import { rtag_bignum } from '../../src/tags.js'
+import { decode_with, r_any, r_any_std, as_obj } from '../../src/decoder.js'
 import { jwk_from_cose_key, jwks_from_cose_key_set, cose_key_from_jwk } from '../../src/cose/cose_key.js'
 
-const READERS = { r_any, r_any_std, r_bignums: r_any.with({ tag: by_tag(lut_basic, lut_typed_array, [[2, rtag_bignum], [3, rtag_bignum]]) }) }
+const READERS = { r_any, r_any_std }
 
 /** `size` bytes that start at `n`, so that each field has others, none starting with zero. */
 const fill = (n, size) => Uint8Array.from({ length: size }, (_, i) => (n + i * 7) % 255 + 1)

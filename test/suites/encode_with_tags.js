@@ -166,13 +166,13 @@ export const bignum_encoding = Object.fromEntries([
 // encode()
 
 export const bigints = {
-  'beyond 64 bits throws RangeError, as from encoder_core.js'() {
-    for (const enc of [encode, lean.encode])
+  'beyond 64 bits throws RangeError from encoder_core.js, and with w_bigint for bigint'() {
+    const narrow = bind_encoder({ __proto__: by_typenames, bigint: tagged.w_bigint }, encode_with)
+    for (const enc of [lean.encode, narrow])
       for (const v of [2n ** 64n, -(2n ** 64n) - 1n, [Object(2n ** 64n)]]) assert.throws(() => enc(v), RangeError)
   },
-  'any size, with tag_bignum for bigint'() {
-    for (const m of [tagged, lean]) {
-      const enc = m.bind_encoder({ __proto__: m.by_typenames, bigint: tag_bignum }, m.encode_with)
+  'any size, also by encoder_core.js with tag_bignum for bigint'() {
+    for (const enc of [encode, lean.bind_encoder({ __proto__: lean.by_typenames, bigint: tag_bignum }, lean.encode_with)]) {
       for (const [v, hex] of [[2n ** 64n, 'c249010000000000000000'], [-(2n ** 64n) - 1n, 'c349010000000000000000'],
         [[Object(2n ** 64n)], '81c249010000000000000000'], [2n ** 64n - 1n, '1bffffffffffffffff']]) assert.bytes(enc(v), hex)
     }

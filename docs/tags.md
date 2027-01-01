@@ -27,7 +27,7 @@ the ones you import end up in your bundle:
 | 55799 | `tag_self_describe(c, v, fn)` | any value, and an encoder for it: marked as CBOR | `rtag_self_describe` | the item, as it is |
 
 Encoders are [atoms](./atoms.md), which write at a cursor, so use them with `encode_with`:
-`encode_with(tag_uri, url)`. The common tags are those that `decode` converts: 0, 1, 32, 64 to 86, 258,
+`encode_with(tag_uri, url)`. The common tags are those that `decode` converts: 0 to 3, 32, 64 to 86, 258,
 259 and 275. `cbor-atoms/encoder.js` exports the encoders of those too, and
 `cbor-atoms/decoder.js` the decoders, with `by_tag`, `lut_basic` and `lut_typed_array`. Import all others
 from `cbor-atoms/tags.js`.
@@ -87,7 +87,7 @@ rtag_typed_array(r_bytes(c), n)   // Float32Array [1.5]
 ## Data of any shape
 
 `decode` and `r_any` of `cbor-atoms/decoder.js` convert the tags in the table above, but not
-[2 and 3](#bignums), [21, 22, 23, 33 and 34](#base64-and-base16), [24 and 63](#embedded-cbor), [37](#uuids),
+[21, 22, 23, 33 and 34](#base64-and-base16), [24 and 63](#embedded-cbor), [37](#uuids),
 [100 and 1004](#dates-without-a-time), and 55799:
 
 ```js
@@ -108,7 +108,7 @@ values, import the class: `v instanceof Tag`. `r_any_std` gives every tag so.
 To choose the tags, make a [reader](./reading_atoms.md#parts-of-any-shape) whose `tag` function is
 from `by_tag`. It takes any number of tables, each an array of pairs of a tag number and a decoder;
 the last wins for a tag that is in several. `lut_basic` is for dates with a time,
-URLs, sets, maps and maps with text keys, and `lut_typed_array` for typed arrays; `by_tag_common` is
+bignums, URLs, sets, maps and maps with text keys, and `lut_typed_array` for typed arrays; `by_tag_common` is
 `by_tag` of both, as `r_any` has. `lut_date` is for dates without a time, and `lut_byte_encodings` for
 base64url, base64 and base16:
 
@@ -250,32 +250,36 @@ encode_with(tag_bignum, 5n)         // 05
 encode_with(tag_bignum, 2n ** 64n)  // c2 49 01 00 00 00 00 00 00 00 00
 ```
 
-`encode` throws `RangeError` for a value beyond 64 bits. To have it write those with a tag, make one with
-`tag_bignum`:
+`encode` of `cbor-atoms/encoder.js` writes every `BigInt` so, and `decode` gives it again:
 
 ```js
-import { bind_encoder, encode_with, by_typenames } from 'cbor-atoms/encoder.js'
-import { tag_bignum } from 'cbor-atoms/tags.js'
+import { encode, decode } from 'cbor-atoms'
 
-const encode = bind_encoder({ __proto__: by_typenames, bigint: tag_bignum }, encode_with)
-
-encode([2n ** 64n])   // 81 c2 49 01 00 00 00 00 00 00 00 00
+encode([2n ** 64n])           // 81 c2 49 01 00 00 00 00 00 00 00 00
+decode(encode([2n ** 64n]))   // [18446744073709551616n]
+decode(encode([5n]))          // [5]
 ```
 
-`decode` gives plain integers as a number, or a `BigInt` above 2^53 - 1, but leaves tags 2 and 3 as a
-`Tag`, which `encode` writes again. To have a `BigInt` for those too, add `rtag_bignum` to your reader:
+`decode` gives a plain integer as a number, or a `BigInt` above 2^53 - 1. Tags 2 and 3 are always a `BigInt`, also
+when small. `rtag_bignum` accepts leading zeros and empty bytes, which is 0. Content that is not bytes, or is too large
+for a `BigInt`, from some 128 MB in Node.js, Deno and Bun, is [bad content](#bad-content).
+
+- `encode` of `cbor-atoms/encoder_core.js` throws `RangeError` for a value beyond 64 bits. To have it write those
+  too, [override `bigint`](./encoding.md#your-own-types) with `tag_bignum`. For the reverse, override that of `encoder.js`
+  with `w_bigint`.
+- For tags 2 and 3, they need `fromHex` and `toHex` of `Uint8Array`, which are newer than most of what this library uses: see
+  [Runtime support](../README.md#runtime-support). Without them, `encode` throws `TypeError` for such a
+  value, and `decode` leaves tags 2 and 3 as a `Tag` with an `error`.
+
+To leave tags 2 and 3 as a `Tag`, take their decoders out of the table:
 
 ```js
-import { decode_with, r_any, by_tag, lut_basic, lut_typed_array } from 'cbor-atoms/decoder.js'
-import { rtag_bignum } from 'cbor-atoms/tags.js'
+import { decode, by_tag, lut_basic, lut_typed_array } from 'cbor-atoms/decoder.js'
 
-const r_mine = r_any.with({
-  tag: by_tag(lut_basic, lut_typed_array, [[2, rtag_bignum], [3, rtag_bignum]]),
-})
-decode_with(r_mine, encode_with(tag_bignum, 2n ** 64n))   // 18446744073709551616n
+const tag = by_tag(lut_basic.filter(([n]) => n !== 2 && n !== 3), lut_typed_array)
+
+decode(Uint8Array.of(0xc2, 0x41, 5), { tag })   // Tag {tag: 2, body: Uint8Array [5]}
 ```
-
-`rtag_bignum` accepts leading zeros and empty bytes, which is 0.
 
 ## Embedded CBOR
 

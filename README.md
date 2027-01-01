@@ -19,7 +19,7 @@ let u8 = encode({a: [1, true]})   // a1 61 61 82 01 f5
 decode(u8)                        // {a: [1, true]}
 ```
 
-Sets, dates, URLs and typed arrays are written with a [tag](./docs/tags.md), and come back as what they
+Sets, dates, URLs, typed arrays and BigInts beyond 64 bits are written with a [tag](./docs/tags.md), and come back as what they
 were. A map decodes to an object when all of its keys are text, and else [to a `Map`](./docs/decoding.md#objects-and-maps). A tag
 that `decode` does not know, or whose content is bad, [stays a `Tag`](./docs/decoding.md#tags).
 
@@ -44,10 +44,10 @@ encode_with(w_point, {x: 1, y: 2})   // a2 61 78 01 61 79 02
 | import | for |
 |---|---|
 | `cbor-atoms` | `encode` and `decode`, and the modules below, except COSE, as `encoder`, `encoder_streams`, `decoder`, `decoder_streams`, `tags` and `diag` |
-| `cbor-atoms/encoder.js` | `encode` for any value, with sets, dates, URLs and typed arrays |
+| `cbor-atoms/encoder.js` | `encode` for any value, with sets, dates, URLs, typed arrays and BigInts of any size |
 | `cbor-atoms/encoder_core.js` | atoms, and a smaller `encode` without specific tags |
 | `cbor-atoms/encoder_streams.js` | `aiter_encode_items` encodes items as chunks for a [stream](./docs/encoding.md#streams); `encode_rope` gives the chunks of one value |
-| `cbor-atoms/decoder.js` | `decode` and `iter_decode` for any document, with tags for dates, URLs, typed arrays, sets, maps and objects converted to those; and all of `decoder_core.js`, and the decoders of those tags |
+| `cbor-atoms/decoder.js` | `decode` and `iter_decode` for any document, with tags for dates, bignums, URLs, typed arrays, sets, maps and objects converted to those; and all of `decoder_core.js`, and the decoders of those tags |
 | `cbor-atoms/decoder_core.js` | atoms for reading data of a known shape, parts of any shape, and whole documents with a reader you choose |
 | `cbor-atoms/decoder_streams.js` | `iter_docs` decodes the documents in a [stream](./docs/decoding.md#streams) of bytes; `iter_atoms` regroups it into whole atoms |
 | `cbor-atoms/tags.js` | the encoder and the decoder of each [common tag](./docs/tags.md): dates, bignums, embedded CBOR, URLs, UUIDs, base64, sets, maps, maps with text keys, typed arrays |

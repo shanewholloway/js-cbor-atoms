@@ -7,7 +7,7 @@ import { cbor_cursor, r_tag, r_end, r_any_std } from '../../src/decoder.js'
 import { by_tag, lut_basic, lut_date, lut_typed_array, tag_date_epoch, rtag_date_epoch, tag_date_str, rtag_date_str, tag_cbor_seq, rtag_cbor_seq, tag_set, rtag_set, tag_map, rtag_map, rtag_text_map, tag_uuid, rtag_uuid, lut_byte_encodings, tag_base64url, rtag_base64url, tag_base64, rtag_base64, tag_base16, rtag_base16, tag_base64url_text, rtag_base64url_text, tag_base64_text, rtag_base64_text, tag_dt_str, rtag_dt_str, tag_dt_epoch, rtag_dt_epoch, tag_bignum, rtag_bignum, tag_cbor, rtag_cbor, tag_uri, rtag_uri, tag_typed_array, rtag_typed_array } from '../../src/tags.js'
 import { prop, any_bigint, be_bytes, date, decoded, js_value, U64_MAX } from './arbitraries.js'
 
-const add = by_tag(lut_basic, lut_date, lut_byte_encodings, lut_typed_array, [[2, rtag_bignum], [3, rtag_bignum], [24, rtag_cbor], [37, rtag_uuid], [63, rtag_cbor_seq]])
+const add = by_tag(lut_basic, lut_date, lut_byte_encodings, lut_typed_array, [[24, rtag_cbor], [37, rtag_uuid], [63, rtag_cbor_seq]])
 const r_values = r_any_std.with({ tag: add, tag_error(err) { throw err } })
 /** Both ways to read a tag: by the table, and by hand. */
 function both(item, rtag) {

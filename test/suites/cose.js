@@ -6,7 +6,6 @@ import { slow } from '../harness.js'
 import { w, cat, from_hex, hex_bytes, utf8_text, array, map, tag, bytes_, map_, array_, DUPS_INSIDE, deep_around } from '../cbor.js'
 import { encode, w_bytes, w_int } from '../../src/encoder_core.js'
 import { decode, decode_with, r_any, r_any_std, by_tag, lut_basic, Tag } from '../../src/decoder.js'
-import { rtag_bignum } from '../../src/tags.js'
 import { tag_cose_mac0, rtag_cose_mac0, cose_mac0, cose_verify_mac0 } from '../../src/cose/tag_17_COSE_Mac0.js'
 import { tag_cose_sign1, rtag_cose_sign1, cose_sign1, cose_verify1 } from '../../src/cose/tag_18_COSE_Sign1.js'
 
@@ -447,9 +446,8 @@ export const converters = for_each(kind => ({
     }
   },
   'a label that is a bignum of up to 54 bits throws TypeError, but not a large integer'() {
-    const r_bignums = r_any.with({ tag: by_tag(lut_basic, [[2, rtag_bignum], [3, rtag_bignum]]) })
     const range = ['c24101', 'c24104', 'c240', 'c34103', 'c2471fffffffffffff', 'c3471fffffffffffff']
-    for (const r of [r_any, r_any_std, r_bignums]) {
+    for (const r of [r_any, r_any_std]) {
       for (const h of range) for (const more of [[], [4, 1]])
         assert.throws(() => kind.rtag(decode_with(r, message(kind, { unprot: map(...more, from_hex(h), 1) })).body), TypeError, h)
       const unprot = map(from_hex('1b0020000000000000'), 1, from_hex('3b0020000000000000'), 2, from_hex('3b001fffffffffffff'), 3, from_hex('1b001fffffffffffff'), 4)
@@ -457,8 +455,8 @@ export const converters = for_each(kind => ({
     }
     // a larger bignum is the same as that integer from a reader that converts it, but else a tag
     const u8 = message(kind, { unprot: map(from_hex('c24720000000000000'), 1) })
-    assert.equal([...kind.rtag(decode_with(r_bignums, u8).body).unprotected.keys()].join(), '9007199254740992')
-    for (const r of [r_any, r_any_std]) assert.throws(() => kind.rtag(decode_with(r, u8).body), TypeError)
+    assert.equal([...kind.rtag(decode_with(r_any, u8).body).unprotected.keys()].join(), '9007199254740992')
+    assert.throws(() => kind.rtag(decode_with(r_any_std, u8).body), TypeError)
   },
   'a value that contains itself is taken as it is'() {
     const loop = [new Map()], good = decode_with(r_any_std, message(kind)).body

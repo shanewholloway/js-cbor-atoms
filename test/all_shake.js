@@ -103,29 +103,29 @@ const TAG_ENCODER = {
   tag_base16: 515, tag_base64url_text: 575, tag_base64_text: 575, tag_dt_epoch: 770, tag_typed_array: 880, tag_bignum: 815,
 }
 const TAG_DECODER = {
-  Tag: 285, by_tag: 210, by_tag_common: 1640, rtag_dt_str: 360, rtag_dt_epoch: 255, rtag_bignum: 230, rtag_cbor: 2745,
+  Tag: 285, by_tag: 210, by_tag_common: 1730, rtag_dt_str: 360, rtag_dt_epoch: 255, rtag_bignum: 230, rtag_cbor: 2745,
   rtag_uri: 120, rtag_typed_array: 675, rtag_date_str: 205, rtag_date_epoch: 225, rtag_cbor_seq: 2700, rtag_set: 100, rtag_map: 90, rtag_text_map: 215, rtag_uuid: 240,
   rtag_base64url: 180, rtag_base64: 135, rtag_base16: 150, rtag_base64url_text: 120, rtag_base64_text: 70,
-  lut_basic: 850, lut_date: 375, lut_byte_encodings: 355, lut_typed_array: 900, rtag_self_describe: 40,
+  lut_basic: 940, lut_date: 375, lut_byte_encodings: 355, lut_typed_array: 900, rtag_self_describe: 40,
 }
 const TAGS = { ...TAG_ENCODER, ...TAG_DECODER }
 const pick = (o, ...names) => Object.fromEntries(names.map(k => [k, o[k]]))
-const COMMON_ENCODER = pick(TAG_ENCODER, 'tag_dt_str', 'tag_dt_epoch', 'tag_uri', 'tag_set', 'tag_map', 'tag_text_map', 'tag_typed_array')
-const COMMON_DECODER = pick(TAG_DECODER, 'rtag_dt_str', 'rtag_dt_epoch', 'rtag_uri', 'rtag_set', 'rtag_map', 'rtag_text_map', 'rtag_typed_array',
+const COMMON_ENCODER = pick(TAG_ENCODER, 'tag_dt_str', 'tag_dt_epoch', 'tag_bignum', 'tag_uri', 'tag_set', 'tag_map', 'tag_text_map', 'tag_typed_array')
+const COMMON_DECODER = pick(TAG_DECODER, 'rtag_dt_str', 'rtag_dt_epoch', 'rtag_bignum', 'rtag_uri', 'rtag_set', 'rtag_map', 'rtag_text_map', 'rtag_typed_array',
   'lut_basic', 'lut_typed_array', 'by_tag', 'by_tag_common', 'Tag')
 const BUDGETS = {
   encoder_core: ENCODER,
   encoder: {
     ...ENCODER,
     ...COMMON_ENCODER,
-    obj_types: 2770, by_typenames: 3740,
-    encode: 4555, default: 4555,
+    obj_types: 2770, by_typenames: 3900,
+    encode: 4715, default: 4715,
   },
   decoder_core: DECODER,
-  encoder_streams: { WRopeCursor: 975, aiter_encode_items: 1175, encode_rope_with: 1155, encode_rope: 5145, default: 5145 },
+  encoder_streams: { WRopeCursor: 975, aiter_encode_items: 1175, encode_rope_with: 1155, encode_rope: 5305, default: 5305 },
   decoder_streams: { iter_atoms: 1035, iter_docs: 1115 },
   decoder: { ...DECODER, 
-    decode_with: 260, iter_decode_with: 215, r_any: 4190, decode: 4445, iter_decode: 4405, default: 4445,
+    decode_with: 260, iter_decode_with: 215, r_any: 4280, decode: 4535, iter_decode: 4495, default: 4535,
     ...COMMON_DECODER },
   tags: TAGS,
   tag_16_COSE_Encrypt0: { tag_cose_encrypt0: 2220, rtag_cose_encrypt0: 1415, cose_encrypt0: 3280, cose_decrypt0: 5890 },
@@ -168,7 +168,7 @@ const FEATURES = {
   'date strings': ['toISOString', ['tag_dt_str', 'obj_types', ...ENCODES]],
   'epoch dates': ['getTime', ['tag_dt_epoch']],
   'dates without a time': ['Temporal', []],
-  'bignums and UUIDs': ['fromHex', []],
+  'bignums': ['fromHex', ['tag_bignum', ...ENCODES]],
   'half floats': ['setFloat16', ['w_f16']],
   'encoding by typeof': ['symbol:', ENCODES],
   'object traversal': ['Object.keys', ['w_map', 'w_map_list', 'tag_map', 'tag_text_map', 'w_untagged', 'tag_any', 'w_obj', 'obj_types', ...ENCODES]],
@@ -186,7 +186,7 @@ const TAG_FEATURES = {
 const RTAG_FEATURES = {
   'reading date strings': ['padEnd', ['rtag_dt_str', 'lut_basic', 'by_tag_common']],
   'reading epoch dates': ['Math.round', ['rtag_dt_epoch', 'lut_basic', 'by_tag_common']],
-  'reading bignums, UUIDs and base16': ['toHex', ['rtag_bignum', 'rtag_uuid', 'rtag_base16', 'lut_byte_encodings']],
+  'reading bignums, UUIDs and base16': ['toHex', ['rtag_bignum', 'rtag_uuid', 'rtag_base16', 'lut_basic', 'lut_byte_encodings', 'by_tag_common']],
   'giving base64': ['toBase64', ['rtag_base64url', 'rtag_base64', 'lut_byte_encodings']],
   'reading base64': ['fromBase64', ['rtag_base64url_text', 'rtag_base64_text', 'lut_byte_encodings']],
   'reading sets': ['new Set(', ['rtag_set', 'lut_basic', 'by_tag_common']],

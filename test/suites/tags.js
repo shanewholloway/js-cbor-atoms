@@ -11,6 +11,8 @@ import { encode, w_int, w_text, w_bytes, tag_any, w_map, w_array, w_tag, w_bighe
 import {
   Simple, cbor_cursor, decode, r_any, r_tag, r_text, r_bytes, r_end, scan, iter_decode, iter_decode_with, decode_with, r_any_std, as_obj,
 } from '../../src/decoder.js'
+import { aiter_encode_items, encode_rope } from '../../src/encoder_streams.js'
+import { iter_docs } from '../../src/decoder_streams.js'
 import { Tag, by_tag, by_tag_common, tag_dt_str, rtag_dt_str, tag_dt_epoch, rtag_dt_epoch, tag_bignum, rtag_bignum, tag_cbor, rtag_cbor, tag_uri, rtag_uri, tag_typed_array, rtag_typed_array, tag_self_describe, rtag_self_describe, tag_date_epoch, rtag_date_epoch, tag_date_str, rtag_date_str, tag_cbor_seq, rtag_cbor_seq, tag_set, rtag_set, tag_map, rtag_map, tag_text_map, rtag_text_map, tag_uuid, rtag_uuid, tag_base64url, rtag_base64url, tag_base64, rtag_base64, tag_base16, rtag_base16, tag_base64url_text, rtag_base64url_text, tag_base64_text, rtag_base64_text, lut_basic, lut_date, lut_byte_encodings, lut_typed_array } from '../../src/tags.js'
 
 const r_std = r_any_std, decode_std = u8 => decode_with(r_std, u8)
@@ -48,7 +50,7 @@ const NOT_BYTES = [undefined, null, 0, 1n, 'a', [], [new Uint8Array(1)], new Tag
 
 export const modules = {
   'encoder.js and decoder.js re-export what is for the tags of by_tag_common, as it is'() {
-    const common = ['dt_str', 'dt_epoch', 'uri', 'set', 'map', 'text_map', 'typed_array']
+    const common = ['dt_str', 'dt_epoch', 'bignum', 'uri', 'set', 'map', 'text_map', 'typed_array']
     for (const [m, names] of [
       [encoder, ['Tag', ...common.map(k => `tag_${k}`)]],
       [decoder, ['Tag', 'by_tag', 'by_tag_common', 'lut_basic', 'lut_typed_array', ...common.map(k => `rtag_${k}`)]],
@@ -196,20 +198,56 @@ export const date = with_temporal({
 //////////////////////////////////////////////////////
 // Bignums
 
-const with_bignums = [...lut_basic, [2, rtag_bignum], [3, rtag_bignum]]
 export const bignum = {
   'round trip of tagged values'() {
     for (const n of [2n ** 64n, 2n ** 64n + 0xffn, 2n ** 72n - 1n, 2n ** 200n, 2n ** 4000n + 1n])
       for (const v of [n, -1n - n]) {
-        assert.equal(read(w(tag_bignum, v), with_bignums), v)
+        assert.equal(read(w(tag_bignum, v)), v)
         assert.equal(read_known(w(tag_bignum, v), r_bytes, rtag_bignum), v)
       }
   },
-  'decode leaves the tag, which encode writes again as it was'() {
-    for (const [h, n] of [['c249010000000000000000', 2], ['c349010000000000000000', 3], ['c2420001', 2], ['c240', 2]]) {
+  async 'encode and decode give any BigInt again, also in what holds it, and in streams'() {
+    for (const n of [2n ** 64n - 1n, 2n ** 64n, 2n ** 64n + 1n, 2n ** 65n - 1n, 2n ** 70n, 2n ** 128n, 2n ** 8000n + 1n])
+      for (const v of [n, -n, -1n - n, -2n - n]) {
+        assert.equal(decode(encode(v)), v)
+        assert.equal(decode(encode(Object(v))), v)
+        const all = [[v, [v]], { a: v }, new Map([[v, v], [1, [v]]]), new Set([v, 1]), new Map([[v, new Set([v])]])]
+        assert.expect(decode(encode(all)), all)
+        assert.bytes(cat(...encode_rope(all)), assert.hex(encode(all)))
+        assert.expect([...iter_decode(cat(encode(v), encode(all)))], [v, all])
+        const chunks = await Array.fromAsync(aiter_encode_items(encode.enc, [v, all]))
+        assert.expect(await Array.fromAsync(iter_docs(r_any, chunks)), [v, all])
+      }
+  },
+  'decode gives a BigInt also for a small one, which encode writes without the tag'() {
+    for (const [h, want, again] of [['c240', 0n, '00'], ['c340', -1n, '20'], ['c24101', 1n, '01'], ['c3420001', -2n, '21'],
+      ['c24a00010000000000000000', 2n ** 64n, 'c249010000000000000000'], ['c249000000000000000001', 1n, '01'],
+      ['c25f41014100ff', 256n, '190100'], ['c348ffffffffffffffff', -(2n ** 64n), '3bffffffffffffffff']]) {
       const v = decode(from_hex(h))
-      assert.ok(v instanceof Tag && !('error' in v) && n === v.tag && v.body instanceof Uint8Array)
-      assert.equal(typeof rtag_bignum(v.body, v.tag), 'bigint')
+      assert.equal(v, want)
+      assert.bytes(encode(v), again)
+    }
+  },
+  'bad content stays a Tag with an error, and a nested tag one without, which encode writes again'() {
+    for (const n of [2, 3]) {
+      for (const item of [5, utf8_text('01'), array(hex_bytes('01')), map(), w(w_bighead, 0, 2n ** 63n), 'f6']) {
+        const u8 = tag(n, 'string' === typeof item ? from_hex(item) : item), v = decode(u8)
+        assert.ok(v instanceof Tag && n === v.tag && v.error instanceof TypeError)
+        assert.bytes(encode(v), assert.hex(u8))
+        assert.throws(() => decode(u8, strict), TypeError)
+      }
+      for (const item of [tag(2, hex_bytes('010000000000000000')), tag(64, hex_bytes('01')), tag(7, hex_bytes('01'))]) {
+        const v = decode(tag(n, item), strict)
+        assert.ok(v instanceof Tag && n === v.tag && !('error' in v))
+      }
+    }
+    assert.expect(decode(from_hex('c1c249010000000000000000')), new Tag(1, 2n ** 64n)) // tag 1 does not allow it
+  },
+  'decode leaves them as they are without their decoders'() {
+    const own = by_tag(lut_basic.filter(([n]) => n !== 2 && n !== 3), lut_typed_array)
+    for (const h of ['c249010000000000000000', 'c3420001', 'c240']) {
+      const v = decode(from_hex(h), { tag: own })
+      assert.ok(v instanceof Tag && !('error' in v) && v.body instanceof Uint8Array)
       assert.bytes(encode(v), h)
     }
   },
@@ -943,7 +981,7 @@ const REENCODED_VALUES = {
   'e5': 'e5', 'f8ff': 'f8ff', 'c6e5': 'c6e5', 'd90102e5': 'd90102e5', 'd9010281e5': 'd9010281e5', 'd90113a16161f8ff': 'a16161f8ff', 'a1e5f8ff': 'a1e5f8ff', 'a2e500e501': 'a2e500e501', 'c1f820': 'c1f820',
   'c06161': 'c06161', 'c6f6': 'c6f6', 'd84143010203': 'd84143010203', 'd9010301': 'd9010301', 'd54101': 'd54101', 'dbffffffffffffffff8140': 'dbffffffffffffffff8140',
   'c249010000000000000000': 'c249010000000000000000', 'd90113a16161d90113a1616201': 'a16161a1616201', 'd84842ff01': 'd84842ff01',
-  'c100': 'c0' + EPOCH, 'c6c100': 'c6c0' + EPOCH, 'c24101': 'c24101', 'd8404101': '4101',
+  'c100': 'c0' + EPOCH, 'c6c100': 'c6c0' + EPOCH, 'c24101': '01', 'c6c24101': 'c601', 'c34a00010000000000000000': 'c349010000000000000000', 'd8404101': '4101',
   'd901028101': 'd901028101', 'd90103a10102': 'a10102', 'd90102d901028101': 'd90102d901028101', 'c6d9010280': 'c6d9010280',
   // directly in a tag that stays, 275 is lost, as 259 is
   'd9d9f7d90113a1616101': 'd9d9f7a1616101', 'd9d9f7c6d90113a0': 'd9d9f7c6a0', 'd90103d90113a0': 'd90103a0',   'c6d90113a1616101': 'c6a1616101', 'c6d90103a1616101': 'c6a1616101', 'c681d90113a1616101': 'c681a1616101', 'd90113d90113a0': 'd90113a0',
@@ -1050,11 +1088,11 @@ export const reencode = {
 
 const TYPED_TAGS = [64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 77, 78, 79, 80, 81, 82, 84, 85, 86]
 export const common = {
-  'lut_basic and lut_typed_array have every tag but 2, 3, 24, 37, 63, 76, 83, 87, and those of lut_date and lut_byte_encodings'() {
-    assert.equal(Object.keys(lut_common).join(), [0, 1, 32, ...TYPED_TAGS, 258, 259, 275].join())
+  'lut_basic and lut_typed_array have every tag but 24, 37, 63, 76, 83, 87, and those of lut_date and lut_byte_encodings'() {
+    assert.equal(Object.keys(lut_common).join(), [0, 1, 2, 3, 32, ...TYPED_TAGS, 258, 259, 275].join())
     assert.equal(lut_date.map(([n]) => n).join(), '100,1004')
     assert.equal(lut_byte_encodings.map(([n]) => n).join(), '21,22,23,33,34')
-    for (const n of [2, 3, 21, 22, 23, 24, 33, 34, 37, 63, 100, 1004]) assert.expect(by_tag_common(new Tag(n, 0)), new Tag(n, 0))
+    for (const n of [21, 22, 23, 24, 33, 34, 37, 63, 100, 1004]) assert.expect(by_tag_common(new Tag(n, 0)), new Tag(n, 0))
   },
   'converts what encode writes with a tag'() {
     const [d, u, f] = read(encode([new Date(1500), new URL('http://a.example/b'), Float64Array.of(1.5)]))
@@ -1089,9 +1127,9 @@ export const common = {
       tag(0, text_(utf8_text('1970-01-01T'), utf8_text('00:00:00Z'))), tag(2, bytes_(hex_bytes('01'), hex_bytes('00'))),
       tag(32, text_(utf8_text('http://a.example/'))), tag(64, bytes_(hex_bytes('01'))),
     ]
-    assert.expect(items.map(u8 => String(read(u8, [...with_bignums, ...lut_typed_array]))), [String(new Date(0)), '256', 'http://a.example/', '1'])
+    assert.expect(items.map(u8 => String(read(u8))), [String(new Date(0)), '256', 'http://a.example/', '1'])
     assert.throws(() => r_chunks.with({ ...strict, tag: by_tag_common })(cbor_cursor(items[0])), TypeError)
     for (const u8 of [items[1], items[3], tag(24, bytes_(hex_bytes('01')))])
-      assert.throws(() => r_chunks.with({ ...strict, tag: by_tag(with_bignums, lut_typed_array, [[24, rtag_cbor]]) })(cbor_cursor(u8)), TypeError)
+      assert.throws(() => r_chunks.with({ ...strict, tag: by_tag(lut_basic, lut_typed_array, [[24, rtag_cbor]]) })(cbor_cursor(u8)), TypeError)
   },
 }
