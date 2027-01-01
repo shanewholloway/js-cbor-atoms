@@ -112,6 +112,8 @@ such as `Array.prototype.flat`, are not listed, and count as time of their calle
 
 ## Reading the results
 
+- The table at the top says when it ran, on what machine, and with which versions. Of a CPU, cores, speed and cache come from
+  `lscpu`, so they are missing on a Mac.
 - A bar is the median time of one call, for the whole data set, in microseconds (μs): shorter is better.
 - Click a row to compare with it: it becomes 1.0x, and all others in that table multiples of it, so 2.0x takes twice as long, or is
   twice as large. Click it again for the numbers themselves. A column where that row has no number stays as it is.

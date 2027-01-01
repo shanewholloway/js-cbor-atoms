@@ -220,6 +220,8 @@ a { color: inherit; text-decoration-color: var(--axis); text-underline-offset: 3
 .key s { display: inline-block; height: 14px; border-left: 1.5px dashed var(--soft); margin-right: 8px; vertical-align: middle }
 .wide { overflow-x: auto } table { border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; color: var(--ink) }
 td, th { padding: 3px 10px; border-bottom: 1px solid var(--line); text-align: right } tr > th:first-child { text-align: left; font-weight: 400; white-space: nowrap }
+.about { margin: 16px 0; font-size: 14px } .about td { text-align: left; overflow-wrap: anywhere } .about tr > th { color: var(--soft); vertical-align: top; padding-left: 0 }
+@media (min-width: 1100px) { .about { float: right; width: 45%; margin: 0 0 16px 32px } .bar { clear: both } }
 .support td { text-align: center } .support th span { writing-mode: vertical-rl; font-weight: 400 }
 .support .wr { background: color-mix(in srgb, var(--ours) 40%, transparent) } .support .w, .support .r { background: color-mix(in srgb, var(--ours) 15%, transparent) }
 @media (max-width: 700px) { section { overflow-x: auto } .graph { font-size: 11px; min-width: 680px } }
@@ -342,6 +344,35 @@ function client(HINT) {
   go(location.hash)
 }
 
+/** When, on what and with what it ran. Older results don't have all of it: a row without a value is left out. */
+function about_table({date, ended, quick, machine, release, versions, runtimes}) {
+  let {cpu, cores, threads, max_mhz, l3, memory, free, os, cpus, load} = machine
+  const time = iso => `${iso.slice(0, 16).replace('T', ' ')} UTC`, gib = n => `${(n / 2**30).toFixed(1)} GiB`
+  const some = (...parts) => parts.filter(Boolean).join(', ')
+  if (release) versions = {...versions, 'cbor-atoms': `${release} (${versions['cbor-atoms']})`} // older results have only the commit
+  let rows = {
+    Started: time(date),
+    Ended: ended && `${time(ended)}, after ${Math.round((Date.parse(ended) - Date.parse(date)) / 60_000) || 'less than 1'} min`,
+    Mode: quick ? 'quick, so only rough' : 'full',
+    CPU: cpu,
+    Cores: some(cores && `${cores} cores`, threads && `${threads} threads`, max_mhz && `up to ${(max_mhz / 1000).toFixed(1)} GHz`, l3 && `${l3} of L3 cache`),
+    'Ran on': cpus && `only CPUs ${cpus}`,
+    Memory: memory && `${gib(memory)}, with ${gib(free)} free at the start`,
+    System: os,
+    'Load average': `${load.toFixed(1)} at the start`,
+    Runtimes: Object.entries(runtimes).map(([name, {version, libs}]) => {
+      let native = Object.keys(libs).filter(lib => libs[lib].native)
+      return `${name} ${version ?? ''}${native.length ? `, with native code in ${native.join(', ')}` : ''}`
+    }).join('; '),
+    // scripts/release.mjs finds the commit of cbor-atoms in this text
+    Libraries: Object.entries(versions).map(([name, v]) => `${name} ${v}`).join(', '),
+  }
+  return `<table class="about">
+${Object.entries(rows).filter(([, v]) => v).map(([name, v]) => `<tr><th scope="row">${name}</th><td>${esc(v)}</td></tr>`).join('\n')}
+</table>
+<p class="meta">Written by <code>run.js</code>: see README.md for how to read this.</p>`
+}
+
 /** Only the rows that libs/index.js has, as older results have others, and the runtimes in order. */
 function current(results) {
   const known = o => o && Object.fromEntries(Object.entries(o).filter(([name]) => LIBS[name]))
@@ -357,20 +388,13 @@ function current(results) {
  */
 export function report(results) {
   results = current(results)
-  let {date, quick, machine, release, versions, libs, sets, runtimes, sizes, code} = results, names = Object.keys(runtimes)
-  if (release) versions = {...versions, 'cbor-atoms': `${release} (${versions['cbor-atoms']})`} // older results have only the commit
+  let {quick, libs, sets, runtimes, sizes, code} = results, names = Object.keys(runtimes)
   let sections = sets.map(set => [set, set_section(set, libs, runtimes, code)]).filter(([, html]) => html)
   let size = size_section(sizes, code), support = support_section(names[0], libs, runtimes[names[0]].libs)
   const links = ids => ids.map(id => `<a href="#${esc(id)}">${esc(id)}</a>`).join('')
 
   let doc = `<h1>cbor-atoms benchmarks</h1>
-<p>${date.slice(0, 16).replace('T', ' ')} UTC, ${quick ? 'in <b>quick</b> mode, so only rough' : 'in full mode'}. ${esc(machine.cpu)}; ${esc(machine.os)}; ` +
-`${machine.cpus ? `only on CPUs ${esc(machine.cpus)}; ` : ''}load average ${machine.load.toFixed(1)} at the start.</p>
-<p class="meta">${Object.entries(versions).map(([name, v]) => esc(`${name} ${v}`)).join(', ')}. Written by <code>run.js</code>: see README.md for how to read this.</p>
-<p class="meta">${Object.entries(runtimes).map(([name, {version, libs}]) => {
-    let native = Object.keys(libs).filter(lib => libs[lib].native)
-    return esc(`${name} ${version ?? ''}${native.length ? `, with native code in ${native.join(', ')}` : ''}`)
-  }).join('; ')}.</p>
+${about_table(results)}
 <div class="key">${[['time', 'time'], ['code', 'size of code'], ['output', 'size of output']].map(([kind, title]) =>
   `<span class="${kind}"><b>${title}</b> <i class="ours"></i>cbor-atoms <i></i>others</span>`).join('\n')}
 <span><s></s>the row that you clicked</span>

@@ -50,14 +50,24 @@ a { color: inherit; text-decoration-color: var(--axis); text-underline-offset: 3
 .key s { display: inline-block; height: 14px; border-left: 1.5px dashed var(--soft); margin-right: 8px; vertical-align: middle }
 .wide { overflow-x: auto } table { border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; color: var(--ink) }
 td, th { padding: 3px 10px; border-bottom: 1px solid var(--line); text-align: right } tr > th:first-child { text-align: left; font-weight: 400; white-space: nowrap }
+.about { margin: 16px 0; font-size: 14px } .about td { text-align: left; overflow-wrap: anywhere } .about tr > th { color: var(--soft); vertical-align: top; padding-left: 0 }
+@media (min-width: 1100px) { .about { float: right; width: 45%; margin: 0 0 16px 32px } .bar { clear: both } }
 .support td { text-align: center } .support th span { writing-mode: vertical-rl; font-weight: 400 }
 .support .wr { background: color-mix(in srgb, var(--ours) 40%, transparent) } .support .w, .support .r { background: color-mix(in srgb, var(--ours) 15%, transparent) }
 @media (max-width: 700px) { section { overflow-x: auto } .graph { font-size: 11px; min-width: 680px } }
 </style>
 <main><h1>cbor-atoms benchmarks</h1>
-<p>2027-01-01 20:45 UTC, in full mode. 11th Gen Intel(R) Core(TM) i5-1135G7 @ 2.40GHz; Linux 7.3.9-76070309-generic x64; only on CPUs 2,3; load average 0.7 at the start.</p>
-<p class="meta">cbor-atoms 0.0.5 (0bbacd4), @jsonjoy.com/json-pack 18.30.0, cbor 11.0.1, cbor-codec 0.9.8, cbor-js 0.1.0, cbor-x 1.6.12, cbor2 2.4.2, cborg 7.0.2, tinybench 6.2.6. Written by <code>run.js</code>: see README.md for how to read this.</p>
-<p class="meta">node 26.15.1, with native code in cbor-x; deno 2.9.9, with native code in cbor-x; bun 1.5.0, with native code in cbor-x.</p>
+<table class="about">
+<tr><th scope="row">Started</th><td>2027-01-01 20:45 UTC</td></tr>
+<tr><th scope="row">Mode</th><td>full</td></tr>
+<tr><th scope="row">CPU</th><td>11th Gen Intel(R) Core(TM) i5-1135G7 @ 2.40GHz</td></tr>
+<tr><th scope="row">Ran on</th><td>only CPUs 2,3</td></tr>
+<tr><th scope="row">System</th><td>Linux 7.3.9-76070309-generic x64</td></tr>
+<tr><th scope="row">Load average</th><td>0.7 at the start</td></tr>
+<tr><th scope="row">Runtimes</th><td>node 26.15.1, with native code in cbor-x; deno 2.9.9, with native code in cbor-x; bun 1.5.0, with native code in cbor-x</td></tr>
+<tr><th scope="row">Libraries</th><td>cbor-atoms 0.0.5 (0bbacd4), @jsonjoy.com/json-pack 18.30.0, cbor 11.0.1, cbor-codec 0.9.8, cbor-js 0.1.0, cbor-x 1.6.12, cbor2 2.4.2, cborg 7.0.2, tinybench 6.2.6</td></tr>
+</table>
+<p class="meta">Written by <code>run.js</code>: see README.md for how to read this.</p>
 <div class="key"><span class="time"><b>time</b> <i class="ours"></i>cbor-atoms <i></i>others</span>
 <span class="code"><b>size of code</b> <i class="ours"></i>cbor-atoms <i></i>others</span>
 <span class="output"><b>size of output</b> <i class="ours"></i>cbor-atoms <i></i>others</span>

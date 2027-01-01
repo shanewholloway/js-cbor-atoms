@@ -8,6 +8,8 @@ import { LIBS, QUICK, without_paths } from './libs/index.js'
 import { SETS, QUICK_SETS } from './data.js'
 import { report, size_failures } from './report.js'
 
+const date = new Date().toISOString() // before the sizes, which take a while
+
 const RUNTIMES = {
   node: ['node'],
   bun: ['bun'],
@@ -58,9 +60,19 @@ for (let [name, error] of size_failures(sizes, code)) {
   process.exitCode = 1
 }
 
+/** More about the CPU than node knows, from `lscpu`: nothing where there is none, as on a Mac. */
+function cpu_details() {
+  const lscpu = (...args) => execFileSync('lscpu', args, {encoding: 'utf8', env: {...process.env, LC_ALL: 'C'}})
+  try {
+    let text = lscpu(), cores = lscpu('-p=CORE,SOCKET').split('\n').filter(line => /^\d/.test(line))
+    return {cores: new Set(cores).size, max_mhz: +/^CPU max MHz: +([\d.]+)/m.exec(text)?.[1] || undefined, l3: /^L3 cache: +([^(\n]*\w)/m.exec(text)?.[1]}
+  } catch { return {} }
+}
+
 const results = {
-  date: new Date().toISOString(), quick: opt.quick,
-  machine: {cpu: os.cpus()[0].model, os: `${os.type()} ${os.release()} ${os.arch()}`, load: os.loadavg()[0], cpus: opt.cpus},
+  date, quick: opt.quick,
+  machine: {cpu: os.cpus()[0].model, threads: os.cpus().length, ...cpu_details(), memory: os.totalmem(), free: os.freemem(),
+    os: `${os.type()} ${os.release()} ${os.arch()}`, load: os.loadavg()[0], cpus: opt.cpus},
   release: version_of('cbor-atoms'), // that the commit in `versions` is of, or comes after
   versions: {
     'cbor-atoms': process.env.CBOR_ATOMS_VERSION // from docker.js, as its image has no git
@@ -113,6 +125,8 @@ for (let runtime of runtimes) {
       }
     }
 }
+
+results.ended = new Date().toISOString()
 
 const out = new URL(`${opt.out}/`, import.meta.url)
 mkdirSync(out, {recursive: true})
