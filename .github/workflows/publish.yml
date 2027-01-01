@@ -1,0 +1,56 @@
+# Stages the package on npm, for each version tag. It becomes public once a maintainer approves it there, with 2FA.
+# npm trusts this workflow by its file name and the environment `npm`, so there is no token: site/README.md says how
+# to set that up. To try again after a failure, run the failed jobs again on GitHub.
+name: Publish
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  # All that runs code of ours, or of what we install, is in this job, which can't publish
+  pack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      node: ${{ steps.pack.outputs.node }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@v5
+      - name: The tag is the version in package.json
+        run: test "$GITHUB_REF_NAME" = "v$(jq -r .version package.json)"
+      - run: mise run deps
+      - id: pack
+        run: |
+          mise x -- npm pack
+          mise x -- node scripts/test-pack.mjs cbor-atoms-*.tgz "$RUNNER_TEMP/project"
+          echo "node=$(mise x -- node -p process.versions.node)" >> "$GITHUB_OUTPUT"
+      - run: mise run --jobs=1 test:all # one at a time, as the slow tests have a time limit
+      - uses: actions/upload-artifact@v7
+        with:
+          name: package
+          path: cbor-atoms-*.tgz
+          if-no-files-found: error
+
+  npm:
+    needs: pack
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      id-token: write # shows npm that this workflow is ours
+    environment:
+      name: npm
+      url: https://www.npmjs.com/package/cbor-atoms
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: package
+      - uses: actions/setup-node@v7 # with the npm of mise.toml, as older ones can't stage
+        with:
+          node-version: ${{ needs.pack.outputs.node }}
+      - run: npm stage publish ./cbor-atoms-*.tgz

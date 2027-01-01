@@ -1,7 +1,8 @@
 // Releases the library, in two parts with a look at the pages between them. site/README.md says how to use it.
 //
 // `node scripts/release.mjs prep 0.1.0 [--no-bench]` gets everything ready on this machine, as commits to main.
-// `node scripts/release.mjs publish` makes it public: main, npm, the tag, which deploys the site, and the release on GitHub.
+// `node scripts/release.mjs publish` makes it public: main, then the tag, from which GitHub
+// stages the package on npm and deploys the site, and the release on GitHub.
 //
 // Either can be run again after a failure, and goes on from there: what is done already is skipped.
 import { execFileSync, spawnSync } from 'node:child_process'
@@ -11,7 +12,6 @@ import { join, resolve } from 'node:path'
 import { createInterface } from 'node:readline/promises'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { parseArgs } from 'node:util'
-import { pack, smoke } from './test-pack.mjs'
 
 const SITE = 'https://shanewholloway.github.io/js-cbor-atoms/'
 const BOX = 'hsvr-1' // runs the benchmarks; always the same, so that releases can be compared
@@ -28,7 +28,7 @@ const output = (cmd, ...args) => execFileSync(cmd, args, {cwd: root, encoding: '
 const git = (...args) => output('git', ...args)
 /** Whether a program succeeds, without what it prints. */
 const succeeds = (cmd, ...args) => 0 === spawnSync(cmd, args, {cwd: root, stdio: 'ignore'}).status
-/** Runs a program in this terminal, so that it can ask things, as npm does for a login. Throws if it fails. */
+/** Runs a program in this terminal, so that it can ask things, as git may for a key. Throws if it fails. */
 function run(cmd, ...args) {
   let {status, error} = spawnSync(cmd, args, {cwd: root, stdio: 'inherit'})
   if (error || status) fail(`failed: ${cmd} ${args.join(' ')}${error ? `: ${error.message}` : ''}`)
@@ -84,10 +84,6 @@ function check_checkout() {
   if (!succeeds('git', 'merge-base', '--is-ancestor', 'FETCH_HEAD', 'HEAD')) fail('main on GitHub has commits that are not here')
 }
 
-function check_npm_login() {
-  if (!succeeds('npm', 'whoami')) fail('not logged in to npm: run `npm login`')
-}
-
 function check_github_login() {
   if (!succeeds('gh', 'auth', 'status', '--hostname', 'github.com')) fail('not logged in to GitHub: run `gh auth login`')
 }
@@ -100,7 +96,6 @@ function prep(version, no_bench) {
   check_checkout()
   if (has_tag(`v${version}`)) fail(`the tag v${version} exists already`)
   notes_of(version, 'HEAD')
-  check_npm_login()
   check_github_login()
 
   step('Version and sizes')
@@ -159,7 +154,6 @@ async function publish() {
   if (succeeds('gh', 'release', 'view', tag)) return console.log(`${version} is released already`)
   if (on_npm && !tagged) fail(`npm has ${version}, but there is no tag ${tag}: make it, on the commit that was published`)
   if (!on_npm) {
-    check_npm_login()
     let latest = versions.sort(compare_loosely).at(-1)
     if (compare(version, latest) <= 0) fail(`npm has ${latest} already`)
   }
@@ -169,39 +163,46 @@ ${git('log', '-1', '--format=%h %s', sha)}
 
 ${notes}
 
-To do: ${[!on_npm && 'push main, publish to npm', !on_github && `push ${tag}, which deploys the site`, 'make the release on GitHub'].filter(Boolean).join('; ')}`)
+To do: ${[!on_github && `push ${on_npm ? '' : 'main and '}${tag}, which deploys the site`, !on_npm && 'publish to npm, which you approve there', 'make the release on GitHub'].filter(Boolean).join('; ')}`)
   if (!on_npm && !bench_is_current()) console.log('Note: src/ has changed since the benchmarks on the site')
   let ask = createInterface({input: process.stdin, output: process.stdout})
   let answer = await ask.question(`\nRelease ${version}? It can't be undone. [y/N] `)
   ask.close()
   if ('y' !== answer.trim().toLowerCase()) return console.log('Nothing was done')
 
-  if (!on_npm) {
-    step('Push main, and wait for its tests on GitHub')
-    if (!succeeds('git', 'merge-base', '--is-ancestor', sha, 'FETCH_HEAD')) run('git', 'push', 'origin', `${sha}:refs/heads/main`)
-    await workflow('test.yml', sha, 'main')
-
-    step('Publish to npm')
-    let tmp = mkdtempSync(join(tmpdir(), 'cbor-atoms-release-'))
-    try {
-      let tgz = pack(tmp, sha)
-      smoke(tgz, join(tmp, 'project'))
-      if (!tagged) run('git', 'tag', '-a', tag, '-m', version, sha) // first, so that a second try is for the same commit
-      run('npm', 'publish', tgz) // the file that was just tried
-    } finally { rmSync(tmp, {recursive: true}) }
-    await until(`npm does not show ${version}`, 10, () => npm_versions().includes(version))
+  if (!on_github) {
+    if (!on_npm) {
+      step('Push main, and wait for its tests on GitHub')
+      if (!succeeds('git', 'merge-base', '--is-ancestor', sha, 'FETCH_HEAD')) run('git', 'push', 'origin', `${sha}:refs/heads/main`)
+      await workflow('test.yml', sha, 'main')
+    }
+    step(`Push ${tag}`)
+    if (!tagged) run('git', 'tag', '-a', tag, '-m', version, sha)
+    run('git', 'push', 'origin', `refs/tags/${tag}`)
   }
 
-  step(`Push ${tag}, and wait for the site`)
-  if (!on_github) run('git', 'push', 'origin', `refs/tags/${tag}`)
+  if (!on_npm) {
+    step('Wait until GitHub has staged the package on npm')
+    await workflow('publish.yml', sha, tag)
+    console.log(`\nNow approve ${version}, under Staged Packages: https://www.npmjs.com/package/cbor-atoms
+This goes on by itself once it is public. You can also stop here, and run \`mise run release\` again later.`)
+    await until(`npm does not show ${version}`, 60, () => npm_versions().includes(version))
+  }
+
+  step('Wait for the site')
   await workflow('pages.yml', sha, tag)
   await until(`${SITE} does not show ${version}`, 10, async () => {
     let res = await fetch(`${SITE}?${Date.now()}`).catch(() => null) // the query is for caches
     return res?.ok && (await res.text()).includes(`cbor-atoms ${version},`)
   })
 
-  step('Release on GitHub')
-  execFileSync('gh', ['release', 'create', tag, '--verify-tag', `--title=${tag}`, '--notes-file=-'], {cwd: root, input: notes, stdio: ['pipe', 'inherit', 'inherit']})
+  step('Release on GitHub, with the package as npm has it')
+  let tmp = mkdtempSync(join(tmpdir(), 'cbor-atoms-release-'))
+  try {
+    output('npm', 'pack', `cbor-atoms@${version}`, '--prefer-online', '--pack-destination', tmp)
+    execFileSync('gh', ['release', 'create', tag, join(tmp, `cbor-atoms-${version}.tgz`), '--verify-tag', `--title=${tag}`, '--notes-file=-'],
+      {cwd: root, input: notes, stdio: ['pipe', 'inherit', 'inherit']})
+  } finally { rmSync(tmp, {recursive: true}) }
   console.log(`
 ${version} is released. Try Run in an example, and Bundled size: ${SITE}examples.html`)
 }

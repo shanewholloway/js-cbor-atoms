@@ -196,11 +196,11 @@ run = "bun site/check.mjs"
 [tasks."release:prep"]
 description = "Get a release ready, as commits on this machine, given its version: checks, sizes, tests and benchmarks; --no-bench"
 depends = ["deps"]
-raw = true # npm and git may ask something
+raw = true # git may ask something
 run = "node scripts/release.mjs prep"
 
 [tasks.release]
-description = "Make the release public, after asking: push main, publish to npm, push the tag, and make the release on GitHub"
+description = "Make the release public, after asking: push main and the tag, which GitHub publishes to npm and the site, and make the release on GitHub"
 depends = ["deps"]
 raw = true
 run = "node scripts/release.mjs publish"

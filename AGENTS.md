@@ -35,8 +35,8 @@
 ### Releases
 
 - Before a release, and when asked to update the website, go through "For each release"
-  in site/README.md. The user runs `mise run release`, which publishes to npm, and
-  pushes `main` and the tag.
+  in site/README.md. The user runs `mise run release`, which pushes `main` and the
+  tag, and approves the version on npm.
 
 ### Background workers
 

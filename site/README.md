@@ -88,7 +88,7 @@ First, by hand, and committed:
 Then get it ready, which commits to `main` on this machine, and makes nothing public:
 
 ```sh
-npm login; gh auth login         # unless you are logged in
+gh auth login                    # unless you are logged in
 mise run release:prep 0.0.6
 ```
 
@@ -107,15 +107,29 @@ mise run release
 In this order, it:
 
 1. Pushes `main`, and waits for its tests on GitHub, as a version on npm can't be replaced. The links to the docs go to `main` too.
-2. Packs that commit, tries the package, and publishes that file to npm. This comes before the site, as the recipe with the CDN loads that version,
-   and fails until it is there. All else on the site uses its own copy of the library.
-3. Pushes the tag, which deploys the site, and waits until the footer has the new version.
-4. Makes the release on GitHub.
+2. Pushes the tag. That deploys the site, and `.github/workflows/publish.yml` tests, packs and stages the package on npm.
+3. Asks you to approve the version on npmjs.com, with 2FA, and waits until it is public. Until then, the recipe with the CDN fails, as
+   it loads that version. All else on the site uses its own copy of the library.
+4. Waits until the footer of the site has the new version.
+5. Makes the release on GitHub, with the package attached, so that it can be installed by its URL too.
 
-If something fails, fix that and run the same command again: both skip what is done. `release` makes the tag just before it publishes, and then
-always goes on with that commit. To publish another one, if npm doesn't have the version yet, delete the tag first: `git tag -d v0.0.6`.
+If something fails, run the failed jobs again on GitHub, or fix what is wrong here, and then run the same command again: both skip what is done.
+Once there is a tag, `release` always goes on with its commit. If that commit is at fault, and not on npm yet, reject it there if it
+was staged, delete the tag here and on GitHub, and start again: `git tag -d v0.0.6; git push origin :v0.0.6`.
 
 - [ ] Open the site. Try **Run** in an example, and **Bundled size**.
+
+Set this up once, before the first release by `publish.yml`:
+
+1. On GitHub, Settings, Environments: make `npm`, and allow only tags `v*`, as for `github-pages`.
+2. On npm, let that workflow stage versions, but not publish them. If it isn't used within 2 days, this expires, so do it just before a release:
+
+   ```sh
+   npm trust github cbor-atoms --file publish.yml --repo shanewholloway/js-cbor-atoms --env npm --allow-stage-publish
+   ```
+
+3. After the first release that works, on npmjs.com, in the settings of the package, Publishing access: **Require two-factor authentication
+   and disallow tokens**.
 
 Now and then, not for each release:
 
