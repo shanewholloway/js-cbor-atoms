@@ -25,9 +25,9 @@ Of each module on its own, without what it imports.
 | `elements/diag_core`       |   1132 B |   1288 B |   1275 B |   2467 B |   4938 B |
 | `elements/hex`             |   2273 B |   2559 B |   2564 B |   5749 B |   9247 B |
 | `elements/hex_core`        |   1410 B |   1597 B |   1590 B |   3267 B |   5541 B |
-| `elements/table`           |   1220 B |   1428 B |   1421 B |   3019 B |   4936 B |
-| `elements/table_core`      |   1216 B |   1399 B |   1398 B |   2953 B |   5085 B |
-| `elements/edit`            |   4708 B |   5172 B |   5251 B |  14402 B |  25705 B |
+| `elements/table`           |   1764 B |   2019 B |   2026 B |   4646 B |   7477 B |
+| `elements/table_core`      |   1241 B |   1423 B |   1425 B |   2984 B |   5291 B |
+| `elements/edit`            |   3879 B |   4258 B |   4313 B |  11313 B |  20875 B |
 | `elements/details`         |    921 B |   1105 B |   1086 B |   2105 B |   3917 B |
 | `elements/input`           |    477 B |    563 B |    552 B |   1141 B |   2138 B |
 | `elements/input_core`      |   1218 B |   1435 B |   1427 B |   3033 B |   4955 B |
@@ -39,7 +39,8 @@ Of each module on its own, without what it imports.
 | `elements/near`            |    154 B |    185 B |    198 B |    256 B |    893 B |
 | `elements/core`            |   1618 B |   1866 B |   1875 B |   4289 B |   8562 B |
 | `elements/linked`          |    733 B |    862 B |    853 B |   1856 B |   5318 B |
-| `elements/save`            |    604 B |    742 B |    741 B |   1270 B |   2208 B |
+| `elements/save`            |    611 B |    750 B |    750 B |   1286 B |   2227 B |
+| `elements/help`            |   1264 B |   1504 B |   1503 B |   3242 B |   6175 B |
 | `elements/scan_rows`       |   2320 B |   2509 B |   2521 B |   4910 B |  10863 B |
-| `elements/edit_ops`        |   2303 B |   2476 B |   2497 B |   5101 B |  13049 B |
+| `elements/edit_ops`        |   2314 B |   2482 B |   2506 B |   5107 B |  13169 B |
 | `elements/bytes_text`      |    444 B |    503 B |    496 B |    772 B |   2084 B |

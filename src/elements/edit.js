@@ -1,10 +1,12 @@
 import { offset } from './bytes_text.js'
 import { h, set_text } from './core.js'
 import { add, change, remove, splice, text_of, twin_of } from './edit_ops.js'
+import { button_of, line_of, terms_of } from './help.js'
 import { describe, path_of } from './scan_rows.js'
 import { Table } from './table.js'
 
 /** @import { CBOR_Place } from './linker.js' */
+/** @import { HelpItem } from './help.js' */
 /** @import { ScanRow, ScanRows } from './scan_rows.js' */
 /** @import { Change, Piece } from './edit_ops.js' */
 
@@ -13,26 +15,22 @@ import { Table } from './table.js'
 /** @param {ScanRow | undefined} row */
 const _place_of = row => row ? {i0: row.i0, end: !!row.start} : null
 
-/** @type {(text: string, title: string, onclick: (ev: MouseEvent) => void, name?: string) => HTMLButtonElement} */
-const _button = (text, title, onclick, name = text) => h('button', {type: 'button', textContent: text, title, ariaLabel: name, onclick})
 /** One that is off stays where the focus is, so never `disabled`. @type {(button: HTMLElement, is_on: unknown) => void} */
 const _set_on = (button, is_on) => { button.ariaDisabled = is_on ? null : 'true' }
 
-/** What a field takes, for the help, and the kind whose color that has. @type {[string, string, string?][]} */
+/** What a field takes. @type {HelpItem[]} */
 const SYNTAX = [
   ['12, -5', 'integer', 'uint'], ['2.0, 1e3, NaN', 'float', 'float'], ['"text"', 'text', 'text'], ['h\'01ff\'', 'bytes', 'bytes'],
   ['true, false, null, undefined, simple(99)', 'simple values', 'simple'], ['[], {}', 'empty array or map', 'array'],
   ['tag(1)', 'puts the value in a tag, or changes a tag\'s number. An empty field on a tag removes only the tag', 'tag'],
   ['hex: 8101', 'any one item, by its bytes'], ['raw: ff', 'any bytes, unchecked'],
 ]
-/** @type {[string, string][]} */
+/** Besides those of the table. @type {HelpItem[]} */
 const KEYS = [
-  ['↑ ↓', 'step'], ['←', 'to the container'], ['Enter, F2', 'edit'], ['Ctrl+Enter, Cmd+Enter, Insert', 'add below'],
+  ['Enter, F2', 'edit'], ['Ctrl+Enter, Cmd+Enter, Insert', 'add below'],
   ['Shift with those, or with +', 'add after all of an array or map, not in it'], ['Delete, Backspace', 'delete'],
   ['Ctrl+Z, Cmd+Z', 'undo'], ['Ctrl+Shift+Z, Cmd+Shift+Z, Ctrl+Y', 'redo'],
 ]
-/** @param {[string, string, string?][]} list */
-const _list = list => h('dl', null, ...list.flatMap(([term, what, kind]) => [h('dt', {className: kind ? `k-${kind}` : '', textContent: term}), h('dd', {textContent: what})]))
 
 const PRESS = ['pointerdown', 'pointercancel']
 
@@ -46,41 +44,26 @@ const _reveal = el => el.scrollIntoView({block: 'nearest', inline: 'nearest'})
 export class Edit extends Table {
   // On its styles:
   // - `.editing .value` is also for when that column is hidden
-  // - `#edit` and `.tools` are at the edge of what is seen of the table, as `#box` does not scroll; the first on the header, the others
-  //   on their row. They hide what is below them
+  // - `.tools` are at the edge of what is seen of the table, as `.bar` is, on their row. They hide what is below them
   // - `#far` stays in view while the table does
-  // - `#help` is in the top layer, or what scrolls around it would cut it off
   // - the font of `.field` is as large as it has to be, or iOS zooms in
   static styles = [...Table.styles, `
-    #edit button, .tools button, .help { color: var(--_fg); background: var(--_panel); border: 1px solid var(--_dim); border-radius: var(--_radius); cursor: pointer; }
     #box button[aria-disabled=true] { color: color-mix(in srgb, var(--_fg) 45%, var(--_panel)); border-color: var(--_line); cursor: default; }
-    thead th { height: 1.9rem; }
-    #edit { display: flex; gap: .25rem; position: absolute; top: .2rem; right: .25rem; background: var(--_panel); border-radius: var(--_radius); }
     #empty .cell { min-height: 1.6rem; }
     .value:has(.cell) { overflow: visible; }
     .editing .value { display: table-cell !important; }
     .cell { display: flex; align-items: center; gap: .5rem; }
     .text { overflow: hidden; text-overflow: ellipsis; }
-    #box { position: relative; }
     .tools { display: flex; gap: .25rem; position: absolute; right: .25rem; padding-left: .5rem; }
     [aria-selected=true] .tools { background: var(--_selected); }
     .cell:has(.tools) { padding-right: 7.5rem; }
-    #edit button, .tools button, .help { flex: none; min-width: 1.5rem; height: 1.5rem; padding: 0 .4rem; font: var(--_font); line-height: 1; }
-    #edit button { font-size: 1.15rem; }
     .entry { display: flex; gap: .25rem; flex: 1 1 14rem; min-width: 10rem; }
     .field { flex: 1; min-width: 0; font: inherit; color: var(--_fg); background: var(--_panel); border: 1px solid var(--_dim);
       border-radius: var(--_radius); padding: 0 .3rem; }
     .cell .error { flex: 0 1 auto; white-space: normal; font: var(--_font); }
     .note { margin: 0; white-space: normal; font: var(--_font); color: var(--_error); scroll-margin-right: 7.5rem; }
     #far { position: sticky; bottom: 0; background: var(--_panel); }
-    #help { position: fixed; inset: auto; margin: 0; padding: .5rem .75rem; box-sizing: border-box; width: min(32rem, 100vw - 8px); overflow: auto;
-      color: var(--_fg); background: var(--_panel); border: 1px solid var(--_dim); border-radius: var(--_radius); box-shadow: 0 2px 10px #0004; }
-    #help strong { display: block; margin-bottom: .25rem; border-bottom: 1px solid var(--_dim); }
-    dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); overflow-wrap: anywhere; gap: .1rem .75rem; align-items: baseline; margin: 0 0 .5rem; }
-    dt { font: var(--_mono); } dd { margin: 0; }
     @media (pointer: coarse) {
-      #edit button, .tools button, .help { min-width: 2.5rem; height: 2.5rem; }
-      thead th { height: 2.9rem; }
       .cell { min-height: 2.5rem; }
       .cell:has(.tools) { padding-right: 9.5rem; }
       .field { height: 2.5rem; font-size: 16px; }
@@ -105,34 +88,27 @@ export class Edit extends Table {
     this._pressed = undefined
     this._on_press = (/** @type {Event} */ ev) => { this._pressed = 'pointerdown' === ev.type ? this._link._row('hover') : undefined } // else a finger only scrolls
     this._in_field = false // whether that was in the field
-    /** @type {HTMLElement | undefined} the button whose help is there */
-    this._asked = undefined
-    this._pinned = false // whether that stays, by a click
-    this._timer = 0
-    this._ask_off = new AbortController
-    this._undo_button = _button('↶', 'Undo: Ctrl+Z', () => this.undo(), 'Undo')
-    this._redo_button = _button('↷', 'Redo: Ctrl+Shift+Z', () => this.redo(), 'Redo')
+    this._undo_button = button_of('↶', 'Undo: Ctrl+Z', () => this.undo(), 'Undo')
+    this._redo_button = button_of('↷', 'Redo: Ctrl+Shift+Z', () => this.redo(), 'Redo')
     this._said = h('span', {id: 'said', role: 'status'})
     this._far = h('p', {id: 'far', className: 'note'})
-    this._help = h('div', {id: 'help', part: 'help', popover: 'manual', onmousedown: (/** @type {Event} */ ev) => ev.preventDefault(), // the focus stays
-      onpointerenter: () => clearTimeout(this._timer), onpointerleave: () => this._hide_soon()},
-    h('strong', null, 'What to type'), _list(SYNTAX), h('strong', null, 'Keys'), _list(KEYS))
+    let syntax = [h('strong', null, 'What to type'), h('dl', null, ...terms_of(SYNTAX))], keys = terms_of(KEYS)
+    this._help.el.querySelector('dl')?.append(...keys)
+    this._help.el.prepend(...syntax)
+    this._for_edit = [this._undo_button, this._redo_button, ...syntax, ...keys] // what goes where all can only be read
+    this._keys_of_table = this._keys.textContent
     this._tools = h('div', {className: 'tools', part: 'tools'}, ...[
-      _button('Edit', 'Edit: Enter', () => this._open()),
+      button_of('Edit', 'Edit: Enter', () => this._open()),
       this._add_button(),
-      _button('×', 'Delete: Delete or Backspace', () => this._remove(), 'Delete'),
+      button_of('×', 'Delete: Delete or Backspace', () => this._remove(), 'Delete'),
     ])
     for (let button of this._tools.children) /** @type {HTMLElement} */ (button).tabIndex = -1 // as the row takes keys
     // No entry, but what stands for one while there is none
     this._empty = h('tr', {id: 'empty', tabIndex: 0, ariaLevel: '1'}, h('td', {colSpan: 5}, h('div', {className: 'cell'}, h('span', {className: 'dim'}, 'empty document'),
       h('div', {className: 'tools', part: 'tools'}, this._add_button()))))
-    let box = h('div', {id: 'box'})
-    this._scroll.replaceWith(box)
-    this._edit = h('div', {id: 'edit', part: 'edit'}, this._undo_button, this._redo_button, this._help_button())
-    box.append(this._edit, this._scroll)
-    box.after(this._far)
-    this._root.append(this._said, this._help)
-    this._keys = /** @type {HTMLElement} */ (this._root.getElementById('keys'))
+    this._check.parentElement?.after(this._undo_button, this._redo_button)
+    this._box.after(this._far)
+    this._root.append(this._said)
     this._root.addEventListener('keydown', ev => this._undo_key(/** @type {KeyboardEvent} */ (ev)))
     Object.assign(this._body, {
       onclick: (/** @type {MouseEvent} */ ev) => {
@@ -157,7 +133,7 @@ export class Edit extends Table {
     this._replay(this._future, this._past, 'Done again')
   }
 
-  _add_button() { return _button('+', 'Add below: Ctrl+Enter or Insert. With Shift: after all of an array or map', ev => this._add(ev.shiftKey), 'Add') }
+  _add_button() { return button_of('+', 'Add below: Ctrl+Enter or Insert. With Shift: after all of an array or map', ev => this._add(ev.shiftKey), 'Add') }
 
   /** Whether an event is for the field, or also for a button in a row. @type {(ev: Event, what?: string) => boolean} */
   _is_for(ev, what = '.entry, .tools') { return !!/** @type {HTMLElement} */ (ev.target).closest(what) }
@@ -172,7 +148,6 @@ export class Edit extends Table {
   disconnectedCallback() {
     for (let type of PRESS) document.removeEventListener(type, this._on_press, true)
     this._close()
-    this._hide_help()
     super.disconnectedCallback()
   }
 
@@ -208,7 +183,7 @@ export class Edit extends Table {
     if (this._body.contains(this._root.activeElement)) this._focus = true
     this._stale = false
     super._clear()
-    if (!this._asked?.isConnected) this._hide_help()
+    this._help.hide_lost()
     if (this._past.length || this._future.length) this._max = max // as many as before the change
   }
 
@@ -216,18 +191,17 @@ export class Edit extends Table {
     let has_focus = this._focus || this._body.contains(this._root.activeElement) // before the rows may go
     super._update()
     let tr = this._tr, {read_only} = this._link, is_empty = !read_only && !this._u8.length && !this._link.busy && !this.error && !!this.cbor_link // what is added before a `link:` finds any would be lost
-    if (read_only) this._hide_help()
-    else this._scroll.hidden = false
-    this._edit.hidden = read_only
-    // Else only for screen readers, which also read what is hidden if it describes something
-    this._keys.hidden = !read_only
-    set_text(this._keys, `Keys: ${KEYS.slice(0, read_only ? 2 : undefined).map(([key, what]) => `${key}: ${what}`).join('; ')}`)
+    if (!read_only) this._box.hidden = this._scroll.hidden = false
+    if (read_only !== this._undo_button.hidden) this._help.hide() // as it says something else then
+    for (let el of this._for_edit) el.hidden = read_only
+    set_text(this._keys, `${this._keys_of_table}${read_only ? '' : `; ${line_of(KEYS)}`}`)
     if (is_empty) {
       this._none.hidden = true
       if (!this._empty.isConnected) this._body.append(this._empty)
     } else this._empty.remove()
     _set_on(this._undo_button, this._past.length)
     _set_on(this._redo_button, this._future.length)
+    _set_on(this._save_button, this._u8.length) // it keeps its place, or what is beside it would move below the pointer
     if (has_focus && !tr && !this._root.activeElement) (this._trs[0] ?? this._empty).focus({preventScroll: true})
     if (this._opens) {
       this._opens = false
@@ -303,7 +277,7 @@ export class Edit extends Table {
         ariaLabel: `${row.start ? 'End' : 'key' === row.role ? 'Key' : 'Value'} of ${path_of(row)}`,
         onkeydown: (/** @type {KeyboardEvent} */ ev) => this._field_key(ev),
         onblur: (/** @type {FocusEvent} */ ev) => this._leave(ev)})
-      let help = this._help_button(), entry = h('span', {className: 'entry'}, input, help)
+      let help = this._help.button(), entry = h('span', {className: 'entry'}, input, help)
       help.addEventListener('keydown', ev => { if ('Enter' !== ev.key) this._field_key(ev) }) // that presses it
       help.addEventListener('blur', ev => this._leave(ev))
       input.setAttribute('part', 'field')
@@ -326,7 +300,7 @@ export class Edit extends Table {
     if (!field) return
     field.tr.classList.remove('editing')
     this._show_value(field.tr, field.tr === this._tr)
-    if (!this._asked?.isConnected) this._hide_help()
+    this._help.hide_lost()
     if (this._stale) this._redo()
   }
 
@@ -375,7 +349,7 @@ export class Edit extends Table {
       input.ariaInvalid = 'true'
       set_text(why, text)
       _reveal(why)
-      this._place_help() // as the row may be higher now
+      this._help.place() // as the row may be higher now
     })
     if (!z) return
     if (!z.pieces.length) {
@@ -444,90 +418,8 @@ export class Edit extends Table {
     this._sync() // not done yet while it is not in the page
   }
 
-  /** It shows the help while it is pointed at or has the focus by a key, and keeps it after a click. */
-  _help_button() {
-    let button = _button('?', '', () => {
-      this._show_help(button)
-      this._pinned = true
-      this._to_field()
-    }, 'Help')
-    button.className = 'help'
-    button.setAttribute('aria-describedby', 'help')
-    return Object.assign(button, {
-      onmousedown: (/** @type {Event} */ ev) => ev.preventDefault(), // the focus stays, as in the field
-      // Once the pointer rests here, and only if it moved: a field may open right below it
-      onpointermove: (/** @type {PointerEvent} */ ev) => {
-        if ('touch' === ev.pointerType) return
-        clearTimeout(this._timer)
-        this._timer = setTimeout(() => { if (button.checkVisibility()) this._show_help(button) }, 150) // it may be gone with its field
-      },
-      onpointerleave: () => this._hide_soon(),
-      onfocus: () => { if (button.matches(':focus-visible')) this._show_help(button) },
-      onblur: () => this._hide_soon(),
-    })
-  }
-
   /** If the help is that of the field, the focus goes back there. */
-  _to_field() { if (this._field?.entry.contains(/** @type {Node} */ (this._asked))) this._field.input.focus() }
-
-  /** @param {HTMLElement} button */
-  _show_help(button) {
-    clearTimeout(this._timer)
-    if (button === this._asked) return
-    this._hide_help()
-    this._asked = button
-    this._help.showPopover()
-    this._place_help()
-    let {signal} = this._ask_off = new AbortController, options = {signal, capture: true}
-    document.addEventListener('keydown', ev => { // the focus may be anywhere. Nothing else is closed by this key
-      if ('Escape' !== ev.key || ev.isComposing) return
-      if (!button.checkVisibility()) return this._hide_help() // the key is for something else
-      ev.preventDefault()
-      ev.stopImmediatePropagation()
-      this._to_field()
-      this._hide_help()
-    }, options)
-    document.addEventListener('pointerdown', ev => {
-      let path = ev.composedPath()
-      if (!path.includes(button) && !path.includes(this._help)) this._hide_help()
-    }, options)
-    // It goes once the button is out of view, also with what is around that, such as a dialog that closes
-    let was_seen = false // it may still have to scroll into view, by the focus
-    let seen = new IntersectionObserver(list => {
-      if (list.at(-1)?.isIntersecting) was_seen = true
-      else if (was_seen || !button.checkVisibility()) this._hide_help()
-    })
-    seen.observe(button)
-    signal.addEventListener('abort', () => seen.disconnect())
-    for (let type of ['scroll', 'resize']) addEventListener(type, () => this._place_help(), options)
-  }
-
-  /** Below the button, or above it where there is more room, and never over it. */
-  _place_help() {
-    let button = this._asked, {style} = this._help
-    if (!button) return
-    style.maxHeight = ''
-    let {top, bottom, right} = button.getBoundingClientRect(), {width, height} = this._help.getBoundingClientRect()
-    let {offsetTop, height: seen} = /** @type {VisualViewport} */ (visualViewport) // without the keyboard of a phone
-    let above = top - offsetTop - 8, below = offsetTop + seen - bottom - 8, is_above = height > below && above > below
-    let room = Math.max(64, Math.min(height, is_above ? above : below))
-    style.maxHeight = `${room}px`
-    style.top = `${is_above ? top - 4 - room : bottom + 4}px`
-    style.left = `${Math.max(4, Math.min(right, document.documentElement.clientWidth - 4) - width)}px`
-  }
-
-  /** Unless the pointer comes to it, or back. */
-  _hide_soon() {
-    clearTimeout(this._timer)
-    this._timer = setTimeout(() => { if (!this._pinned && this._root.activeElement !== this._asked) this._hide_help() }, 300)
-  }
-  _hide_help() {
-    clearTimeout(this._timer)
-    this._ask_off.abort()
-    this._asked = undefined
-    this._pinned = false
-    this._help.hidePopover()
-  }
+  _on_help() { if (this._field?.entry.contains(/** @type {Node} */ (this._help.asked))) this._field.input.focus() }
 
   /** @param {KeyboardEvent} ev */
   _undo_key(ev) {

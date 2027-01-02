@@ -37,5 +37,5 @@ async function _save(u8) {
 /** Saves all that `el` has, also what it does not show. @param {Core} el */
 export const save_button = el => h('button', {type: 'button', className: 'save', part: 'save', title: 'Save the bytes as a file', onclick(/** @type {Event} */ ev) {
   ev.preventDefault() // or a link around it is followed
-  _save(el._u8.slice()) // a copy, as a Blob takes no shared memory
+  if (el._u8.length) _save(el._u8.slice()) // a copy, as a Blob takes no shared memory
 }}, h('span'))

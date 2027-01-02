@@ -149,7 +149,7 @@ waits until they are done. Two runs of the tests don't disturb each other.
 To see the tests run, or for another browser, serve the repository root over HTTP and open `/test/elements.html` (`?filter=text` narrows the run).
 These can't be tested so, and need someone to try them, after a change to what they are about, on the page of components of `mise run site:serve`:
 
-- [ ] **Firefox**, `<cbor-edit>`: Tab to the `?` above the table, and the help opens. Tab on, and it closes. Without a window, Firefox has no focus.
+- [ ] **Firefox**, `<cbor-table>` and `<cbor-edit>`: Tab to the `?` in the header of the table, and the help opens. Tab on, and it closes. Without a window, Firefox has no focus.
 - [ ] **Safari**, `<cbor-edit>`: change a value, and leave its field by a click on another row, and on a byte of `<cbor-hex>`. That entry is then selected.
       The `+`, `×`, `↶` and `?` buttons work, also while a field is open.
 - [ ] **Touch**, on a phone: tap a row, then Edit. The page does not zoom in, the field is above the keyboard, and so is its help. Tap another row, and the change is made.

@@ -72,14 +72,14 @@ Four have a smaller class, which shows the same, without what takes most of the 
 | | full | core | import from `cbor-atoms/elements/` | core leaves out |
 |---|---|---|---|---|
 | `Diag` | 29.3 / 11.1 kB | 14.2 / 6.0 kB | `DiagCore` of `diag_core.js` | |
-| `Hex` | 31.3 / 11.5 kB | 11.0 / 4.5 kB | `HexCore` of `hex_core.js` | the tooltip, the outline, and the button to save |
-| `Table` | 28.1 / 10.4 kB | 13.3 / 5.5 kB | `TableCore` of `table_core.js` | the box for `hide_ends`, and the button to save |
+| `Hex` | 31.5 / 11.6 kB | 11.0 / 4.5 kB | `HexCore` of `hex_core.js` | the tooltip, the outline, and the button to save |
+| `Table` | 32.9 / 11.8 kB | 13.4 / 5.5 kB | `TableCore` of `table_core.js` | what is in the header: the box for `hide_ends`, the help, and the button to save |
 | `Input` | 24.3 / 9.1 kB | 6.6 / 2.5 kB | `InputCore` of `input_core.js` | samples |
-| `Edit` | 49.9 / 17.2 kB | | | |
+| `Edit` | 51.2 / 17.7 kB | | | |
 | `Details` | 23.4 / 9.0 kB | | | |
-| `Scan` | 45.4 / 15.4 kB | | | |
+| `Scan` | 50.6 / 16.7 kB | | | |
 | `Link` | 24.0 / 9.1 kB | | | |
-| `Hex` and `Diag` | 38.8 / 14.0 kB | 17.3 / 6.9 kB | | |
+| `Hex` and `Diag` | 39.0 / 13.9 kB | 17.3 / 6.9 kB | | |
 
 Each is of that alone, with all it needs, minified and after brotli. Two share most of it, as the last row shows.
 
@@ -163,6 +163,7 @@ others that are made by another call. All of them can be linked.
 
 `<cbor-hex>`, `<cbor-table>` and `<cbor-edit>` have a small button at the right, that saves the bytes as `data.cbor`. It saves all of them, also those that are not
 shown, and also when the CBOR is malformed. It selects nothing, and fires no event.
+In `<cbor-edit>` it stays while there is no CBOR, but is off then.
 Where the browser has `showSaveFilePicker`, it asks where to save them, beginning in Downloads, and else it downloads them. If the file can't be written, that is
 reported as an error that nobody caught.
 
@@ -211,7 +212,7 @@ Where an error comes before `at`, it says so. It leaves out the end of an entry 
 
 | property | attribute | default | |
 |---|---|---|---|
-| `hide_ends` | `hide-ends` | `false` | leaves out the rows that show where arrays, maps, tags and strings in chunks end. The box above the table sets it too |
+| `hide_ends` | `hide-ends` | `false` | leaves out the rows that show where arrays, maps, tags and strings in chunks end. The box `Ends` in the header of the table sets it too |
 
 The columns are `offset`, `length`, `bytes`, `role` and `value`. Attributes say which to leave out, in three ways, here to the same effect:
 
@@ -227,10 +228,23 @@ The columns are `offset`, `length`, `bytes`, `role` and `value`. Attributes say 
 
 The bytes have the same colors as in `<cbor-hex>`, with the first in bold, and are cut after 8.
 
+Where an array, map, tag or string in chunks ends, a row says so, at the offset where it ends. Its length and bytes are blank, unless it ends with a break, as
+`9f 01 ff` does: that is the byte `ff`, and its offset. To select the row selects all of the entry.
+
 Where an item at the top ends, the row has its number, as "end of item 1: map, 6 pairs", since there may be more: a CBOR sequence.
 
-A click on a row selects it, the up and down arrow keys step through the entries, and left goes to the container. It shows
-2000 entries at a time, with a button for more.
+A click on a row selects it. These keys select another:
+
+| key | |
+|---|---|
+| up, down | steps through the entries |
+| right | on an array, map, tag or string in chunks, goes to its end. While ends are hidden, to what comes after all that is in it, or stays if that is nothing |
+| left | goes to the container, or from an end to its beginning |
+
+It shows 2000 entries at a time, with a button for more. The right arrow shows as many as it needs, but does nothing where that is more than 20000.
+
+At the right of its header are `Ends`, `?`, and the button to [save](#save-as-a-file), which stay there when a wide table scrolls sideways. `?` shows the keys, and what
+`Ends` is: while you point at it, or it has the focus by Tab, and after a click until Escape, a click elsewhere, or until the `?` is scrolled out of view.
 
 ### cbor-edit
 
@@ -251,8 +265,8 @@ A [`<cbor-table>`](#cbor-table), with all that it has, whose entries can be chan
 | delete | Delete, Backspace, or `×` | an entry with all in it. In a map, always a pair |
 | undo, redo | Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y; Cmd too; or `↶` and `↷` | |
 
-The selected row has buttons for the first three, and the header of the table for undo and redo. Beside those, and at the end of an open field, `?` shows what to
-type, and the keys: while you point at it, or it has the focus by Tab, and after a click until Escape, a click elsewhere, or until the `?` is scrolled out of view. Where something can't be done, the row says why.
+The selected row has buttons for the first three, and the header of the table for undo and redo. The `?` in the header, and at the end of an open field, also shows what to
+type, and these keys. Where something can't be done, the row says why.
 
 Right below an array, map or string in chunks is its beginning. Below any other row, also the end of one of those, is after it. So to append, add below the last item. With Shift,
 it is always after all of the entry, so also where `hide-ends` leaves out the row of its end.
@@ -297,7 +311,7 @@ An open field is dropped, with what was typed, when other CBOR comes, or the ele
 The methods `undo()` and `redo()` do what the keys do. Each `<cbor-edit>` has its own history, which CBOR from elsewhere clears, also from another
 `<cbor-edit>`. Every change fires [`cbor-change`](#events), with the element as `by`, also for these methods.
 
-In [a part of other CBOR](#a-part-of-the-cbor), nothing can be changed, and it is as a `<cbor-table>`, without the buttons and the help.
+In [a part of other CBOR](#a-part-of-the-cbor), nothing can be changed, and it is as a `<cbor-table>`, without the buttons to change it, and what the help says of that.
 
 After a change all is read again, as far as it is shown. To add to or delete from a container, it is read up to its end, which may take seconds
 for one of many megabytes.
@@ -548,8 +562,8 @@ For anything else there is `::part()`:
 | `<cbor-diag>` | `notation`, `error` |
 | `<cbor-hex>` | `bytes`, `save`, `tip`, `error` |
 | `<cbor-details>` | `list`, `error` |
-| `<cbor-table>` | `bar`, `save`, `error` |
-| `<cbor-edit>` | those, and `edit`, for undo, redo and `?`; `help`; `tools`, the buttons of a row; and `field`. Its `error` may also be beside a field |
+| `<cbor-table>` | `bar`, for all that is at the right of the header; `save`, `help`, `error` |
+| `<cbor-edit>` | those, and `tools`, the buttons of a row; and `field`. Its `error` may also be beside a field |
 | all but `<cbor-input>`, `<cbor-scan>` and `<cbor-link>` | `none`, while there is nothing |
 | `<cbor-input>` | `text`, `bar`, `error` |
 | `<cbor-scan>` | `input`, `hex`, `details`, `table` |

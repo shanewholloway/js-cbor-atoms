@@ -354,7 +354,7 @@ const MODULE_OF = {
 }
 const ELEMENTS = {
   HexCore: 11600, DiagCore: 14900, TableCore: 14200, InputCore: 7150,
-  Hex: 32400, Diag: 30000, Table: 29100, Edit: 51400, Input: 25200, Details: 24400, Scan: 46900,
+  Hex: 32400, Diag: 30000, Table: 33800, Edit: 52500, Input: 25200, Details: 24400, Scan: 51600,
   Link: 25000, Linker: 16800, find_near: 260, elements_with: 645,
 }
 const CORES = Object.keys(ELEMENTS).filter(name => name.endsWith('Core'))
@@ -364,7 +364,7 @@ const ELEMENT_FEATURES = {
   'names of tags': ['COSE_', ['Hex', 'Diag', 'Table', 'Edit', 'Input', 'Details', 'Scan', 'Link', 'Linker']],
   'loading URLs': ['fetch(', ['Hex', 'Diag', 'Table', 'Edit', 'Input', 'Details', 'Scan', 'Link', 'Linker']],
   'arrow keys': ['Arrow', ['Hex', 'Diag', 'Table', 'Edit', 'Input', 'Details', 'Scan', 'Link']],
-  'a tooltip': ['showPopover', ['Hex', 'Edit', 'Scan']],
+  'a tooltip or help': ['showPopover', ['Hex', 'Table', 'Edit', 'Scan']],
   'saving a file': ['createObjectURL', ['Hex', 'Table', 'Edit', 'Scan']],
   'samples': ['"samples"', ['Input', 'Scan']],
   'following link:': ['.querySelectorAll(', ['Hex', 'Diag', 'Table', 'Edit', 'Input', 'Details', 'Scan', 'Link', 'Linker', 'find_near']],
@@ -393,7 +393,7 @@ export const elements = {
   },
   async 'every module is exported, and only define.js has side effects'() {
     const { exports, sideEffects, dependencies, peerDependencies } = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'))
-    const inner = ['bytes_text', 'core', 'edit_ops', 'linked', 'save', 'scan_rows'], names = files.filter(f => f.startsWith('elements/'))
+    const inner = ['bytes_text', 'core', 'edit_ops', 'help', 'linked', 'save', 'scan_rows'], names = files.filter(f => f.startsWith('elements/'))
     assert.equal(names.join(), [...Object.values(MODULE_OF), 'define', ...inner].map(name => `elements/${name}.js`).sort().join())
     for (const name of names) assert.equal(exports[`./${name}`]?.default, inner.includes(name.slice(9, -3)) ? undefined : `./src/${name}`)
     assert.equal(sideEffects.join(), './src/elements/define.js')

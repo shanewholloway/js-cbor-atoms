@@ -114,12 +114,14 @@ export class TableCore extends Core {
   _tr_of(row) {
     let {i0, i1, kind, start, role, depth} = row
     let td = (/** @type {string} */ name, /** @type {(Node | string)[]} */ ...children) => h('td', {className: name}, ...children)
+    // The row of an end is about the container: here it only has the break, if there is one, so that no offset goes back
+    let from = start ? undefined === start.n ? i1 - 1 : i1 : i0
     // as in `<cbor-hex>`: in the color of its kind, with the first byte in bold
-    let hex = start ? '' : hex_of(this._rows.u8.subarray(i0, i1), 8, ' ')
+    let hex = hex_of(this._rows.u8.subarray(from, i1), 8, ' ')
     let bytes = hex ? [h('span', {className: 'first', textContent: hex.slice(0, 2)}), hex.slice(2)] : []
     let value = td(`value ${start ? '' : `k-${kind}`}`, describe(row, 80, this.tags))
     value.style.paddingLeft = `${.6 + 1.2*Math.min(depth, 30)}rem`
-    return h('tr', {className: start ? 'end' : ''}, td('offset dim', offset(i0)), td('length dim', `${i1 - i0}`), td(`bytes k-${kind}`, ...bytes),
+    return h('tr', {className: start ? 'end' : ''}, td('offset dim', offset(from)), td('length dim', from < i1 || !start ? `${i1 - from}` : ''), td(`bytes k-${kind}`, ...bytes),
       td('role dim', start ? '' : role), value)
   }
 }
