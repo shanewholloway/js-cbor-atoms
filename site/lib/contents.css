@@ -14,12 +14,19 @@ main :is(h2, h3)[id] { scroll-margin-top: 4rem }
 .contents details > ul { position: absolute; top: 100%; inset-inline: 0; box-sizing: border-box; max-width: 30rem; max-height: calc(100dvh - 5rem); overflow: auto; padding: .5rem;
   background: var(--cbor-bg); border: 1px solid var(--cbor-line); border-radius: 0 0 var(--wa-border-radius-m) var(--wa-border-radius-m); box-shadow: 0 6px 16px #0003 }
 
+/* The examples of components.html need the room beside the page: there it is always a bar, as wide as they are */
+.page-components .contents { --bar: min(-1rem, var(--wide)); margin-inline: var(--bar); padding-inline: calc(-1 * var(--bar)); border: 0 }
+.page-components .contents details { position: relative; border-bottom: 1px solid var(--cbor-line) } /* the line is as wide as the text */
+.page-components .contents details > ul { inset-inline: -1rem }
+
 /* contents.js has the same width, and keeps it open there. Without scripts it stays a bar */
 @media (min-width: 98rem) and (scripting: enabled) {
-  main :is(h2, h3)[id] { scroll-margin-top: 1.5rem }
-  .contents { top: 1.5rem; height: 0; margin: 0; padding: 0; border: 0 }
-  .contents details[open] summary { display: none }
-  .contents details > ul { top: 0; inset-inline: calc(100% + 1.5rem) auto; width: calc((100vw - var(--page)) / 2 - 3rem); max-width: 16rem; max-height: calc(100vh - 3rem);
-    padding: 0; background: none; border: 0; border-radius: 0; box-shadow: none }
+  body:not(.page-components) {
+    main :is(h2, h3)[id] { scroll-margin-top: 1.5rem }
+    .contents { top: 1.5rem; height: 0; margin: 0; padding: 0; border: 0 }
+    .contents details[open] summary { display: none }
+    .contents details > ul { top: 0; inset-inline: calc(100% + 1.5rem) auto; width: calc((100vw - var(--page)) / 2 - 3rem); max-width: 16rem; max-height: calc(100vh - 3rem);
+      padding: 0; background: none; border: 0; border-radius: 0; box-shadow: none }
+  }
 }
 @media print { .contents { display: none } }

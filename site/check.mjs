@@ -378,6 +378,7 @@ async function check_examples(tab, src) {
 
 /** The links to the headings: all of them, and the last one leads there. In a narrow window, the list opens, and closes by a choice and by Escape. */
 async function check_contents(tab, page) {
+  const is_list = width => 1800 === width && 'components/index.html' !== page // else a bar
   const wrong = text => problem(page, `the contents ${text}`), list = `document.querySelector('.contents details')`
   let {links, headings} = await tab.run(`({links: [...${list}.querySelectorAll('a')].map(a => a.hash.slice(1)), headings: [...document.querySelectorAll('main :is(h2, h3)')].map(h => h.id)})`)
   if (!links.length || links.join() !== headings.join()) wrong(`have ${links}, but there are ${headings}`)
@@ -385,8 +386,8 @@ async function check_contents(tab, page) {
     await tab.size(width, 900)
     await tab.run(`document.activeElement.blur(); scrollTo(0, 0)`)
     await sleep(500)
-    if (await tab.run(`${list}.open`) !== (1800 === width)) wrong(`are ${1800 === width ? 'closed' : 'open'} at ${width}`)
-    if (width < 1800) {
+    if (await tab.run(`${list}.open`) !== is_list(width)) wrong(`are ${is_list(width) ? 'closed' : 'open'} at ${width}`)
+    if (!is_list(width)) {
       await tab.run(`${list}.querySelector('summary').click()`)
       for (let type of ['keyDown', 'keyUp']) await tab.send('Input.dispatchKeyEvent', {type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27})
       if (!await tab.run(`!${list}.open && document.activeElement === ${list}.querySelector('summary')`)) wrong(`stay open after Escape, at ${width}`)
@@ -399,7 +400,7 @@ async function check_contents(tab, page) {
       ;({top, under: bar.bottom, at: ${list}.querySelector('[aria-current]')?.hash.slice(1), open: ${list}.open})
     }`)
     let is_end = await tab.run(`scrollY + innerHeight > document.documentElement.scrollHeight - 2`) // no more to scroll, if the last section is short
-    if (top < under - 1 || top > 300 && !is_end || at !== headings.at(-1) || open !== (1800 === width)) wrong(`lead to ${at} at ${width}: its heading is at ${top}, below a bar that ends at ${under}, and the list is ${open ? 'open' : 'closed'}`)
+    if (top < under - 1 || top > 300 && !is_end || at !== headings.at(-1) || open !== is_list(width)) wrong(`lead to ${at} at ${width}: its heading is at ${top}, below a bar that ends at ${under}, and the list is ${open ? 'open' : 'closed'}`)
   }
   // it stays at a heading when something above that gets another height, but not once the reader has done something, also in an example
   let moved = await tab.run(`{
@@ -441,10 +442,13 @@ async function check_elements(tab, files) {
   let names = fs.readdirSync(files).map(name => name.slice(0, -5)).sort()
   let shown = await tab.run(`[...document.querySelectorAll('.try a')].map(a => a.textContent.slice(0, -5)).sort()`)
   if (names.join() !== shown.join()) wrong(`shows ${shown}, but there are ${names}`)
-  await expect('has an example that does not start', `[...document.querySelectorAll('.try')].every(el => {
-    let doc = el.querySelector('iframe')?.contentDocument
-    return doc?.querySelector('cbor-hex, cbor-hex-core, cbor-diag, my-diag')?.cbor && !doc.querySelector(':not(:defined)')
-  })`, 15)
+  for (let name of names) { // each loads only once it is near the window
+    await tab.run(`${box(name)}?.scrollIntoView()`)
+    await expect(`has an example that does not start: ${name}`, `{
+      let doc = ${box(name)}?.querySelector('iframe')?.contentDocument
+      !!doc?.querySelector('cbor-hex, cbor-hex-core, cbor-diag, my-diag')?.cbor && !doc.querySelector(':not(:defined)')
+    }`, 15)
+  }
   await sleep(300) // for the heights
 
   await tab.run(`navigator.clipboard.writeText = async text => { globalThis.copied = text }`)

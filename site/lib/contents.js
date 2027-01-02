@@ -3,7 +3,7 @@
 const box = document.querySelector('.contents details'), [summary, current] = box.querySelectorAll('summary, summary span')
 const list = box.querySelector('ul'), links = [...list.querySelectorAll('a')], headings = links.map(a => document.getElementById(a.hash.slice(1)))
 
-const wide = matchMedia('(min-width: 98rem)') // as in contents.css
+const wide = matchMedia(document.body.matches('.page-components') ? 'not all' : '(min-width: 98rem)') // as in contents.css
 wide.onchange = () => { box.open = wide.matches }
 wide.onchange()
 addEventListener('click', ev => { if (!wide.matches && !summary.contains(ev.target)) box.open = false })

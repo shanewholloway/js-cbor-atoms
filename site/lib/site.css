@@ -12,6 +12,8 @@
   --wa-font-weight-heading: 650;
   --wa-border-radius-scale: .5;
   --page: 70rem;
+  /* margin-inline of what is as wide as the window, though the text is not, as the graphs of the report are; but never narrower than the text */
+  --wide: min(0px, 50% - 50vw + clamp(16px, 3vw, 48px));
 
   /* The kinds of CBOR, for text, as src/elements/ has them; and behind a header */
   --cbor-number: var(--wa-color-blue-40);
@@ -121,7 +123,7 @@ button[aria-pressed=true], .button.first { color: var(--wa-color-surface-default
 .ways dd { margin: .25rem 0 0; padding: 0; color: var(--cbor-dim) }
 
 /* Web components: a page, and what it shows */
-.try { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); margin-block: 1rem; border: 1px solid var(--cbor-line); border-radius: var(--wa-border-radius-m); background: var(--cbor-bg); overflow: clip }
+.try { display: grid; grid-template-columns: min(40%, 40rem) minmax(0, 1fr); margin: 1rem var(--wide); border: 1px solid var(--cbor-line); border-radius: var(--wa-border-radius-m); background: var(--cbor-bg); overflow: clip }
 /* about what it will have, so that less of the page moves */
 .try:has(> a) { min-height: 34rem }
 .try .bar { grid-column: 1 / -1; display: flex; align-items: center; gap: .5rem; padding: .25rem .625rem; border-bottom: 1px solid var(--cbor-line) }
@@ -165,9 +167,7 @@ button[aria-pressed=true], .button.first { color: var(--wa-color-surface-default
 /* Benchmarks: the variables of benchmarks/report.js */
 .report { --page: transparent; --surface: var(--cbor-bg); --ink: var(--wa-color-text-normal); --soft: var(--cbor-dim); --line: var(--cbor-line); margin-block: 1.5rem }
 /* Scan */
-.page-scan { --page: 96rem }
-.page-scan main { padding-block: 1.5rem }
-cbor-scan { --cbor-bg: transparent }
+cbor-scan { --cbor-bg: transparent; margin-inline: var(--wide) }
 cbor-scan > select { width: auto; max-width: 100%; height: auto; min-height: 0; padding-block: .125rem; margin: 0 }
 
 @media (max-width: 48rem) {

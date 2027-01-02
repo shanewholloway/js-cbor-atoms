@@ -25,7 +25,7 @@ async function start(box) {
 
   box.innerHTML = `<div class="bar"><button type="button" aria-label="Reset ${name}">Reset</button><wa-copy-button copy-label="Copy ${name}"></wa-copy-button></div>
     <div class="editor"></div>
-    <div class="shown"><iframe title="What ${name} shows"></iframe><p class="error" role="alert" hidden></p></div>`
+    <div class="shown"><iframe loading="lazy" title="What ${name} shows"></iframe><p class="error" role="alert" hidden></p></div>`
   let [bar, reset, copy, side, frame, problem] = box.querySelectorAll('.bar, button, wa-copy-button, .editor, iframe, .error')
   bar.prepend(link)
 

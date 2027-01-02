@@ -27,7 +27,7 @@ It is built as `<name>/index.html`, so its URL is `<name>/`, and its links start
 - Each `h1` and `h2` gets an `id`, unless it has one, and its text as CBOR, in hex, above it, hidden from screen readers. With `{{contents}}`, each
   `h3` gets an `id` too.
 - `{{contents}}`, below the `h1`, becomes links to each `h2` and `h3` of the page, made from them by the build: a list beside the page, or a bar that stays at the
-  top in a window narrower than 98rem. Its style and script, `lib/contents.css` and `.js`, are only on pages that use it.
+  top in a window narrower than 98rem, and always on `components.html`, whose examples are as wide as the window. Its style and script, `lib/contents.css` and `.js`, are only on pages that use it.
 - The import map has `cbor-atoms`, `lit`, `@rollup/browser`, `terser` and `es-module-lexer/minimal`. Load the last three only
   when asked to, as the first two of them are large: `await import('terser')`.
 - To use a component of Web Awesome, write its tag, in a page or a module of `lib/`. The build finds it, and adds it to
@@ -38,7 +38,7 @@ It is built as `<name>/index.html`, so its URL is `<name>/`, and its links start
 - In the console, `await cbor_atoms` is the library.
 
 `components.html` has the web components. Each of its examples is a whole page in `examples/elements/`, linked in a `.try`: `lib/elements.js`
-makes that an editor, and runs the page in an iframe. In the files, the address of the library is `../../src/`, so that each also works by
+makes that an editor, and runs the page in an iframe, which loads once it is near the window. In the files, the address of the library is `../../src/`, so that each also works by
 itself, here and on the site. The editor shows that of jsDelivr instead, with the version, and changes it back to run it. So `site:check` tests
 all of them, and nothing is asked of jsDelivr.
 
