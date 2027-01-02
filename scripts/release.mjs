@@ -204,7 +204,7 @@ This goes on by itself once it is public. You can also stop here, and run \`mise
       {cwd: root, input: notes, stdio: ['pipe', 'inherit', 'inherit']})
   } finally { rmSync(tmp, {recursive: true}) }
   console.log(`
-${version} is released. Try Run in an example, and Bundled size: ${SITE}examples.html`)
+${version} is released. Try Run in an example, and Bundled size: ${SITE}examples/`)
 }
 
 /** For what npm has, where a prerelease such as 0.0.0-stage counts as its version. */

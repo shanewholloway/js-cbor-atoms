@@ -21,6 +21,8 @@ A page is `site/<name>.html`: only what goes in `<main>`, after an optional `<ti
 `<meta name="description" content="…">`. `build.mjs` puts it in `layout/page.html`, which has the head, the navigation, the
 import map and the footer, and fills in each `{{part}}`, as listed under `PARTS`. A new page also goes in `NAV`.
 
+It is built as `<name>/index.html`, so its URL is `<name>/`, and its links start from there: `../scan/`, `../docs/tags.html`. Only `index.html` stays at the top.
+
 - URLs are relative, as the site is below `/js-cbor-atoms/`.
 - Each `h1` and `h2` gets an `id`, unless it has one, and its text as CBOR, in hex, above it, hidden from screen readers. With `{{contents}}`, each
   `h3` gets an `id` too.

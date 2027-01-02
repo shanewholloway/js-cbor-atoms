@@ -44,7 +44,7 @@ function check_files(dir) {
     if (file.isSymbolicLink()) return problem(path, 'is a link: build with --deploy')
     if ('appendix_a.json' === file.name) problem(path, 'must not be in the site: it is for its own repository to give out')
     let name = relative(dir, path)
-    if (file.isFile() && /^(src|examples|test|lib)[\\/]/.test(name) && !/^test.vectors.cose_\w+\.json$/.test(name)) {
+    if (file.isFile() && 'examples/index.html' !== name && /^(src|examples|test|lib)[\\/]/.test(name) && !/^test.vectors.cose_\w+\.json$/.test(name)) {
       if (!tracked.has(name.replace(/^lib/, 'site/lib'))) problem(name, 'is not a file that git tracks')
       if (/^(examples(?![\\/]elements[\\/])|test)[\\/].*\.html$/.test(name)) problem(name, 'is a page that only loads in the repository')
     }
@@ -161,7 +161,7 @@ async function check_filled(tab, page, theme) {
 }
 
 async function check_page(browser, base, page, dir) {
-  let about = page, tab = await watched(browser, base, () => about), url = base + page.replace(/(^|\/)index\.html$/, '$1'), name = page.slice(0, -5).replace('/', '-'), is_doc = page.startsWith('docs/')
+  let about = page, tab = await watched(browser, base, () => about), url = base + page.replace(/(^|\/)index\.html$/, '$1'), name = page.replace(/\/index\.html$|\.html$/, '').replace('/', '-'), is_doc = page.startsWith('docs/')
   await tab.size(360, 844)
   await tab.theme('light')
   await tab.open(url)
@@ -170,9 +170,9 @@ async function check_page(browser, base, page, dir) {
   await tab.size(1280, 1000)
   if (is_doc) await check_levels(tab, page)
   await check_skip_link(tab, page)
-  if ('scan.html' === page) await check_contrast(tab, page, 'light') // the same on each page
+  if ('scan/index.html' === page) await check_contrast(tab, page, 'light') // the same on each page
   if ('index.html' === page) await check_filled(tab, page, 'light')
-  if ('tests.html' === page) await check_tests(tab)
+  if ('tests/index.html' === page) await check_tests(tab)
   if ('index.html' === page) await check_home(tab)
 
   let heavy = [...tab.state.urls.values()].filter(url => (is_doc ? /vendor\/(rollup|terser)/ : /vendor\/(rollup|terser|es-module-lexer)/).test(url)) // the lexer is what runs the examples
@@ -181,19 +181,19 @@ async function check_page(browser, base, page, dir) {
 
   // two copies would work, but be twice the size
   if (await tab.run(`(globalThis.litElementVersions?.length ?? 0) > 1 || (globalThis.litHtmlVersions?.length ?? 0) > 1`)) problem(page, 'loads lit more than once')
-  if ('scan.html' === page) await check_scan(tab)
-  if ('setup.html' === page && !await tab.run(`[...document.querySelectorAll('code[data-lang]')].every(el => el.querySelector('span[class]'))`)) problem(page, 'has code without colors')
-  if ('benchmarks.html' === page) await check_report(tab)
+  if ('scan/index.html' === page) await check_scan(tab)
+  if ('setup/index.html' === page && !await tab.run(`[...document.querySelectorAll('code[data-lang]')].every(el => el.querySelector('span[class]'))`)) problem(page, 'has code without colors')
+  if ('benchmarks/index.html' === page) await check_report(tab)
   if ('docs/decoding.html' === page) await check_docs_edit(tab, url)
   if (await tab.run(`!!document.querySelector('.contents')`)) await check_contents(tab, page)
-  else if (/^(examples|components)\.html$/.test(page)) problem(page, 'has no contents')
-  if ('examples.html' === page) await check_examples(tab, resolve(dir, 'src'))
-  if ('components.html' === page) await check_elements(tab, resolve(dir, 'examples/elements'))
+  else if (/^(examples|components)\/index\.html$/.test(page)) problem(page, 'has no contents')
+  if ('examples/index.html' === page) await check_examples(tab, resolve(dir, 'src'))
+  if ('components/index.html' === page) await check_elements(tab, resolve(dir, 'examples/elements'))
 
   await tab.shot(`${name}-light`)
   await tab.theme('dark')
   await tab.until(`document.documentElement.classList.contains('wa-dark')`, 10) // it follows the system
-  if ('scan.html' === page) await check_contrast(tab, page, 'dark')
+  if ('scan/index.html' === page) await check_contrast(tab, page, 'dark')
   if ('index.html' === page) await check_filled(tab, page, 'dark')
   await tab.shot(`${name}-dark`)
   await check_width(tab, page, 390, 'after use')
@@ -205,8 +205,8 @@ async function check_page(browser, base, page, dir) {
     links: await tab.run(`[...document.querySelectorAll('a[href]')].map(a => a.href)`),
     ids: await tab.run(`[document, document.querySelector('.report')?.shadowRoot].flatMap(z => [...z?.querySelectorAll('[id]') ?? []]).map(el => el.id)`),
   }
-  if ('tests.html' === page) {
-    about = 'tests.html, without GitHub'
+  if ('tests/index.html' === page) {
+    about = 'tests/index.html, without GitHub'
     await check_offline(tab)
   }
   await tab.close()
@@ -255,7 +255,7 @@ async function check_skip_link(tab, page) {
 
 /** The report of benchmarks/: its bar, its runtimes, and a row that is clicked. */
 async function check_report(tab) {
-  const wrong = text => problem('benchmarks.html', text)
+  const wrong = text => problem('benchmarks/index.html', text)
   const root = `let root = document.querySelector('.report').shadowRoot, bar = root.querySelector('.bar')`
   for (let i = await tab.run(`{ ${root}; bar.querySelectorAll('a').length }`); i--;) {
     await tab.run(`{ ${root}; bar.querySelectorAll('a')[${i}].click() }`)
@@ -330,7 +330,7 @@ async function check_examples(tab, src) {
     await new Promise(ok => setTimeout(ok, 100))
     ;[after !== before && after.includes('// typed '), el.code === before, el.shadowRoot.querySelector('.cm-content').innerText.includes('typed')]
   }`)
-  if ('true,true,false' !== typed.join()) problem('examples.html', `the editor gives ${typed} when typed in, and reset`)
+  if ('true,true,false' !== typed.join()) problem('examples/index.html', `the editor gives ${typed} when typed in, and reset`)
 
   await click('Run')
   await tab.until(`[...document.querySelectorAll('site-snippet')].every(el => el.results && !el.running)`, 20)
@@ -356,15 +356,15 @@ async function check_examples(tab, src) {
     await new Promise(ok => setTimeout(ok, 100))
     ;[before, button(), !!document.querySelectorAll('site-snippet')[1].size]
   }`)
-  if ('false,true,true' !== asks.join()) problem('examples.html', `an edit should take away the size of that example only: ${asks}`)
+  if ('false,true,true' !== asks.join()) problem('examples/index.html', `an edit should take away the size of that example only: ${asks}`)
 
   let dynamic = `const { encode } = await import('cbor-atoms')\nexport const u8 = encode(1)`
-  let size = await tab.run(`(await (await import('./lib/shake.js')).shake(${JSON.stringify(dynamic)})).size`)
+  let size = await tab.run(`(await (await import('../lib/shake.js')).shake(${JSON.stringify(dynamic)})).size`)
   if (size < 3000 || size !== await size_of(dynamic, src)) problem('shake.js', `counts only ${size} bytes for a dynamic import`)
 
   for (let [name, [code, expected]] of RUNS) {
     let {last, line, ms} = await late(tab.run(`{
-      let {run} = await import('./lib/run.js'), last, started = performance.now()
+      let {run} = await import('../lib/run.js'), last, started = performance.now()
       await run(${JSON.stringify(code)}, {timeout: 1500, on_result: z => last = z})
       await new Promise(ok => setTimeout(ok)) // once the page is free again
       ;({last: last?.error ?? last?.text, line: last?.line, ms: performance.now() - started})
@@ -426,7 +426,7 @@ async function check_contents(tab, page) {
 
 /** The pages of examples/elements/, each in an iframe: they work, and an edit changes only what it should. */
 async function check_elements(tab, files) {
-  const wrong = text => problem('components.html', text)
+  const wrong = text => problem('components/index.html', text)
   const box = name => `[...document.querySelectorAll('.try')].find(el => '${name}.html' === el.querySelector('a').textContent)`
   const inside = name => `${box(name)}.querySelector('iframe').contentDocument`
   const write = (name, code) => tab.run(`{
@@ -703,16 +703,16 @@ async function run_tests(tab, id) {
 }
 
 async function check_tests(tab) {
-  if (await tab.run(`!!globalThis.test_results`)) problem('tests.html', 'runs before anyone asks for it')
+  if (await tab.run(`!!globalThis.test_results`)) problem('tests/index.html', 'runs before anyone asks for it')
   let passed = []
   for (let [id, where] of [['in-worker', 'a worker'], ['in-page', 'the page']]) {
     await run_tests(tab, id)
     let {pass, fail, skip, names} = await counts(tab)
     passed.push(pass)
     console.log(`  tests in ${where}: ${pass} passed, ${fail} failed, ${skip} skipped`)
-    if (fail || pass < 2000) problem('tests.html', `in ${where}, ${pass} passed, ${fail} failed: ${names.slice(0, 5).join('; ')}`)
+    if (fail || pass < 2000) problem('tests/index.html', `in ${where}, ${pass} passed, ${fail} failed: ${names.slice(0, 5).join('; ')}`)
   }
-  if (passed[0] !== passed[1]) problem('tests.html', `passes ${passed.join(' tests in a worker, and ')} in the page`)
+  if (passed[0] !== passed[1]) problem('tests/index.html', `passes ${passed.join(' tests in a worker, and ')} in the page`)
 
   await tab.run(`document.getElementById('in-worker').click()`)
   await tab.until(`document.querySelector('.cells i.pass')`, 20)
@@ -730,8 +730,8 @@ async function check_offline(tab) {
   await run_tests(tab, 'in-worker')
   let {pass, fail, skip, names} = await counts(tab)
   console.log(`  without GitHub: ${pass} passed, ${fail} failed, ${skip} skipped`)
-  if (fail || pass < 1500 || !skip) problem('tests.html, without GitHub', `${pass} passed, ${fail} failed, ${skip} skipped: ${names.slice(0, 5).join('; ')}`)
-  if (!await tab.run(`!document.getElementById('problem').hidden`)) problem('tests.html, without GitHub', 'says nothing about it')
+  if (fail || pass < 1500 || !skip) problem('tests/index.html, without GitHub', `${pass} passed, ${fail} failed, ${skip} skipped: ${names.slice(0, 5).join('; ')}`)
+  if (!await tab.run(`!document.getElementById('problem').hidden`)) problem('tests/index.html, without GitHub', 'says nothing about it')
 }
 
 function check_links(dir, base, found) {
@@ -740,7 +740,7 @@ function check_links(dir, base, found) {
     let [path, id] = link.slice(base.length).split('#')
     path = path.replace(/(^|\/)$/, '$1index.html')
     if (!fs.existsSync(resolve(dir, path))) problem(page, `links to ${path}, which isn't there`)
-    else if (id && 'scan.html' !== path && !found[path]?.ids.includes(decodeURIComponent(id))) problem(page, `links to ${path}#${id}, which isn't there`)
+    else if (id && 'scan/index.html' !== path && !found[path]?.ids.includes(decodeURIComponent(id))) problem(page, `links to ${path}#${id}, which isn't there`)
   }
 }
 
@@ -759,7 +759,7 @@ try {
     await sleep(100)
   }
   let found = {}
-  for (let page of [...fs.readdirSync(dir), ...fs.readdirSync(resolve(dir, 'docs')).map(name => `docs/${name}`)].filter(name => name.endsWith('.html'))) { // one by one, as a tab behind another isn't drawn
+  for (let page of new Set(['*.html', '*/index.html', 'docs/*.html'].flatMap(glob => fs.globSync(glob, {cwd: dir}).sort()))) { // one by one, as a tab behind another isn't drawn
     try { found[page] = await check_page(browser, base, page, dir) }
     catch (err) { problem(page, err.message) }
   }

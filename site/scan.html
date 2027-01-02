@@ -1,7 +1,7 @@
 <title>Scan CBOR · cbor-atoms</title>
 <meta name="description" content="Paste CBOR, or drop a file, to see every item in it: where it is, its bytes and its value.">
 <h1>Scan</h1>
-<p class="lead">Every item in your CBOR: where it is, its bytes, and its value. Nothing leaves your browser. To link to some bytes, put them after a <code>#</code>, as hex, or as base64url after <code>#b64:</code>, such as <a href="#d74401020304">scan.html#d74401020304</a></p>
+<p class="lead">Every item in your CBOR: where it is, its bytes, and its value. Nothing leaves your browser. To link to some bytes, put them after a <code>#</code>, as hex, or as base64url after <code>#b64:</code>, such as <a href="#d74401020304">scan/#d74401020304</a></p>
 <cbor-scan data-cbor="#">
   <select slot="samples" aria-label="Samples">
     <option value="">Samples…</option>
@@ -13,4 +13,4 @@
     <option value="8301a1616b1c02">Malformed</option>
   </select>
 </cbor-scan>
-<script type="module" src="./lib/scan.js"></script>
+<script type="module" src="../lib/scan.js"></script>

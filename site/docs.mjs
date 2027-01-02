@@ -8,10 +8,10 @@ const DOCS = resolve(import.meta.dirname, '../docs')
 
 /** Pages whose examples don't run here, and what to say there. */
 const STATIC = {
-  'elements.md': 'The examples on this page are only to read. For ones to edit and run, see <a href="../components.html">Web Components</a>.',
+  'elements.md': 'The examples on this page are only to read. For ones to edit and run, see <a href="../components/">Web Components</a>.',
 }
 /** What this site has in place of a file of the repository. */
-const HERE = { '../examples/cbor_scan.html': '../scan.html' }
+const HERE = { '../examples/cbor_scan.html': '../scan/' }
 
 export const esc = s => s.replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`)
 /** The text of some HTML. */

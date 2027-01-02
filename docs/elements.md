@@ -385,7 +385,7 @@ With an `at`, it has none of its own, but gives a part of the CBOR around it to 
 </main>
 ```
 
-That is a COSE message, as [in an example on the site](https://shanewholloway.github.io/js-cbor-atoms/components.html#explain-a-message). Here,
+That is a COSE message, as [in an example on the site](https://shanewholloway.github.io/js-cbor-atoms/components/#explain-a-message). Here,
 `<cbor-diag>` shows only its payload, `[5, 6]`.
 
 | property | attribute | |

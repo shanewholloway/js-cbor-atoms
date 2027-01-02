@@ -2,6 +2,7 @@
 //
 // src/, examples/, test/ and site/lib/ keep their places in it. Locally they are links, so that an edit
 // shows after a refresh; --deploy makes copies. Pages are site/*.html and docs/*.md, each filled into layout/page.html.
+// `site/scan.html` becomes `scan/index.html`, so that its URL is `scan/`.
 import { execFileSync } from 'node:child_process'
 import * as fs from 'node:fs'
 import { hostname, userInfo } from 'node:os'
@@ -42,7 +43,10 @@ function place(out, deploy) {
   for (let [name, from] of Object.entries({src: 'src', examples: 'examples', test: 'test', lib: 'site/lib'})) {
     let to = resolve(out, name)
     fs.rmSync(to, {recursive: true, force: true}) // removes a link, not what it points to
-    if (!deploy) fs.symlinkSync(relative(out, resolve(ROOT, from)), to)
+    if (!deploy && 'examples' === name) { // a page is in that folder too, and must not get into the sources
+      fs.mkdirSync(to)
+      for (let file of fs.readdirSync(resolve(ROOT, from))) fs.symlinkSync(relative(to, resolve(ROOT, from, file)), resolve(to, file))
+    } else if (!deploy) fs.symlinkSync(relative(out, resolve(ROOT, from)), to)
     else for (let file of files_of(from)) {
       let copy = resolve(to, relative(from, file))
       fs.mkdirSync(dirname(copy), {recursive: true})
@@ -84,7 +88,7 @@ ${list}${is_inner ? '</ul>' : ''}</ul></details></nav>
 
 const NAV = [['index', 'Home'], ['examples', 'Examples'], ['components', 'Components'], ['scan', 'Scan'], ['tests', 'Tests'], ['benchmarks', 'Benchmarks'], ['setup', 'Setup'], ['docs/', 'Docs']]
 const nav = page => NAV.map(([name, title]) =>
-  `<a href="./${'index' === name ? '' : name.endsWith('/') ? name : name + '.html'}"${name === page ? ' aria-current="page"' : ''}>${title}</a>`).join('\n')
+  `<a href="./${'index' === name ? '' : name.endsWith('/') ? name : `${name}/`}"${name === page ? ' aria-current="page"' : ''}>${title}</a>`).join('\n')
 
 /** What a bundler keeps of some programs. */
 const PROGRAMS = [
@@ -170,6 +174,7 @@ async function fill(html, parts) {
 
 async function write_pages(out) {
   let layout = read(SITE, 'layout/page.html')
+  const below = html => html.replaceAll('"./', '"../') // for a page in a folder
   for (let file of pages()) {
     let page = file.slice(0, -5), html = read(SITE, source_of(file))
     const take = (re, other) => {
@@ -180,16 +185,17 @@ async function write_pages(out) {
     }
     let title = take(/<title>([^<]*)<\/title>\s*/, `${NAV.find(([name]) => name === page)?.[1] ?? page} · cbor-atoms`)
     let description = take(/<meta name="description" content="([^"]*)">\s*/, 'CBOR for JavaScript, in small pieces: a bundler keeps only the ones you use.')
-    let body = with_contents(with_headers(await fill(html, PARTS)))
-    fs.writeFileSync(resolve(out, file), await fill(layout, {...PARTS,
-      title: () => title, description: () => description, page: () => page, nav: () => nav(page), body: () => body}))
+    let is_home = 'index' === page, place = is_home ? out : resolve(out, page), at = is_home ? html => html : below
+    let body = with_contents(with_headers(await fill(html, PARTS)), is_home ? './' : '../')
+    fs.mkdirSync(place, {recursive: true})
+    fs.writeFileSync(resolve(place, 'index.html'), await fill(at(layout), {...PARTS,
+      title: () => title, description: () => description, page: () => page, nav: () => at(nav(page)), body: () => body}))
   }
 
   fs.rmSync(resolve(out, 'docs'), {recursive: true, force: true}) // a page that is gone, too
   fs.mkdirSync(resolve(out, 'docs'))
-  let below = layout.replaceAll('"./', '"../')
-  for (let {path, title, description, body} of docs_pages(REPO)) fs.writeFileSync(resolve(out, path), await fill(below, {...PARTS,
-    title: () => `${esc(title)} · cbor-atoms`, description: () => esc(description), page: () => 'docs', nav: () => nav('docs/').replaceAll('"./', '"../'),
+  for (let {path, title, description, body} of docs_pages(REPO)) fs.writeFileSync(resolve(out, path), await fill(below(layout), {...PARTS,
+    title: () => `${esc(title)} · cbor-atoms`, description: () => esc(description), page: () => 'docs', nav: () => below(nav('docs/')),
     body: () => with_contents(with_headers(body), '../')}))
 }
 

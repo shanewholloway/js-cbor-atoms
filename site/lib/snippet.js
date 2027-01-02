@@ -1,4 +1,4 @@
-// <site-snippet src="./examples/snippets/name.js">: an example to edit and run, and its size when bundled.
+// <site-snippet src="../examples/snippets/name.js">: an example to edit and run, and its size when bundled.
 //
 // Nothing runs, and neither Rollup nor terser is loaded, until a click. The first click for a size gives that of every
 // snippet on the page. An edit takes it away, until the next click.
@@ -179,7 +179,7 @@ class SiteSnippet extends LitElement {
     let is_cut = bytes.length > MAX_BYTES
     return html`<div class="result">
       <h4>${name} <span class="dim">${bytes_text(bytes.length)}</span>
-        ${is_cut || !bytes.length ? nothing : html`<a href="./scan.html#${bytes.toHex()}">open in scan</a>`}</h4>
+        ${is_cut || !bytes.length ? nothing : html`<a href="../scan/#${bytes.toHex()}">open in scan</a>`}</h4>
       ${is_cut ? html`<p class="dim">The first ${bytes_text(MAX_BYTES)}:</p>` : nothing}
       <div class="views" data-cbor=${`hex:${bytes.subarray(0, MAX_BYTES).toHex()}`}>
         <cbor-hex></cbor-hex>
