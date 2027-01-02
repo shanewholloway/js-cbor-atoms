@@ -670,6 +670,18 @@ export const cbor_edit = {
     assert.ok(/^Not a value/.test($(el, '#why').textContent) && 'zz' === field().value)
     await select(1)
     assert.ok(field() && $(el, '.tools').checkVisibility(), 'it waits, as another row is selected')
+    const esc = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true, composed: true })
+    selected(el).dispatchEvent(esc)
+    assert.ok(field() && !esc.defaultPrevented, 'not its key there')
+    for (const name of ['Enter', 'F2']) {
+      await select(6)
+      assert.ok(has_focus())
+      await key(name)
+      assert.ok('zz' === field().value && el.shadowRoot.activeElement === field(), `back into it by ${name}`)
+    }
+    await select(6); await key('Escape')
+    assert.ok(!field() && has_focus() && 6 === at(), 'and given up from its row')
+    await select(6); await key('Enter'); field().value = 'zz'; await leave($(el, '#edit button')); await select(1)
     await key('Enter')
     assert.equal(field().value, '"abc"')
   },
@@ -774,6 +786,21 @@ export const cbor_edit = {
     el.tags = null; await settle()
     assert.equal($$(el, '#empty').length, 1)
     assert.ok(!$(await put('<cbor-table></cbor-table>'), 'thead').checkVisibility(), 'only here')
+  },
+  async 'nor is a link: that finds nothing'() {
+    const el = await put('<cbor-edit data-cbor="link:#late"></cbor-edit>'), state = () => `${!!$(el, '#empty')} ${$(el, '[part=none]').checkVisibility()}`
+    await settle()
+    assert.equal(state(), 'false true')
+    for (const spec of ['', 'link:#late', '', 'link:#late']) { // no bytes before or after
+      el.dataset.cbor = spec; await settle()
+      assert.equal(state(), spec ? 'false true' : 'true false', `"${spec}"`)
+    }
+    stage.insertAdjacentHTML('beforeend', '<i id="late" data-cbor=""></i>'); await settle()
+    assert.equal(state(), 'true false', 'it is found, and empty')
+    $(el, '#empty .tools button').click(); await settle()
+    assert.equal(`${hex_of(el)} ${!!$(el, '.field')}`, 'f6 true')
+    find('#late').remove(); await settle()
+    assert.equal(state(), 'false true')
   },
   async 'undo, redo and help are in the header, with names, also where the value is hidden'() {
     for (const attrs of ['', 'hide="value"', 'style="width: 300px"']) {
@@ -1111,6 +1138,31 @@ export const cbor_edit_help = {
     seen.length = 0
     await key('Enter'); $(el, '.entry .help').click(); el.cbor = '8105'; await settle()
     assert.ok(!is_open() && !field())
+  },
+  async 'it goes with what is around it, and leaves Escape to others then'() {
+    for (const [tag, open, close] of [['dialog', z => z.showModal(), z => z.close()], ['details', z => { z.open = true }, z => { z.open = false }], ['div', z => { z.hidden = false }, z => { z.hidden = true }]]) {
+      const box = await put(`<${tag}><cbor-edit data-cbor="820102"></cbor-edit></${tag}>`), el = find('cbor-edit'), help = $(el, '#help'), is_open = () => help.matches(':popover-open')
+      open(box); await settle(); $(el, '#edit .help').scrollIntoView({ block: 'center' }) // as where someone can click it
+      const escape = () => { const ev = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true, composed: true }); document.body.dispatchEvent(ev); return ev.defaultPrevented }
+      $(el, '#edit .help').click(); await tick(100)
+      assert.ok(is_open(), tag)
+      close(box)
+      assert.ok(!escape(), `${tag}, at once`)
+      assert.ok(!is_open(), tag)
+      open(box); $(el, '#edit .help').click(); await tick(100)
+      close(box); await tick(200)
+      assert.ok(!is_open(), `${tag}, without a key`)
+    }
+  },
+  async 'not for a ? that is gone when it would show'() {
+    const { el, select, key } = await editor('820102'), help = $(el, '#help')
+    await select(1); await key('Enter')
+    const button = $(el, '.entry .help')
+    $(el, '#edit .help').click() // so the timer stays
+    const at = help.style.top
+    button.dispatchEvent(new PointerEvent('pointermove', { pointerType: 'mouse' }))
+    button.closest('.entry').remove(); await tick(250)
+    assert.ok(help.matches(':popover-open') && at === help.style.top && el._asked === $(el, '#edit .help'))
   },
   async 'what to type has the color that it has in the table'() {
     const { el } = await editor('8701f94000616141' + '01f580c101'), color = z => getComputedStyle(z).color

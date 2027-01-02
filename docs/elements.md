@@ -257,7 +257,7 @@ Right below an array, map or string in chunks is its beginning. Below any other 
 A tag holds only one item, so below the tag, or a number or text in it, is after the whole tag.
 
 After the end of an item at the top is another item, which makes a CBOR sequence, that `decode` rejects. While there is no CBOR, one row says "empty document", and
-takes the first item. That row is no entry: nothing that is linked shows it.
+takes the first item. That row is no entry: nothing that is linked shows it. It is not there while a [`link:`](#link) finds nothing.
 
 A change replaces only the bytes of its entry, and the counts in the headers around it. All else stays as it was written: integers that are longer
 than needed, indefinite lengths, the order of keys, and keys that are there twice. It says so beside a selected key that is, as that is
@@ -286,6 +286,8 @@ What you type decides the type:
 - Text that is not UTF-8 begins as `raw:` too, as it would be written otherwise.
 - In malformed CBOR, what comes before the error can be changed, but nothing can be added to or deleted from what has no end.
 - Entries of more than 65536 bytes begin with an empty field. Leave that empty to change nothing.
+
+A field whose text is no value stays open when you leave it. Enter on its row goes back into it, and Escape there gives it up.
 
 An open field is dropped, with what was typed, when other CBOR comes, or the element leaves the page. Other `tags` are shown once it is closed.
 

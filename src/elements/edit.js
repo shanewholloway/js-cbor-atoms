@@ -28,7 +28,7 @@ const SYNTAX = [
 /** @type {[string, string][]} */
 const KEYS = [
   ['↑ ↓', 'step'], ['←', 'to the container'], ['Enter, F2', 'edit'], ['Insert', 'add below'], ['Delete, Backspace', 'delete'],
-  ['Ctrl+Z, Cmd+Z', 'undo'], ['Ctrl+Shift+Z, Cmd+Shift+Z', 'redo'],
+  ['Ctrl+Z, Cmd+Z', 'undo'], ['Ctrl+Shift+Z, Cmd+Shift+Z, Ctrl+Y', 'redo'],
 ]
 /** @param {[string, string, string?][]} list */
 const _list = list => h('dl', null, ...list.flatMap(([term, what, kind]) => [h('dt', {className: kind ? `k-${kind}` : '', textContent: term}), h('dd', {textContent: what})]))
@@ -207,12 +207,12 @@ export class Edit extends Table {
   _update() {
     let has_focus = this._focus || this._body.contains(this._root.activeElement) // before the rows may go
     super._update()
-    let tr = this._tr, is_empty = !this._u8.length && !this._link.busy && !this.error
+    let tr = this._tr, is_empty = !this._u8.length && !this._link.busy && !this.error && !!this.cbor_link // what is added before a `link:` finds any would be lost
     this._scroll.hidden = false
     if (is_empty) {
       this._none.hidden = true
       if (!this._empty.isConnected) this._body.append(this._empty)
-    }
+    } else this._empty.remove()
     _set_on(this._undo_button, this._past.length)
     _set_on(this._redo_button, this._future.length)
     if (has_focus && !tr && !this._root.activeElement) (this._trs[0] ?? this._empty).focus({preventScroll: true})
@@ -280,7 +280,8 @@ export class Edit extends Table {
       return
     }
     let row = this._row_of('selection'), tr = this._tr
-    if (!row || !tr || tr === this._field?.tr) return
+    if (!row || !tr) return
+    if (this._field?.tr === tr) return this._field.input.focus() // it waits there, with text that is no value
     this._close()
     this._try(() => {
       let text = text_of(this._rows, row)
@@ -315,6 +316,13 @@ export class Edit extends Table {
     if (this._stale) this._redo()
   }
 
+  /** As `_close`, by a key. */
+  _give_up() {
+    this._sync()
+    this._close()
+    this._focus_row()
+  }
+
   /** Once it is there again, if it has to be made. */
   _focus_row() {
     this._tr?.focus({preventScroll: true})
@@ -327,11 +335,7 @@ export class Edit extends Table {
     if (ev.isComposing || 'Enter' !== ev.key && 'Escape' !== ev.key) return
     ev.preventDefault()
     if ('Enter' === ev.key) this._take()
-    else {
-      this._sync()
-      this._close()
-      this._focus_row()
-    }
+    else this._give_up()
   }
 
   /** @param {FocusEvent} ev */
@@ -442,7 +446,7 @@ export class Edit extends Table {
       onpointermove: (/** @type {PointerEvent} */ ev) => {
         if ('touch' === ev.pointerType) return
         clearTimeout(this._timer)
-        this._timer = setTimeout(() => this._show_help(button), 150)
+        this._timer = setTimeout(() => { if (button.checkVisibility()) this._show_help(button) }, 150) // it may be gone with its field
       },
       onpointerleave: () => this._hide_soon(),
       onfocus: () => { if (button.matches(':focus-visible')) this._show_help(button) },
@@ -464,6 +468,7 @@ export class Edit extends Table {
     let {signal} = this._ask_off = new AbortController, options = {signal, capture: true}
     document.addEventListener('keydown', ev => { // the focus may be anywhere. Nothing else is closed by this key
       if ('Escape' !== ev.key || ev.isComposing) return
+      if (!button.checkVisibility()) return this._hide_help() // the key is for something else
       ev.preventDefault()
       ev.stopImmediatePropagation()
       this._to_field()
@@ -473,6 +478,10 @@ export class Edit extends Table {
       let path = ev.composedPath()
       if (!path.includes(button) && !path.includes(this._help)) this._hide_help()
     }, options)
+    // It goes with what is around the button, such as a dialog that closes
+    let seen = new IntersectionObserver(() => { if (!button.checkVisibility()) this._hide_help() })
+    seen.observe(button)
+    signal.addEventListener('abort', () => seen.disconnect())
     for (let type of ['scroll', 'resize']) addEventListener(type, () => this._place_help(), options)
   }
 
@@ -518,7 +527,8 @@ export class Edit extends Table {
   _key(ev) {
     if (this._is_for(ev, '.entry') || 'Enter' === ev.key && this._is_for(ev)) return // that presses the button
     let act = ev.altKey || ev.ctrlKey || ev.metaKey || ev.shiftKey ? undefined
-      : {Enter: () => this._open(), F2: () => this._open(), Insert: () => this._add(), Delete: () => this._remove(), Backspace: () => this._remove()}[ev.key] // that is the delete key of a Mac
+      : {Enter: () => this._open(), F2: () => this._open(), Insert: () => this._add(), Delete: () => this._remove(), Backspace: () => this._remove(), // that is the delete key of a Mac
+        Escape: this._tr && this._tr === this._field?.tr ? () => this._give_up() : undefined}[ev.key]
     if (!act) return super._key(ev)
     ev.preventDefault()
     if (!this._tr && !this._pending) this._select(this._row_under(ev)) // the first has the focus while none is selected

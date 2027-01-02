@@ -27,7 +27,7 @@ Of each module on its own, without what it imports.
 | `elements/hex_core`        |   1410 B |   1597 B |   1590 B |   3267 B |   5541 B |
 | `elements/table`           |   1220 B |   1428 B |   1421 B |   3019 B |   4936 B |
 | `elements/table_core`      |   1216 B |   1399 B |   1398 B |   2953 B |   5085 B |
-| `elements/edit`            |   4565 B |   5021 B |   5087 B |  13838 B |  24553 B |
+| `elements/edit`            |   4663 B |   5118 B |   5193 B |  14236 B |  25323 B |
 | `elements/details`         |    921 B |   1105 B |   1086 B |   2105 B |   3917 B |
 | `elements/input`           |    477 B |    563 B |    552 B |   1141 B |   2138 B |
 | `elements/input_core`      |   1218 B |   1435 B |   1427 B |   3033 B |   4955 B |
@@ -35,7 +35,7 @@ Of each module on its own, without what it imports.
 | `elements/with`            |    307 B |    355 B |    358 B |    583 B |   2838 B |
 | `elements/define`          |    498 B |    566 B |    558 B |   1301 B |   2742 B |
 | `elements/link`            |    244 B |    314 B |    314 B |    458 B |    808 B |
-| `elements/linker`          |   2744 B |   2986 B |   2999 B |   7040 B |  20458 B |
+| `elements/linker`          |   2754 B |   2997 B |   3011 B |   7101 B |  20612 B |
 | `elements/near`            |    154 B |    185 B |    198 B |    256 B |    893 B |
 | `elements/core`            |   1618 B |   1866 B |   1875 B |   4289 B |   8562 B |
 | `elements/linked`          |    733 B |    862 B |    853 B |   1856 B |   5206 B |

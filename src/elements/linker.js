@@ -113,13 +113,17 @@ class Group {
     if (why === this.failed) return
     this.failed = why
     this.set({error: why})
+    this.tell('read') // as `cbor_link` is another, also if there was nothing before
     if (TOO_MANY === why) reportError(new Error(why)) // as if thrown, but what comes next still runs
   }
 
   /** Takes what `data-cbor` says now. */
   load() {
     let spec = this.el.getAttribute('data-cbor')?.trim() ?? '', is_link = IS_LINK.test(spec)
-    this.failed = undefined
+    if (undefined !== this.failed) {
+      this.failed = undefined
+      this.tell('read')
+    }
     if (_by_element.get(this.el)?.is_source && (!spec || is_link)) this.set({error: spec ? 'A link can\'t have a link:' : 'The link has no data-cbor'})
     else if (!is_link) this.read(spec, null, true) // else _resolve says what there is
   }
