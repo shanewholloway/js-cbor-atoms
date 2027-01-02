@@ -96,7 +96,7 @@ mark it with `/* @__PURE__ */`. A new export needs a budget in `BUDGETS`.
 ## Examples in the docs
 
 `test:docs` runs each block of `README.md` and `docs/*.md` that starts with ` ```js `, and checks the results in its comments. `doctest.js`
-has no part that needs Node, so that a page can do the same.
+has no part that needs Node, so the pages of docs/ on [the site](../site/README.md#docs) do the same in a browser.
 
 - Each block is a module. A name that it lacks comes from the nearest block before it, on the same page, that has it
   at the top level, unless the block declares it anywhere, also as a parameter. So a block may declare `let u8` again, and what it needs is there to read, in it or above.

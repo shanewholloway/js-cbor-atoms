@@ -9,7 +9,7 @@ mise run site:serve    # serves that at http://localhost:8080/js-cbor-atoms/, fo
 mise run site:check    # opens every page in headless Chrome; needs google-chrome, or its path in CHROME
 ```
 
-With `site:serve` running, save and refresh: the pages are built again after each change in `site/` and `src/`. If
+With `site:serve` running, save and refresh: the pages are built again after each change in `site/`, `docs/` and `src/`. If
 8080 is taken, use `PORT=8081 mise run site:serve`. Its Caddy has no admin endpoint and saves no configuration, so
 it doesn't disturb another one.
 
@@ -31,7 +31,7 @@ import map and the footer, and fills in each `{{part}}`, as listed under `PARTS`
 - To use a component of Web Awesome, write its tag, in a page or a module of `lib/`. The build finds it, and adds it to
   `vendor/webawesome.js`. The icons that need its CDN won't load: only the built-in ones do.
 - The editors, and the colors of code, are by CodeMirror, from the CDN [esm.sh](https://esm.sh): see `lib/editor.js`. Without it, the examples,
-  the web components and the box on the home page don't work. Nothing else comes from a CDN. Its packages must share one copy of each other, so the import map
+  the web components and the box on the home page don't work, and the docs run but can't be edited. Nothing else comes from a CDN. Its packages must share one copy of each other, so the import map
   has all of them, with their versions: to update, change those together.
 - In the console, `await cbor_atoms` is the library.
 
@@ -42,6 +42,26 @@ all of them, and nothing is asked of jsDelivr.
 
 `lib/site.css` has the look. The `--cbor-*` variables are those of the elements, set from the theme of Web Awesome; the
 `-fill` ones are only for the site.
+
+## Docs
+
+The pages at `docs/` are `docs/*.md` of the repository, made by `docs.mjs` with [marked](https://marked.js.org): `docs/README.md` is `docs/`, and
+`decoding.md` is `docs/decoding.html`. Nothing in the Markdown is for the site.
+
+- Headings have the anchors of GitHub. A link to another page of the docs leads to that page here, and one to any other file, such as `../README.md`, to GitHub.
+  The build stops for a link that it doesn't know.
+- The links above the title are in the order of "Guides" in `docs/README.md`.
+- Each block that starts with ` ```js ` is an example that runs, by the rules in [test/README.md](../test/README.md#examples-in-the-docs): `test/doctest.js`
+  finds the results in its comments, and they go beside the code, level with their lines; one that long output pushes down has the number of its line.
+  In a narrow window they go below the code, all with numbers. `js static` is only shown. `elements.md` is static as a whole, by `STATIC` in `docs.mjs`, which has the note for its readers.
+- After the page has loaded, `lib/docs.js` runs all examples, in order, in one worker, and marks what is as written. Examples may share objects, so what one does
+  to them shows in a later one.
+- A rejection that nothing handles counts as a failure of the example that made it. What a timer does after an example has ended can escape. If an example
+  doesn't end, those after it are "not run", which is neither passed nor failed.
+- **Run** makes an example an editor. After an edit, each line that can have a result shows it, without a mark, and no comment is needed. An example
+  runs in a new worker, after all those before it, as they were edited.
+
+`site:check` fails unless all of them pass in Chrome, and are as many as in the Markdown. The examples of the main README aren't on the site: `test:docs` has them.
 
 ## Benchmarks
 
@@ -99,7 +119,7 @@ mise x -- gh workflow run pages.yml --ref site/0.0.5
 
 ## For each release
 
-Made by the build, so nothing to do: the version in the footer, in the recipe with the CDN and in the web components, the sizes on the
+Made by the build, so nothing to do: the version in the footer, in the recipe with the CDN and in the web components, the docs, the sizes on the
 home page and of the examples, the tests, and the bytes above the headings.
 
 First, by hand, and committed:
@@ -134,7 +154,7 @@ mise run release
 
 In this order, it:
 
-1. Pushes `main`, and waits for its tests on GitHub, as a version on npm can't be replaced. The links to the docs go to `main` too.
+1. Pushes `main`, and waits for its tests on GitHub, as a version on npm can't be replaced. Links to files on GitHub go to `main` too.
 2. Pushes the tag. That deploys the site, and `.github/workflows/publish.yml` tests, packs and stages the package on npm.
 3. Asks you to approve the version on npmjs.com, with 2FA, and waits until it is public. Until then, the recipe with the CDN fails, and
    so do copies of the web components, as they load that version. All else on the site uses its own copy of the library.
@@ -161,7 +181,7 @@ Set this up once, before the first release by `publish.yml`:
 
 Now and then, not for each release:
 
-- `site/package.json`: Web Awesome, lit, Rollup, terser, es-module-lexer and the font. `pnpm outdated` in `site/`. New versions of Rollup or terser change all
+- `site/package.json`: Web Awesome, lit, marked, Rollup, terser, es-module-lexer and the font. `pnpm outdated` in `site/`. New versions of Rollup or terser change all
   sizes. Keep terser at the version of the root `package.json`.
 - CodeMirror, in the import map of `layout/page.html`: all of its packages together, as they share one copy of each other.
 - The actions in `.github/workflows/`, and the libraries in `benchmarks/package.json`, with the links in `HOMEPAGE` of `benchmarks/libs/index.js`.

@@ -1,4 +1,4 @@
-// Serves _site/ with Caddy, and builds the pages again when something in site/ or src/ changes.
+// Serves _site/ with Caddy, and builds the pages again when something in site/, docs/ or src/ changes.
 // `mise run site:serve`, or on another port: `PORT=8081 mise run site:serve`
 import { spawn } from 'node:child_process'
 import { createServer } from 'node:net'

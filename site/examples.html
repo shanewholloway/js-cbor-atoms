@@ -4,7 +4,7 @@
 {{contents}}
 
 <p>Each step is a module that you can edit and run here, and then copy to your project. What it exports is its
-result: bytes are shown as <a href="https://github.com/shanewholloway/js-cbor-atoms/blob/main/docs/diagnostics.md">diagnostic
+result: bytes are shown as <a href="./docs/diagnostics.html">diagnostic
 notation</a> and as hex. The code runs in your browser, and only when you press Run.</p>
 
 <p>Press <strong>Bundled size</strong> to see what each step costs. That loads Rollup and terser, bundles the code in this page,
@@ -15,45 +15,45 @@ and lists what is left of the library. Then edit an example, and press it again 
 <h3 id="encode_decode">Encode and decode</h3>
 <p>The easiest way: <code>encode</code> takes any value, and <code>decode</code> gives it back, with its dates, sets and bigints.
 It costs the most of the ways to do that, as both have to be ready for anything. See
-<a href="https://github.com/shanewholloway/js-cbor-atoms/blob/main/docs/encoding.md">Encoding</a> and
-<a href="https://github.com/shanewholloway/js-cbor-atoms/blob/main/docs/decoding.md">Decoding</a>.</p>
+<a href="./docs/encoding.html">Encoding</a> and
+<a href="./docs/decoding.html">Decoding</a>.</p>
 <site-snippet src="./examples/snippets/encode_decode.js"></site-snippet>
 
 <h3 id="encode_core">A smaller encode</h3>
 <p>The <code>encode</code> of <code>encoder_core.js</code> writes the same plain data, but chooses no tags: it refuses a
 <code>Date</code>, and writes a <code>Set</code> as an array. Switching is a change of the import only. See
-<a href="https://github.com/shanewholloway/js-cbor-atoms/blob/main/docs/encoding.md#two-modules">Two modules</a>.</p>
+<a href="./docs/encoding.html#two-modules">Two modules</a>.</p>
 <site-snippet src="./examples/snippets/encode_core.js"></site-snippet>
 
 <h2 id="shapes">Data of a known shape</h2>
 
 <h3 id="write_point">Write it with atoms</h3>
 <p>When you know what you send, name just the pieces that it needs. The bundle has nothing else. Try writing one more pair,
-with <code>w_bool</code>. See <a href="https://github.com/shanewholloway/js-cbor-atoms/blob/main/docs/atoms.md">Atoms</a>.</p>
+with <code>w_bool</code>. See <a href="./docs/atoms.html">Atoms</a>.</p>
 <site-snippet src="./examples/snippets/write_point.js"></site-snippet>
 
 <h3 id="read_point">Read it with atoms</h3>
 <p>Each writer has a reader to match: <code>r_int</code> reads what <code>w_int</code> writes. As the reader expects this shape,
 it checks the input too. See
-<a href="https://github.com/shanewholloway/js-cbor-atoms/blob/main/docs/reading_atoms.md">Reading atoms</a>.</p>
+<a href="./docs/reading_atoms.html">Reading atoms</a>.</p>
 <site-snippet src="./examples/snippets/read_point.js"></site-snippet>
 
 <h2 id="tags">Dates, sets and other tags</h2>
 
 <h3 id="write_tags">Write tags</h3>
 <p>A tag is a number that says what an item means, such as 37 for a UUID. Import the ones you need, each by its name.
-See <a href="https://github.com/shanewholloway/js-cbor-atoms/blob/main/docs/tags.md">Tags</a>.</p>
+See <a href="./docs/tags.html">Tags</a>.</p>
 <site-snippet src="./examples/snippets/write_tags.js"></site-snippet>
 
 <h3 id="read_tags">Choose the tags to read</h3>
 <p>In place of all the tags that <code>decode</code> knows, give a list of your own. Here the set is not on it, so it stays a
 <code>Tag</code>: add <code>[258, rtag_set]</code>, and look at the size again. See
-<a href="https://github.com/shanewholloway/js-cbor-atoms/blob/main/docs/tags.md#data-of-any-shape">Data of any shape</a>.</p>
+<a href="./docs/tags.html#data-of-any-shape">Data of any shape</a>.</p>
 <site-snippet src="./examples/snippets/read_tags.js"></site-snippet>
 
 <h3 id="own_classes">Your own classes</h3>
 <p>Give <code>encode</code> an encoder for each class, and it finds them at any depth. See
-<a href="https://github.com/shanewholloway/js-cbor-atoms/blob/main/docs/encoding.md#your-own-types">Your own types</a>, and
+<a href="./docs/encoding.html#your-own-types">Your own types</a>, and
 <a href="https://github.com/shanewholloway/js-cbor-atoms/blob/main/examples/generic_object.js">a complete program</a> that reads
 them back too.</p>
 <site-snippet src="./examples/snippets/own_classes.js"></site-snippet>
@@ -62,25 +62,25 @@ them back too.</p>
 
 <h3 id="streams">Streams</h3>
 <p>Encode items from any source as they come, and decode them again from chunks that are split anywhere. See streams for
-<a href="https://github.com/shanewholloway/js-cbor-atoms/blob/main/docs/encoding.md#streams">encoding</a> and
-<a href="https://github.com/shanewholloway/js-cbor-atoms/blob/main/docs/decoding.md#streams">decoding</a>.</p>
+<a href="./docs/encoding.html#streams">encoding</a> and
+<a href="./docs/decoding.html#streams">decoding</a>.</p>
 <site-snippet src="./examples/snippets/streams.js"></site-snippet>
 
 <h3 id="diagnostics">Text for people</h3>
 <p><code>diag</code> prints any CBOR, also when it is broken: remove the last two digits of the hex to see. The descriptions of
 tags are only in the bundle because this imports <code>diag_tags</code>. See
-<a href="https://github.com/shanewholloway/js-cbor-atoms/blob/main/docs/diagnostics.md">Diagnostics</a>.</p>
+<a href="./docs/diagnostics.html">Diagnostics</a>.</p>
 <site-snippet src="./examples/snippets/diagnostics.js"></site-snippet>
 
 <h3 id="cose_sign1">Signed messages</h3>
 <p>COSE wraps bytes in a message that shows who made it. The library has no cryptography, so you give it yours: here Ed25519 of
 WebCrypto, which adds nothing to the bundle. See
-<a href="https://github.com/shanewholloway/js-cbor-atoms/blob/main/docs/cose.md">COSE</a>.</p>
+<a href="./docs/cose.html">COSE</a>.</p>
 <site-snippet src="./examples/snippets/cose_sign1.js"></site-snippet>
 
 <h3 id="cwt">Tokens</h3>
 <p>A CBOR Web Token is a signed message with claims, as a JWT is in JSON. Set <code>exp</code> to <code>now</code>, and it is
-refused. See <a href="https://github.com/shanewholloway/js-cbor-atoms/blob/main/docs/cose.md#tokens">Tokens</a>.</p>
+refused. See <a href="./docs/cose.html#tokens">Tokens</a>.</p>
 <site-snippet src="./examples/snippets/cwt.js"></site-snippet>
 
 <script type="module" src="./lib/snippet.js"></script>

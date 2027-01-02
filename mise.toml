@@ -192,7 +192,7 @@ depends = ["site:deps", "vectors"]
 run = "bun site/serve.mjs"
 
 [tasks."site:check"]
-description = "Build the site as for deployment, in a temporary folder, and open every page of it in headless Chrome"
+description = "Build the site as for deployment, in a temporary folder, open every page of it in headless Chrome, and run its examples and those of the docs"
 depends = ["site:deps", "vectors"]
 run = "bun site/check.mjs"
 

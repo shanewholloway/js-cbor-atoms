@@ -3,7 +3,7 @@
 // See test/README.md for the notation.
 import { readdirSync, readFileSync } from 'node:fs'
 import { registerHooks } from 'node:module'
-import { blocks_of, check, module_of } from '../test/doctest.js'
+import { blocks_of, module_of, run_blocks } from '../test/doctest.js'
 
 const root = new URL('../', import.meta.url)
 const NO_CODE = ['docs/compressed.md'] // any other page without blocks is a failure
@@ -33,27 +33,23 @@ async function run(page) {
   if (!blocks.length && !NO_CODE.includes(page)) return fail(page, 1, 'no blocks of js found')
 
   const url_of = block => `${new URL(page, root)}?block=${block.line}`
-  let failed = new Map(), count = 0, run = blocks.filter(z => !z.is_static), others = run.flatMap(z => z.unchecked)
-  for (let block of run) {
-    let url = url_of(block), left = new Map(block.results.map(({ line, want }) => [line, want]))
-    sources.set(url, module_of(block, url_of))
-    globalThis.$result = async (line, fn) => {
-      let want = left.get(line), { ok, got } = await check(fn, want)
-      left.delete(line)
+  let count = 0, run = blocks.filter(z => !z.is_static), others = run.flatMap(z => z.unchecked)
+  const load = block => {
+    sources.set(url_of(block), module_of(block, url_of))
+    return import(url_of(block))
+  }
+  await run_blocks(run, load, {
+    result(block, { line, want }, { ok, got }) {
       count++
       if (!ok) fail(page, line, `expected ${want}`, `got      ${clip(got)}`)
-    }
-    try {
-      await import(url)
-      for (let [line, want] of left) fail(page, line, `expected ${want}`, 'got      nothing, as the line did not run')
-    } catch (err) {
-      let first = failed.get(err) // the same error, when it is of a block that this one imports
-      if (!first) failed.set(err, block)
-      let line = String(err?.stack).split(`${url}:`)[1]?.match(/^\d+/)?.[0]
-      fail(page, line ?? block.line, first ? `needs the block at line ${first.line}, which failed`
-        : `expected the block to run`, ...first ? [] : [`got      ${err?.name}: ${err?.message}`])
-    }
-  }
+    },
+    end(block, { failed, err, needs, left }) {
+      if (needs) return fail(page, block.line, `needs the block at line ${needs.line}, which failed`)
+      if (!failed) for (let { line, want } of left) fail(page, line, `expected ${want}`, 'got      nothing, as the line did not run')
+      else fail(page, String(err?.stack).split(`${url_of(block)}:`)[1]?.match(/^\d+/)?.[0] ?? block.line,
+        'expected the block to run', `got      ${err?.name}: ${err?.message}`)
+    },
+  })
   log(`${page}: ${run.length} blocks run, ${blocks.length - run.length} static, ${count} results checked, ${others.length} comments not`)
   if (args.includes('--unchecked')) for (let { line, text } of others) log(`  ${page}:${line}  ${text}`)
   unchecked += others.length

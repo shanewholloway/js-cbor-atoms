@@ -1,0 +1,43 @@
+/* The pages of docs/: their examples, each with its results beside it, or below where there is no room for that */
+.guides { flex: none; margin-block: -1rem 2.5rem; font-size: .875rem }
+.table { overflow-x: auto; margin-block-end: var(--wa-content-spacing) }
+.table table { margin: 0 }
+.table :is(th, td) { vertical-align: top }
+
+/* The boxes are as those of tests.html */
+.checks { margin-block: 1.5rem } #about { font-size: .875rem; color: var(--cbor-dim); margin: .5rem 0 0 }
+:is(.checks, .example) i { display: inline-block; box-sizing: border-box; width: 8px; height: 10px; background: var(--cbor-line) }
+:is(.checks, .example) i[hidden] { display: none } :is(.checks, .example) i.pass { background: var(--passed) } :is(.checks, .example) i.fail { background: var(--cbor-error) }
+:is(.checks, .example) i.skip { background: none; border: 1px solid var(--cbor-dim) }
+.announced { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden }
+
+.example { container-type: inline-size; margin-block: 1rem 1.5rem; border: 1px solid var(--cbor-line); border-radius: var(--wa-border-radius-m); background: var(--cbor-bg); overflow: clip }
+.example .bar { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .25rem .625rem; border-bottom: 1px solid var(--cbor-line); font-size: .8125rem }
+.example .state i { margin-inline-end: .25rem } .example .state { margin-inline-end: auto; color: var(--cbor-dim) }
+.example .no-editor { color: var(--cbor-dim) }
+.example button { padding: .125rem .625rem; font-size: .8125rem }
+.sides { display: flex; flex-direction: column; font: var(--cbor-mono) }
+.source { display: flex; flex: 1 1 0; min-width: 0; background: var(--cbor-panel) }
+.source.editor { display: block }
+.source pre { margin: 0; padding: .6rem; border: 0; border-radius: 0; background: none; font: inherit; flex: 1; min-width: 0; overflow-x: auto }
+.source .lines { flex: none; padding-inline-end: 0; color: var(--cbor-dim); text-align: end; user-select: none; -webkit-user-select: none }
+.source code { font: inherit }
+.results { list-style: none; margin: 0; padding: .6rem 0; border-top: 1px solid var(--cbor-line) }
+.results:empty { display: none }
+.results li { position: relative; margin: 0; max-width: none; padding-inline: 2.25rem .6rem }
+.results .n { position: absolute; inset-inline-start: 0; width: 1.75rem; color: var(--cbor-dim); text-align: end }
+.results div { max-height: 16lh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere }
+.results i { margin-inline-end: .5rem }
+.results code { display: block; font: inherit; color: var(--cbor-dim) }
+.results .log { color: var(--cbor-dim) }
+
+@container (min-width: 46rem) {
+  .sides { flex-direction: row }
+  .source { flex-grow: 3 }
+  /* a row for each line of the code, so that a result is level with its line, and may use the lines up to the next */
+  .results { flex: 2 1 0; min-width: 0; display: grid; grid-auto-rows: minmax(1lh, auto); align-content: start; border-top: 0; border-inline-start: 1px solid var(--cbor-line) }
+  .results li { grid-row: var(--at) / var(--to) }
+  /* one that is pushed below its line, by what is above it, keeps its number */
+  .results li:not(.pushed) { padding-inline-start: .6rem }
+  .results li:not(.pushed) .n { clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden }
+}

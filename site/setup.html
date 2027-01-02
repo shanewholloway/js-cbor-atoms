@@ -73,7 +73,7 @@ bun build main.js --minify --outdir=dist
 <p>The browser then loads whole modules, not only the atoms you use: fine for a small page, or to try something. Modules don't load from <code>file://</code>, so serve the folder over HTTP.</p>
 
 <h2>Elements</h2>
-<p>The <a href="{{repo}}/blob/main/docs/elements.md">web components</a> that show CBOR are classes, and you choose their tags. With a bundler:</p>
+<p>The <a href="./docs/elements.html">web components</a> that show CBOR are classes, and you choose their tags. With a bundler:</p>
 <div class="code"><pre><code id="elements-js" data-lang="js">import { Hex } from 'cbor-atoms/elements/hex.js'
 customElements.define('cbor-hex', Hex)
 </code></pre><wa-copy-button from="elements-js"></wa-copy-button></div>

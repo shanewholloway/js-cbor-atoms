@@ -1,7 +1,9 @@
-// Runs a module in a worker, so that code without an end can be stopped. What it exports is its result.
+// Runs a module in a worker, so that code without an end can be stopped. What it exports is its result. Or the examples of a
+// page of docs/, whose results are those of their statements.
+import { module_of } from '../test/doctest.js'
 import { resolve, short, source_of } from './shake.js'
 
-const MAX_MESSAGES = 1000 // more than runner.js sends
+const MAX_MESSAGES = 1000 // more than runner.js sends for one module
 
 /** The import map of the page, with full URLs, as it does not apply in a worker. */
 const IMPORTS = Object.keys(JSON.parse(document.querySelector('script[type=importmap]').textContent).imports)
@@ -88,35 +90,72 @@ export async function run(code, { url = document.baseURI, timeout = 5000, signal
   if (signal?.aborted) return
 
   let module_url = blob_url(ready.code)
+  await start({ url: module_url, names: ready.names, base: url }, { timeout, signal, on_result, code_of: () => ready.code })
+  URL.revokeObjectURL(module_url)
+}
+
+/**
+ * Runs the blocks of test/doctest.js, in order, in one worker, as they may share objects.
+ * @param {import('../../test/doctest.js').Block[]} blocks   each with the lines of its own, from 1
+ * @param {object} options
+ * @param {number} [options.timeout]   in milliseconds, for each of them
+ * @param {AbortSignal} [options.signal]   stops it
+ * @param {(z: {i: number} & ({start: true} | {end: true} | {line: number, ok: boolean, got: string} | Log | Failure)) => void} options.on_result
+ *   `i` is the index of the block
+ * @returns {Promise<void>}   as that of `run`
+ */
+export async function run_examples(blocks, { timeout = 5000, signal, on_result }) {
+  let codes = [], urls = new Map()
+  for (let block of blocks) {
+    let code
+    try { ({ code } = await for_worker(module_of(block, z => urls.get(z)), document.baseURI)) }
+    catch (err) { code = `throw new TypeError(${JSON.stringify(err.message)})` } // once it is its turn
+    codes.push(code)
+    urls.set(block, block.url = blob_url(code))
+  }
+  if (!signal?.aborted) await start({ blocks, base: document.baseURI }, { timeout, signal, on_result, code_of: i => codes[i] })
+  for (let url of urls.values()) URL.revokeObjectURL(url)
+}
+
+/** Starts the worker with `task`, and waits for its end. `code_of` gives the code, for where a syntax error is. */
+async function start(task, { timeout, signal, on_result, code_of }) {
   let worker = new Worker(new URL('./runner.js', import.meta.url), { type: 'module' })
   let { promise, resolve: ended } = Promise.withResolvers(), is_over = false
   const end = error => {
     if (is_over) return
     is_over = true
     worker.terminate() // at once, before its next message
-    if (error) on_result({ error })
+    if (error) on_result({ i, error })
     ended()
   }
-  let timer = setTimeout(() => end(`Stopped, as it did not end in ${timeout / 1000} seconds`), timeout)
+  let timer, i, count = 0, last // so that they stay in order
+  const start_timer = () => {
+    clearTimeout(timer)
+    timer = setTimeout(() => end(`Stopped, as it did not end in ${timeout / 1000} seconds`), timeout)
+  }
+  start_timer()
   const on_abort = () => end()
   signal?.addEventListener('abort', on_abort)
 
-  let count = 0, last // so that they stay in order
   worker.onmessage = ({ data }) => {
+    if (data.start) {
+      start_timer()
+      count = 0
+      i = data.i
+    }
     if (++count > MAX_MESSAGES) return end('Stopped, as it sent too much')
     last = Promise.resolve(last).then(async () => {
       if (data.done) return end()
-      if (data.is_syntax) data.line ??= await syntax_line(ready.code)
+      if (data.is_syntax) data.line ??= await syntax_line(code_of(data.i))
       if (data.stack) data.why = await library_line(data.stack).catch(() => {})
       if (data.error) data.error = short(data.error)
       if (!is_over) on_result(data)
     })
   }
   worker.onerror = ev => end(ev.message || 'The worker failed')
-  worker.postMessage({ url: module_url, names: ready.names, base: url, imports: IMPORTS })
+  worker.postMessage({ ...task, imports: IMPORTS })
 
   await promise
   clearTimeout(timer)
   signal?.removeEventListener('abort', on_abort)
-  URL.revokeObjectURL(module_url)
 }

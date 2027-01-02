@@ -1,12 +1,13 @@
 // Builds the site in _site/: `mise run site`, or `mise run site --deploy` for GitHub Pages.
 //
 // src/, examples/, test/ and site/lib/ keep their places in it. Locally they are links, so that an edit
-// shows after a refresh; --deploy makes copies. Pages are site/*.html, each filled into layout/page.html.
+// shows after a refresh; --deploy makes copies. Pages are site/*.html and docs/*.md, each filled into layout/page.html.
 import { execFileSync } from 'node:child_process'
 import * as fs from 'node:fs'
 import { hostname, userInfo } from 'node:os'
 import { dirname, relative, resolve } from 'node:path'
 import encode from '../src/encoder.js'
+import { docs_pages, esc, text_of } from './docs.mjs'
 import { vendor } from './vendor.mjs'
 import { sizes_of } from './size.mjs'
 
@@ -53,8 +54,6 @@ function place(out, deploy) {
 //////////////////////////////////////////////////////
 // Parts of pages
 
-const esc = s => s.replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`)
-
 /** A text as CBOR, in hex, its header apart. Only a decoration, so not for screen readers. */
 function as_cbor(text) {
   let bytes = encode(text).toHex().match(/../g), n = Buffer.byteLength(text), at = bytes.length - n
@@ -63,28 +62,29 @@ function as_cbor(text) {
 
 /** Gives each h1 and h2 the CBOR of its text, and an id to link to; each h3 only the id, and only where there are links to them. */
 const with_headers = html => html.replace(html.includes(CONTENTS) ? /<h([123])([^>]*)>([^]*?)<\/h\1>/g : /<h([12])([^>]*)>([^]*?)<\/h\1>/g, (_, n, attrs, inner) => {
-  let text = inner.replace(/<[^>]*>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/\s+/g, ' ').trim()
+  let text = text_of(inner)
   let id = / id=/.test(attrs) ? '' : ` id="${text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}"`
   return `<h${n}${attrs}${id}>${'3' === n ? '' : as_cbor(text)}${inner}</h${n}>`
 })
 
 const CONTENTS = '{{contents}}'
-/** In place of that, links to each h2, and below it to each h3 that follows, once they have their ids. With a style and a script of its own. */
-const with_contents = html => html.replace(CONTENTS, () => {
+/** In place of that, links to each h2, and below it to each h3 that follows, once they have their ids. With a style and a script of its own,
+ * which are in `root`. */
+const with_contents = (html, root = './') => html.replace(CONTENTS, () => {
   let list = '', is_inner = false
   for (let [, n, id, inner] of html.matchAll(/<h([23])[^>]*? id="([^"]*)"[^>]*>([^]*?)<\/h\1>/g)) {
     if (is_inner !== ('3' === n)) list += (is_inner = !is_inner) ? '<ul>' : '</ul>'
     list += `<li><a href="#${id}">${inner.replace(/<span class="cbor"[^]*?<\/span>|<[^>]*>/g, '')}</a>\n`
   }
-  return `<link rel="stylesheet" href="./lib/contents.css">
+  return `<link rel="stylesheet" href="${root}lib/contents.css">
 <nav class="contents" aria-label="On this page"><details><summary>On this page<span></span></summary><ul>
 ${list}${is_inner ? '</ul>' : ''}</ul></details></nav>
-<script type="module" src="./lib/contents.js"></script>`
+<script type="module" src="${root}lib/contents.js"></script>`
 })
 
-const NAV = [['index', 'Home'], ['examples', 'Examples'], ['components', 'Components'], ['scan', 'Scan'], ['tests', 'Tests'], ['benchmarks', 'Benchmarks'], ['setup', 'Setup']]
+const NAV = [['index', 'Home'], ['examples', 'Examples'], ['components', 'Components'], ['scan', 'Scan'], ['tests', 'Tests'], ['benchmarks', 'Benchmarks'], ['setup', 'Setup'], ['docs/', 'Docs']]
 const nav = page => NAV.map(([name, title]) =>
-  `<a href="./${'index' === name ? '' : name + '.html'}"${name === page ? ' aria-current="page"' : ''}>${title}</a>`).join('\n')
+  `<a href="./${'index' === name ? '' : name.endsWith('/') ? name : name + '.html'}"${name === page ? ' aria-current="page"' : ''}>${title}</a>`).join('\n')
 
 /** What a bundler keeps of some programs. */
 const PROGRAMS = [
@@ -184,6 +184,13 @@ async function write_pages(out) {
     fs.writeFileSync(resolve(out, file), await fill(layout, {...PARTS,
       title: () => title, description: () => description, page: () => page, nav: () => nav(page), body: () => body}))
   }
+
+  fs.rmSync(resolve(out, 'docs'), {recursive: true, force: true}) // a page that is gone, too
+  fs.mkdirSync(resolve(out, 'docs'))
+  let below = layout.replaceAll('"./', '"../')
+  for (let {path, title, description, body} of docs_pages(REPO)) fs.writeFileSync(resolve(out, path), await fill(below, {...PARTS,
+    title: () => `${esc(title)} · cbor-atoms`, description: () => esc(description), page: () => 'docs', nav: () => nav('docs/').replaceAll('"./', '"../'),
+    body: () => with_contents(with_headers(body), '../')}))
 }
 
 /** The tags of Web Awesome in the pages, and in the modules of lib/, so that vendor/ has just those. */
@@ -198,14 +205,14 @@ export async function build({deploy=false, out=OUT} = {}) {
   await write_pages(out)
 }
 
-/** Builds again after each change in site/ or src/. An error is shown, and the pages stay as they were. */
+/** Builds again after each change in site/, docs/ or src/. An error is shown, and the pages stay as they were. */
 export function watch() {
   let timer, last = Promise.resolve()
   const again = () => {
     clearTimeout(timer)
     timer = setTimeout(() => last = last.then(() => build()).then(() => console.log('built'), err => console.error(err.message)), 100)
   }
-  for (let dir of [SITE, resolve(ROOT, 'src')])
+  for (let dir of [SITE, resolve(ROOT, 'docs'), resolve(ROOT, 'src')])
     fs.watch(dir, {recursive: true}, (_, name) => { if (!/node_modules/.test(name ?? '')) again() })
 }
 

@@ -1,5 +1,6 @@
 // The `js` blocks of a page in Markdown as modules that run, and the results in their comments. The notation is in
-// README.md. Runs anywhere, as the caller makes the URLs and imports them: see scripts/test-docs.mjs.
+// README.md. Runs anywhere, as the caller makes the URLs and imports them: scripts/test-docs.mjs does in Node, and
+// site/lib/runner.js in a browser.
 
 /**
  * @typedef {object} Block
@@ -8,9 +9,16 @@
  * @property {boolean} is_static marked as `js static`, so it can't run
  * @property {Set<string>} names that it has at the top level
  * @property {Map<Block, string[]>} from the names it takes from earlier blocks
- * @property {{line: number, want: string}[]} results in its comments, to check
+ * @property {Result[]} results in its comments, to check
  * @property {{line: number, text: string}[]} unchecked its other comments
  * @property {string} checked the code, which gives each result to `$result`
+ * @property {string} shown the code without the comments of its results, each line in its place
+ *
+ * @typedef {object} Result
+ * @property {number} line of the comment
+ * @property {number} at the line of the statement, which is the one before when the comment is by itself
+ * @property {string} want what the value has to be
+ * @property {string} text all of the comment, also any prose after the result
  */
 
 /** The `js` blocks of a page. Throws for one that looks like it would be checked, but would not be.
@@ -44,6 +52,30 @@ export const module_of = ({ line, from, checked, names }, url_of) =>
   [...from].map(([block, names]) => `import {${names}} from ${JSON.stringify(url_of(block))};`).join('')
     + '\n'.repeat(line - 1) + checked + `\nexport {${[...names]}}\n`
 
+/** Runs blocks one after another, as they may share objects. `load` imports the module of one. A block that takes names
+ * from one that failed is not run, and `needs` is that one.
+ * @param {Block[]} blocks @param {(block: Block) => Promise<any>} load
+ * @param {object} on
+ * @param {(block: Block) => void} [on.start]
+ * @param {(block: Block, result: Result, outcome: {ok: boolean, got: string}) => void} on.result
+ * @param {(block: Block, end: {failed: boolean, err?: any, needs?: Block, left: Result[]}) => void | Promise<void>} on.end with the
+ * results that it did not get to. The next block waits for it */
+export async function run_blocks(blocks, load, on) {
+  let bad = new Set()
+  for (let block of blocks) {
+    let left = new Map(block.results.map(z => [z.line, z])), needs = [...block.from.keys()].find(z => bad.has(z)), failed = !!needs, err
+    on.start?.(block)
+    globalThis.$result = async (line, fn) => {
+      let result = left.get(line)
+      left.delete(line)
+      on.result(block, result, await check(fn, result.want))
+    }
+    if (!needs) try { await load(block) } catch (z) { failed = true; err = z }
+    if (failed) bad.add(block)
+    await on.end(block, { failed, err, needs, left: [...left.values()] })
+  }
+}
+
 //////////////////////////////////////////////////////
 // Names and lines, by regular expressions: what these get wrong is an error when the module runs
 
@@ -67,6 +99,15 @@ const NO_EXPRESSION = /^(?:[^\w$'"!~]|!=|(?:let|const|var|if|else|for|while|do|s
 const JOINS_NEXT = /(?:[-+*/%=<>&|^?:,.([{!~]|(?<![\w$.])(?:in|of|instanceof|typeof|void|delete|new|await|async|yield|return|extends))$/
 const JOINS_LAST = /^(?:[-+*/%=<>&|^?:,.([`]|!=|in(?:stanceof)?\b)/
 
+/** The code with one _ for each template and for each pair of brackets, with all in it. What is not closed stays. */
+function flat(code) {
+  let last
+  code = code.replace(/`(?:\\.|[^`\\])*`/g, '_')
+  do { last = code; code = code.replace(/[([{][^()[\]{}]*[)\]}]/g, '_') } while (last !== code)
+  return code
+}
+const BRACKETS = /[()[\]{}`]/
+
 /** The names in a list of them, as after `let` or `import`, or the parameters of a function. */
 const names_in = text => text.replace(/[{}[\]]|\.\.\./g, ' ').split(',')
   .map(z => z.split('=')[0].split(/\bas\b|:/).pop().trim()).filter(z => /^[\w$]+$/.test(z))
@@ -75,14 +116,16 @@ const names_of = (code, pattern) => new Set(Array.from(code.matchAll(pattern), z
 
 /** Why a line can't have a result, if so. `name` is that of a declaration. */
 function unfit(plain, name, before, after) {
-  let outer = plain.replace(/`(?:\\.|[^`\\])*`/g, '_').replace(/;$/, ''), last
-  do { last = outer; outer = outer.replace(/[([{][^()[\]{}]*[)\]}]/g, '_') } while (last !== outer)
-  if (/[()[\]{}`]/.test(outer) || !name && NO_EXPRESSION.test(plain)) return 'only an expression, or a declaration of one name, all on one line, can have a result'
+  let outer = flat(plain).replace(/;$/, '')
+  if (BRACKETS.test(outer) || !name && NO_EXPRESSION.test(plain)) return 'only an expression, or a declaration of one name, all on one line, can have a result'
   if (outer.includes(';') || name && outer.includes(',')) return 'only one statement on a line can have a result'
   if (JOINS_NEXT.test(before) || JOINS_LAST.test(after)) return 'this line is one statement with its neighbor, so it can have no result'
 }
 
-function block_of(code, line, is_static, earlier) {
+/** One block, after the `earlier` ones of its page. With `is_edited`, its comments don't matter: each line that can have a result
+ * has one, and `want` is empty.
+ * @param {string} code @param {number} line @param {boolean} is_static @param {Block[]} earlier @returns {Block} */
+export function block_of(code, line, is_static, earlier, is_edited = false) {
   let comments = [] // where each starts
   let bare = code.replace(QUOTED, (z, at) => {
     if ('`' === z[0]) return z // may use names, and one too many does no harm
@@ -101,35 +144,47 @@ function block_of(code, line, is_static, earlier) {
     for (let name of some) used.delete(name)
   }
 
-  let results = [], unchecked = [], start = 0, used_row
+  let results = [], unchecked = [], start = 0, used_row, shown = code.split('\n')
   let checked = is_static ? code : code.split('\n').map((text, i) => {
     let begin = start, row = i, at = comments.find(at => at >= begin && at <= begin + text.length)
     start += text.length + 1
     if (i === used_row) return text
+    let plain = bare.slice(begin, begin + text.length).trimEnd(), [, name] = /^(?:let|const|var)\s+([\w$]+)\s*=/.exec(plain) ?? []
+    const why_unfit = () => unfit(plain, name, bare.slice(0, begin).trimEnd(), bare.slice(start).trimStart())
+    const with_result = line => {
+      // in an array, as an async function would wait for a promise that lacks its `await`
+      let statement = text.slice(0, plain.length)
+      return name ? `${statement}; await $result(${line}, async () => [${name}])`
+        : `await $result(${line}, async () => [(${statement.replace(/;$/, '')})])`
+    }
+    if (is_edited) {
+      if (!plain || /^\s/.test(plain) || BRACKETS.test(flat(bare.slice(0, begin))) || why_unfit()) return text
+      results.push({ line: line + i, at: line + i, want: '', text: '' })
+      return with_result(line + i)
+    }
+
     if (undefined === at) { // the line below may be only a comment, with the result
       if (!comments.includes(start)) return text
       at = start
       row++
     }
 
-    let plain = bare.slice(begin, begin + text.length).trimEnd(), comment = code.slice(at + 2).split('\n', 1)[0].trim(), want = want_of(comment)
+    let comment = code.slice(at + 2).split('\n', 1)[0].trim(), want = want_of(comment)
     if (!want || !plain || /^\s/.test(plain)) {
       if (row === i) unchecked.push({ line: line + i, text: comment }) // else when it is at that line
       return text
     }
-    let [, name] = /^(?:let|const|var)\s+([\w$]+)\s*=/.exec(plain) ?? []
-    let why = unfit(plain, name, bare.slice(0, begin).trimEnd(), bare.slice(start).trimStart())
+    let why = why_unfit()
       ?? (/^throws\b(?! [A-Z]\w*$)/.test(want) ? 'name the class of what it throws' : undefined)
     if (why) throw new SyntaxError(`line ${line + row}: ${why}: ${want}`)
 
     used_row = row
-    results.push({ line: line + row, want })
-    // in an array, as an async function would wait for a promise that lacks its `await`
-    let statement = text.slice(0, plain.length)
-    return name ? `${statement}; await $result(${line + row}, async () => [${name}])`
-      : `await $result(${line + row}, async () => [(${statement.replace(/;$/, '')})])`
+    results.push({ line: line + row, at: line + i, want, text: comment })
+    if (row !== i) shown[row] = ''
+    shown[i] = text.slice(0, plain.length)
+    return with_result(line + row)
   }).join('\n')
-  return { line, code, is_static, names, from, results, unchecked, checked }
+  return { line, code, is_static, names, from, results, unchecked, checked, shown: shown.join('\n') }
 }
 
 /** The result in a comment, up to any `;`. None when it starts with a word in lowercase, other than these. */

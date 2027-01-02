@@ -1,6 +1,6 @@
 // Opens every page of the site in headless Chrome, as deployed: `mise run site:check`. Fails for errors in the
 // console, what can't be loaded, requests to other hosts, links to nowhere, pages too wide for a phone, colors that are
-// hard to read, and examples that don't run, or don't change when edited.
+// hard to read, and examples that don't run, or don't change when edited. In the pages of docs/, it runs every example.
 //
 //     mise run site:check            # builds it first, in a temporary folder
 //     mise run site:check _site      # checks what is there; also takes --shots=folder, for pictures of each page
@@ -14,6 +14,7 @@ import { chrome, sleep } from './chrome.mjs'
 import { caddy } from './serve.mjs'
 import { size_of } from './size.mjs'
 import { js_literal } from './lib/js_literal.js'
+import { blocks_of } from '../test/doctest.js'
 
 const CDN = 'https://esm.sh/' // of CodeMirror
 const VECTORS = 'https://raw.githubusercontent.com/cbor/test-vectors/master/appendix_a.json'
@@ -61,7 +62,7 @@ const free_port = () => new Promise(ok => {
 async function watched(browser, base, where) {
   let tab = await browser.tab(), state = {busy: new Set, last: Date.now(), urls: new Map, offline: false, expected: false}
   tab.on('Network.requestWillBeSent', ({requestId, request: {url}}) => {
-    state.busy.add(requestId)
+    if (!url.endsWith('/lib/runner.js')) state.busy.add(requestId) // a worker: the tab is not told of its end
     state.urls.set(requestId, url)
     state.last = Date.now()
     if (/^https?:/.test(url) && !url.startsWith(base) && url !== VECTORS && !url.startsWith(CDN)) problem(where(), `asks another host for ${url}`)
@@ -75,7 +76,7 @@ async function watched(browser, base, where) {
   tab.on('Network.responseReceived', ({response: {status, url}}) => { if (status >= 400) problem(where(), `${status} for ${url}`) })
   tab.on('Runtime.exceptionThrown', ({exceptionDetails: e}) => { if (!state.expected) problem(where(), e.exception?.description ?? e.text) })
   tab.on('Runtime.consoleAPICalled', ({type, args}) => {
-    if (/^(error|warning|assert)$/.test(type)) problem(where(), `console: ${args.map(a => a.value ?? a.description).join(' ')}`)
+    if (/^(error|warning|assert)$/.test(type) && !state.offline) problem(where(), `console: ${args.map(a => a.value ?? a.description).join(' ')}`)
   })
   tab.on('Log.entryAdded', ({entry: {level, text, url}}) => {
     if ('error' === level && !state.offline) problem(where(), `${text} ${url ?? ''}`)
@@ -160,19 +161,21 @@ async function check_filled(tab, page, theme) {
 }
 
 async function check_page(browser, base, page, dir) {
-  let about = page, tab = await watched(browser, base, () => about), url = base + (/^index\.html/.test(page) ? '' : page), name = page.slice(0, -5)
+  let about = page, tab = await watched(browser, base, () => about), url = base + page.replace(/(^|\/)index\.html$/, '$1'), name = page.slice(0, -5).replace('/', '-'), is_doc = page.startsWith('docs/')
   await tab.size(360, 844)
   await tab.theme('light')
   await tab.open(url)
   await check_width(tab, page, 360, 'as opened')
+  if (is_doc) await check_docs(tab, page)
   await tab.size(1280, 1000)
+  if (is_doc) await check_levels(tab, page)
   await check_skip_link(tab, page)
   if ('scan.html' === page) await check_contrast(tab, page, 'light') // the same on each page
   if ('index.html' === page) await check_filled(tab, page, 'light')
   if ('tests.html' === page) await check_tests(tab)
   if ('index.html' === page) await check_home(tab)
 
-  let heavy = [...tab.state.urls.values()].filter(url => /vendor\/(rollup|terser|es-module-lexer)/.test(url))
+  let heavy = [...tab.state.urls.values()].filter(url => (is_doc ? /vendor\/(rollup|terser)/ : /vendor\/(rollup|terser|es-module-lexer)/).test(url)) // the lexer is what runs the examples
   if (heavy.length) problem(page, `loads ${heavy.join(', ')} before anyone asks for it`)
   assert.equal(await tab.run(`(await cbor_atoms).encode({a: [1, true]}).toHex()`), 'a161618201f5')
 
@@ -181,6 +184,7 @@ async function check_page(browser, base, page, dir) {
   if ('scan.html' === page) await check_scan(tab)
   if ('setup.html' === page && !await tab.run(`[...document.querySelectorAll('code[data-lang]')].every(el => el.querySelector('span[class]'))`)) problem(page, 'has code without colors')
   if ('benchmarks.html' === page) await check_report(tab)
+  if ('docs/decoding.html' === page) await check_docs_edit(tab, url)
   if (await tab.run(`!!document.querySelector('.contents')`)) await check_contents(tab, page)
   else if (/^(examples|components)\.html$/.test(page)) problem(page, 'has no contents')
   if ('examples.html' === page) await check_examples(tab, resolve(dir, 'src'))
@@ -394,7 +398,8 @@ async function check_contents(tab, page) {
       let top = document.getElementById('${headings.at(-1)}').getBoundingClientRect().top, bar = document.querySelector('.contents').getBoundingClientRect()
       ;({top, under: bar.bottom, at: ${list}.querySelector('[aria-current]')?.hash.slice(1), open: ${list}.open})
     }`)
-    if (top < under - 1 || top > 300 || at !== headings.at(-1) || open !== (1800 === width)) wrong(`lead to ${at} at ${width}: its heading is at ${top}, below a bar that ends at ${under}, and the list is ${open ? 'open' : 'closed'}`)
+    let is_end = await tab.run(`scrollY + innerHeight > document.documentElement.scrollHeight - 2`) // no more to scroll, if the last section is short
+    if (top < under - 1 || top > 300 && !is_end || at !== headings.at(-1) || open !== (1800 === width)) wrong(`lead to ${at} at ${width}: its heading is at ${top}, below a bar that ends at ${under}, and the list is ${open ? 'open' : 'closed'}`)
   }
   // it stays at a heading when something above that gets another height, but not once the reader has done something, also in an example
   let moved = await tab.run(`{
@@ -556,6 +561,140 @@ async function check_elements(tab, files) {
 }
 const copied_with = (files, name, cdn, from, to) => fs.readFileSync(resolve(files, `${name}.html`), 'utf8').replaceAll('../../src/', cdn).replace(from, to)
 
+/** All examples of a page of docs/ have run by themselves, and as many passed as doctest.js finds in the file. */
+async function check_docs(tab, page) {
+  let file = page.replace('docs/', '').replace(/^index\.html$/, 'README.html').replace('.html', '.md')
+  let blocks = blocks_of(fs.readFileSync(resolve(import.meta.dirname, '../docs', file), 'utf8')), run = blocks.filter(z => !z.is_static)
+  if (await tab.run(`!document.querySelector('.example')`)) {
+    if (run.length && 'elements.md' !== file) problem(page, 'runs none of its examples') // static, by docs.mjs
+    return
+  }
+  await tab.until(`globalThis.docs_results`)
+  let {pass, fail, examples, results} = await tab.run(`docs_results`), expected = run.reduce((n, z) => n + z.results.length, 0)
+  console.log(`  ${page}: ${examples} examples run, ${blocks.length - run.length} static, ${results} results compared`)
+  if (fail) problem(page, `has ${fail} failures: ${await tab.run(`[...document.querySelectorAll('.results .error')].map(el => el.textContent).join('; ')`)}`)
+  if (examples !== run.length || results !== expected || pass !== examples + results)
+    problem(page, `runs ${examples} examples with ${results} results, and ${pass} passed, but docs/${file} has ${run.length} with ${expected}`)
+  let names = await tab.run(`[...document.querySelectorAll('.example :is(button, ol)')].map(el => el.ariaLabel)`)
+  if (names.some(name => !/ \d+$/.test(name)) || new Set(names).size !== names.length) problem(page, `has controls without a name of their own: ${names}`)
+  if (await tab.run(`document.getElementById('announced').textContent`) !== `${pass} passed, ${fail} failed`) problem(page, 'does not announce the total')
+  let marks = await tab.run(`document.querySelectorAll('.example i.pass').length`)
+  if (marks !== pass) problem(page, `marks ${marks} of ${pass}`)
+  await tab.until(`[...document.querySelectorAll('code[data-lang]')].every(el => el.querySelector('span[class]'))`, 15)
+}
+
+/** Beside the code, a result is level with its line, or else shows its number. */
+async function check_levels(tab, page) {
+  const rows = `[...document.querySelectorAll('.example')].flatMap(box => {
+    let text = box.querySelector('.lines').querySelector('code')?.firstChild ?? box.querySelector('.lines').firstChild, range = document.createRange()
+    return [...box.querySelectorAll('.results li')].map(li => {
+      let n = li.querySelector('.n'), at = ('\\n' + text.data).indexOf('\\n' + n.textContent)
+      range.setStart(text, at), range.setEnd(text, at + n.textContent.length)
+      return {is_level: Math.abs(range.getBoundingClientRect().top - li.getBoundingClientRect().top) < 8, has_number: n.offsetWidth > 1}
+    })
+  })`
+  await sleep(200) // the size of the window has just changed
+  if (!await tab.run(`${rows}.every(z => z.is_level !== z.has_number)`)) problem(page, 'has results that are not level with their lines but have no number, or the reverse')
+  if ('docs/diagnostics.html' === page && !await tab.run(`${rows}.some(z => z.has_number)`)) problem(page, 'has no result that is pushed below its line, to try this with')
+}
+
+/** An example of a page of docs/, run, edited and reset; that one after it uses the edit; and that a wrong result is a failure. */
+async function check_docs_edit(tab, url) {
+  const wrong = text => problem('docs/decoding.html', text), box = n => `document.querySelectorAll('.example')[${n}]`
+  const click = (n, name) => tab.run(`[...${box(n)}.querySelectorAll('button')].find(el => '${name}' === el.textContent).click()`)
+  const edit = (n, from, to) => tab.run(`{
+    let el = ${box(n)}.querySelector('.cm-content'), code = [...el.querySelectorAll('.cm-line')].map(z => z.textContent).join('\\n')
+    el.focus()
+    document.execCommand('selectAll')
+    document.execCommand('insertText', false, code.replace(${JSON.stringify(from)}, ${JSON.stringify(to)}))
+  }`)
+  const expect = async (what, n, state, results, marks) => {
+    let want = [state, results, marks].join(), got
+    for (let end = Date.now() + 5e3; Date.now() < end; await sleep(50)) {
+      got = await tab.run(`{ let el = ${box(n)}; [el.querySelector('.state').textContent.trim(), [...el.querySelectorAll('li')].map(z => z.textContent).join('|'), el.querySelectorAll('i:not([hidden])').length].join() }`)
+      if (want === got) return
+    }
+    wrong(`${what}: ${got}, not ${want}`)
+  }
+  // the line, and then its result
+  await click(0, 'Run')
+  await tab.until(`!!${box(0)}.querySelector('.cm-content')`, 5)
+  await expect('Run keeps the marks', 0, 'Runs', '3[1, 2]', 2)
+  await edit(0, '1, 2', '1, 5')
+  await expect('an edit shows only results', 0, 'Edited', '3[1, 5]', 0)
+  await edit(0, 'decode(Uint8', 'decode((Uint8')
+  await expect('a syntax error has its line', 0, 'Edited, and fails', '3SyntaxError: missing ) after argument list', 0)
+  await click(0, 'Reset')
+  await expect('Reset brings it back', 0, 'Runs', '3[1, 2]', 2)
+  for (let n of [2, 3]) {
+    await click(n, 'Run')
+    await tab.until(`!!${box(n)}.querySelector('.cm-content')`, 5)
+  }
+  await edit(2, '0xc1, 0x61, 0x61', '0xc1, 0')
+  await edit(3, 'let u8', 'v\nlet u8')
+  await expect('an example uses what was edited before it', 3, 'Edited', '11970-01-01T00:00:00.000Z|2c1 61 61|3throws TypeError|4TypeError Tag {tag: 1, body: "a"}null', 0)
+
+  const states = `[...document.querySelectorAll('.example')].map(el => el.querySelector('.state').textContent.trim())`
+  let before = await tab.run(`docs_results.pass`), identifier
+  /** Opens the page with other code in some examples, by their index, and gives its counts. */
+  const open_with = async codes => {
+    if (identifier) await tab.send('Page.removeScriptToEvaluateOnNewDocument', { identifier })
+    ;({ identifier } = await tab.send('Page.addScriptToEvaluateOnNewDocument', { source: `document.addEventListener('readystatechange', () => {
+      let all = document.querySelectorAll('.example')
+      for (let [n, code] of Object.entries(${JSON.stringify(codes)})) all[n].dataset.code = code
+    }, { once: true })` }))
+    await tab.open(url)
+    await tab.until(`globalThis.docs_results`)
+    return tab.run(`docs_results`)
+  }
+
+  let { pass, fail } = await open_with({ 0: (await tab.run(`${box(0)}.dataset.code`)).replace('[1, 2]', '[1, 3]') })
+  if (1 !== fail || pass !== before - 1) wrong(`a wrong result gives ${pass} passed, ${fail} failed`)
+  await expect('a wrong result', 0, 'Fails', '3[1, 3]gives [1, 2], not [1, 3]', 2)
+  await tab.shot('docs-decoding-wrong')
+
+  // an error that comes late counts for the example that made it, also for the last of them
+  let end = await tab.run(`document.querySelectorAll('.example').length`) - 1, late = `Promise.reject(new Error('late'))\n1 + 1 // 2\n`
+  let { fail: fails } = await open_with({ 1: late, [end]: late }), failing = await tab.run(`${states}.flatMap((text, i) => 'Runs' === text ? [] : i)`)
+  if (2 !== fails || failing.join() !== `1,${end}`) wrong(`late errors in examples 1 and ${end} give ${fails} failures, in ${failing}`)
+  await expect('a late error', end, 'Fails', '1Error: late|22', 2)
+  await click(end, 'Run')
+  await tab.until(`!!${box(end)}.querySelector('.cm-content')`, 5)
+  await edit(end, '1 + 1', '1 + 2')
+  await expect('a late error of an edit', end, 'Edited, and fails', '1Promise {}Error: late|23', 0)
+
+  // those after one without an end
+  let stopped = await open_with({ 2: 'for (;;);\n' }), after = (await tab.run(states)).slice(3)
+  if (!stopped.skip || !stopped.fail || stopped.pass + stopped.fail >= before || after.some(text => 'Did not run, as example 3 was stopped' !== text))
+    wrong(`an example without an end gives ${JSON.stringify(stopped)}, and after it ${after}`)
+  await tab.shot('docs-decoding-stopped')
+
+  // without the CDN: refused, and never answered
+  await tab.send('Page.removeScriptToEvaluateOnNewDocument', { identifier })
+  tab.state.offline = true
+  await tab.send('Network.setCacheDisabled', { cacheDisabled: true })
+  for (let [how, begin, stop] of [
+    ['refuses', ['Network.setBlockedURLs', { urls: [`${CDN}*`] }], ['Network.setBlockedURLs', { urls: [] }]],
+    ['never answers', ['Fetch.enable', { patterns: [{ urlPattern: `${CDN}*` }] }], ['Fetch.disable']],
+  ]) {
+    await tab.send(...begin)
+    await tab.run(`delete globalThis.docs_results; location.reload()`)
+    await sleep(500)
+    await tab.until(`globalThis.docs_results?.pass === ${before}`, 20)
+    await click(0, 'Run')
+    await tab.until(`/^Editing isn't available/.test(${box(0)}.querySelector('.no-editor').textContent) && /Editing isn't available/.test(document.getElementById('about').textContent)`, 10)
+    await expect(`Run, when the CDN ${how}`, 0, 'Runs', '3[1, 2]', 2)
+    await click(0, 'Reset')
+    await expect(`Reset, when the CDN ${how}`, 0, 'Runs', '3[1, 2]', 2)
+    await tab.shot(`docs-decoding-cdn-${how.replace(' ', '-')}`)
+    await tab.send(...stop)
+  }
+  await tab.send('Network.setCacheDisabled', { cacheDisabled: false })
+  tab.state.busy.clear()
+  await tab.open(url)
+  tab.state.offline = false
+}
+
 const counts = tab => tab.run(`({pass: test_results.pass, fail: test_results.fail, skip: test_results.skip, names: test_results.failures.map(f => f.name)})`)
 
 async function run_tests(tab, id) {
@@ -599,7 +738,7 @@ function check_links(dir, base, found) {
   for (let [page, {links}] of Object.entries(found)) for (let link of new Set(links)) {
     if (!link.startsWith(base)) continue // others' sites: not asked, as they may be down
     let [path, id] = link.slice(base.length).split('#')
-    path ||= 'index.html'
+    path = path.replace(/(^|\/)$/, '$1index.html')
     if (!fs.existsSync(resolve(dir, path))) problem(page, `links to ${path}, which isn't there`)
     else if (id && 'scan.html' !== path && !found[path]?.ids.includes(decodeURIComponent(id))) problem(page, `links to ${path}#${id}, which isn't there`)
   }
@@ -620,7 +759,7 @@ try {
     await sleep(100)
   }
   let found = {}
-  for (let page of fs.readdirSync(dir).filter(name => name.endsWith('.html'))) { // one by one, as a tab behind another isn't drawn
+  for (let page of [...fs.readdirSync(dir), ...fs.readdirSync(resolve(dir, 'docs')).map(name => `docs/${name}`)].filter(name => name.endsWith('.html'))) { // one by one, as a tab behind another isn't drawn
     try { found[page] = await check_page(browser, base, page, dir) }
     catch (err) { problem(page, err.message) }
   }
