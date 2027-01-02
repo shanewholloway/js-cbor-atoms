@@ -60,21 +60,24 @@ function changelog() {
   return {intro, sections: sections.map(text => ({text, version: text.match(/^## (\S+)/)?.[1]}))}
 }
 
+/** Markdown with `<cbor-edit>` and the like as code, as GitHub leaves them out otherwise. What is code already stays as it is. */
+const tags_as_code = text => text.replace(/`[^`\n]*`|<\/?[a-z][\w-]*>/g, it => '`' === it[0] ? it : `\`${it}\``)
+
 /** The notes of a release of a commit: from CHANGELOG.md, but for 0.0.x the subjects of its commits. */
 function notes_of(version, sha) {
   if (version.startsWith('0.0.')) {
     let before = git('describe', '--tags', '--abbrev=0', '--match=v*', `${sha}^`)
-    return git('log', '--reverse', '--format=- %s', `${before}..${sha}`).split('\n')
-      .filter(line => !/^- (Benchmarks of )?\d+\.\d+\.\d+$/.test(line)).join('\n') || fail(`no commits since ${before}`)
+    return tags_as_code(git('log', '--reverse', '--format=- %s', `${before}..${sha}`).split('\n')
+      .filter(line => !/^- (Benchmarks of )?\d+\.\d+\.\d+$/.test(line)).join('\n')) || fail(`no commits since ${before}`)
   }
   let text = changelog().sections.find(it => version === it.version)?.text.replace(/^.*\n/, '').trim()
   return text || fail(`CHANGELOG.md has no notes for this version: write them below a line "## ${version}", and commit that`)
 }
 
-/** Whether src/ is as it was for the benchmarks on the site, by the commit that the page names. */
+/** Whether src/ is as it was for the benchmarks on the site, by the commit that the page names. They don't use src/elements/. */
 function bench_is_current() {
   let commit = read(PAGE).match(/cbor-atoms \d+\.\d+\.\d+ \(([0-9a-f]+)\)/)?.[1] // none if it had changes
-  return !!commit && succeeds('git', 'diff', '--quiet', commit, 'HEAD', '--', 'src')
+  return !!commit && succeeds('git', 'diff', '--quiet', commit, 'HEAD', '--', 'src', ':!src/elements')
 }
 
 function check_checkout() {
@@ -112,7 +115,7 @@ function prep(version, no_bench) {
 
   let compare_with = ''
   if (no_bench) step('Benchmarks: skipped, by --no-bench')
-  else if (bench_is_current()) step('Benchmarks: skipped, as src/ is the same as for those on the site')
+  else if (bench_is_current()) step('Benchmarks: skipped, as src/ is the same as for those on the site, but for src/elements/ at most')
   else {
     step(`Benchmarks on ${BOX}: some 35 minutes, in which nothing else should run there`)
     run('mise', 'run', 'bench:docker', `--box=${BOX}`, '--runtime=node,deno,bun', `--out=results/${version}`)
@@ -143,6 +146,7 @@ async function workflow(file, sha, branch) {
 }
 
 async function publish() {
+  if (!process.stdin.isTTY) fail('this asks before it goes on, so run it in a terminal of its own: nothing was done')
   let version = package_version(), tag = `v${version}`, tagged = has_tag(tag)
   step(`Checks for ${version}`)
   check_checkout()
@@ -185,6 +189,7 @@ To do: ${[!on_github && `push ${on_npm ? '' : 'main and '}${tag}, which deploys 
     step('Wait until GitHub has staged the package on npm')
     await workflow('publish.yml', sha, tag)
     console.log(`\nNow approve ${version}, under Staged Packages: https://www.npmjs.com/package/cbor-atoms
+Or in another terminal: \`npm stage list cbor-atoms\`, and then \`npm stage approve <stage-id>\`. Either asks for your 2FA.
 This goes on by itself once it is public. You can also stop here, and run \`mise run release\` again later.`)
     await until(`npm does not show ${version}`, 60, () => npm_versions().includes(version))
   }

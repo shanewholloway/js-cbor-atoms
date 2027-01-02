@@ -127,7 +127,7 @@ home page and of the examples, the tests, and the bytes above the headings.
 First, by hand, and committed:
 
 - [ ] **Notes**, the text of the release on GitHub. For 0.0.x, these are the subjects of the commits since the last tag, so there is nothing to
-      write. From 0.1.0, write them in `CHANGELOG.md`, below a line `## 0.1.0`, with what breaks first.
+      write, and names such as `<cbor-edit>` in them become code. From 0.1.0, write them in `CHANGELOG.md`, below a line `## 0.1.0`, with what breaks first.
 - [ ] **Text of `examples.html`, `components.html`, `setup.html` and `index.html`**, if the API changed. `test:all` runs the examples in `examples/snippets/`, but
       nothing checks what the pages say about them, nor the `main.js` of the recipes.
 - [ ] **Oldest browsers and runtimes**, if they changed. They are written in the README, `setup.html`, `lib/site.js` and `lib/tests.js`:
@@ -142,13 +142,15 @@ gh auth login                    # unless you are logged in
 mise run release:prep 0.0.6
 ```
 
-That sets the version, writes `docs/compressed.md` again, and runs `test:all`, `test:pack`, `test:browser`, on a box if one is free, and `site:check`. If `src/` has changed since the
+That sets the version, writes `docs/compressed.md` again, and runs `test:all`, `test:pack`, `test:browser`, on a box if one is free, and `site:check`. If `src/` has changed, other than `src/elements/`, since the
 benchmarks on the site, it runs them again, in some 35 minutes, with `hsvr-1` left alone; `--no-bench` is for a change that can't matter to
 them. For a new major version, it removes the notes of earlier ones from `CHANGELOG.md`.
 
 - [ ] Look at each page in `mise run site:serve`, light and dark, and try Firefox. See what changed in the benchmarks, by `bench:compare`.
 
-Then make it public, which asks first:
+Merge nothing more into `main` until it is released, as `release` takes the latest commit there. If something was merged, run `release:prep` again.
+
+Then make it public. This asks first, so run it in a terminal of its own, not with `!` in Claude Code:
 
 ```sh
 mise run release
@@ -158,7 +160,8 @@ In this order, it:
 
 1. Pushes `main`, and waits for its tests on GitHub, as a version on npm can't be replaced. Links to files on GitHub go to `main` too.
 2. Pushes the tag. That deploys the site, and `.github/workflows/publish.yml` tests, packs and stages the package on npm.
-3. Asks you to approve the version on npmjs.com, with 2FA, and waits until it is public. Until then, the recipe with the CDN fails, and
+3. Asks you to approve the version, with 2FA, and waits until it is public. Do that on npmjs.com, under Staged Packages, or by
+   `npm stage list cbor-atoms` and `npm stage approve <stage-id>` in another terminal. Until then, the recipe with the CDN fails, and
    so do copies of the web components, as they load that version. All else on the site uses its own copy of the library.
 4. Waits until the footer of the site has the new version.
 5. Makes the release on GitHub, with the package attached, so that it can be installed by its URL too.
@@ -169,9 +172,9 @@ was staged, delete the tag here and on GitHub, and start again: `git tag -d v0.0
 
 - [ ] Open the site. Try **Run** in an example, and **Bundled size**.
 
-Set this up once, before the first release by `publish.yml`:
+This was set up once, before 0.0.6, the first release by `publish.yml`. It is needed again only if that file, the environment or the repository gets another name:
 
-1. On GitHub, Settings, Environments: make `npm`, and allow only tags `v*`, as for `github-pages`.
+1. On GitHub, Settings, Environments: make `npm`, and allow only `v*`, by a rule of the type **tag**. One of the type branch looks the same, but refuses the tag.
 2. On npm, let that workflow stage versions, but not publish them. If it isn't used within 2 days, this expires, so do it just before a release:
 
    ```sh
