@@ -505,6 +505,16 @@ async function check_elements(tab, files) {
   await expect('explain does not show where the payload is', `'$.content[2]' === ${inside('explain')}.querySelector('cbor-hex').selection?.path && '$[2]' === ${parts}[1].selection.path`)
   await click_byte('explain', 4)
   await expect('explain does not show the entry with a byte', `'$.key(0)' === ${parts}[0].selection?.path && null === ${parts}[1].selection`)
+  const edit = `${inside('edit')}.querySelector('cbor-edit')`
+  await tab.run(`{
+    let el = ${edit}, {KeyboardEvent} = el.ownerDocument.defaultView
+    el.selection = {i0: el.cbor.length - 1} // the last reading
+    await el.updateComplete
+    el.shadowRoot.querySelector('[aria-selected=true]').dispatchEvent(new KeyboardEvent('keydown', {key: 'Delete', bubbles: true}))
+  }`)
+  await expect('edit does not delete a reading', `/^a3.*81f94d60$/.test(${inside('edit')}.querySelector('cbor-diag').cbor.toHex())`)
+  await tab.run(`${edit}.undo()`)
+  await expect('edit does not undo that', `/^a3.*82f94d60f94d80$/.test(${inside('edit')}.querySelector('cbor-diag').cbor.toHex())`)
   await click_byte('events', 2)
   await expect('events does not say what is selected', `'$.key(0) is "name"' === ${inside('events')}.getElementById('entry').textContent`)
   await click_byte('own', 7)

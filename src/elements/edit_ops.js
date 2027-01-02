@@ -206,13 +206,14 @@ export function change(model, row, text) {
  * after any other. After the end of a container is after all of that. A tag holds only one item, so it is after the whole tag.
  * @param {ScanRows} model
  * @param {ScanRow} [row]   none only where there is no CBOR
+ * @param {boolean} [is_after]   after all of an array, map or string in chunks, as from its end
  * @returns {Change}
  * @throws {SyntaxError} with a message to show
  */
-export function add(model, row) {
+export function add(model, row, is_after) {
   let /** @type {ScanRow | null} */ box = null, i = 0
   if (row?.why) _refuse('Nothing can be added after an error')
-  if (row?.z && 'tag' !== row.kind) {
+  if (row?.z && 'tag' !== row.kind && !is_after) {
     _need_end(model, box = row)
     i = row.i1
   } else if (row) {

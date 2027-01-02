@@ -75,7 +75,7 @@ Four have a smaller class, which shows the same, without what takes most of the 
 | `Hex` | 31.3 / 11.5 kB | 11.0 / 4.5 kB | `HexCore` of `hex_core.js` | the tooltip, the outline, and the button to save |
 | `Table` | 28.1 / 10.4 kB | 13.3 / 5.5 kB | `TableCore` of `table_core.js` | the box for `hide_ends`, and the button to save |
 | `Input` | 24.3 / 9.1 kB | 6.6 / 2.5 kB | `InputCore` of `input_core.js` | samples |
-| `Edit` | 49.4 / 17.1 kB | | | |
+| `Edit` | 49.9 / 17.2 kB | | | |
 | `Details` | 23.4 / 9.0 kB | | | |
 | `Scan` | 45.4 / 15.4 kB | | | |
 | `Link` | 24.0 / 9.1 kB | | | |
@@ -246,14 +246,16 @@ A [`<cbor-table>`](#cbor-table), with all that it has, whose entries can be chan
 | to | key | |
 |---|---|---|
 | change a value, a key or the number of a tag | Enter, F2 or a double click | opens a field. Enter or leaving it makes the change, and Escape gives it up |
-| add | Insert, or `+` | right below the row, and opens the field of what is new: `null`, or in a map `"": null` |
+| add | Ctrl+Enter, Cmd+Enter or Insert, or `+` | right below the row, and opens the field of what is new: `null`, or in a map `"": null` |
+| add after | Shift with any of those | the same, but after all of an array, map or string in chunks, not in it |
 | delete | Delete, Backspace, or `×` | an entry with all in it. In a map, always a pair |
 | undo, redo | Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y; Cmd too; or `↶` and `↷` | |
 
 The selected row has buttons for the first three, and the header of the table for undo and redo. Beside those, and at the end of an open field, `?` shows what to
-type, and the keys: while you point at it, or it has the focus by Tab, and after a click until Escape or a click elsewhere. Where something can't be done, the row says why.
+type, and the keys: while you point at it, or it has the focus by Tab, and after a click until Escape, a click elsewhere, or until the `?` is scrolled out of view. Where something can't be done, the row says why.
 
-Right below an array, map or string in chunks is its beginning. Below any other row, also the end of one of those, is after it. So to append, add below the last item.
+Right below an array, map or string in chunks is its beginning. Below any other row, also the end of one of those, is after it. So to append, add below the last item. With Shift,
+it is always after all of the entry, so also where `hide-ends` leaves out the row of its end.
 A tag holds only one item, so below the tag, or a number or text in it, is after the whole tag.
 
 After the end of an item at the top is another item, which makes a CBOR sequence, that `decode` rejects. While there is no CBOR, one row says "empty document", and
@@ -287,7 +289,8 @@ What you type decides the type:
 - In malformed CBOR, what comes before the error can be changed, but nothing can be added to or deleted from what has no end.
 - Entries of more than 65536 bytes begin with an empty field. Leave that empty to change nothing.
 
-A field whose text is no value stays open when you leave it. Enter on its row goes back into it, and Escape there gives it up.
+A field whose text is no value stays open when you leave it. Enter on its row goes back into it, and Escape there gives it up. Leave it by a click on an entry, here
+or in an element that is linked, and that is selected once the change is made.
 
 An open field is dropped, with what was typed, when other CBOR comes, or the element leaves the page. Other `tags` are shown once it is closed.
 

@@ -354,7 +354,7 @@ const MODULE_OF = {
 }
 const ELEMENTS = {
   HexCore: 11600, DiagCore: 14900, TableCore: 14200, InputCore: 7150,
-  Hex: 32400, Diag: 30000, Table: 29100, Edit: 51000, Input: 25200, Details: 24400, Scan: 46900,
+  Hex: 32400, Diag: 30000, Table: 29100, Edit: 51400, Input: 25200, Details: 24400, Scan: 46900,
   Link: 25000, Linker: 16800, find_near: 260, elements_with: 645,
 }
 const CORES = Object.keys(ELEMENTS).filter(name => name.endsWith('Core'))

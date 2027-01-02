@@ -1,5 +1,6 @@
 // Tests of src/elements, which need a browser: see elements.html. Not in all.js, which needs none.
 import * as assert from './assert.js'
+import { skip } from './harness.js'
 import { encode } from '../src/encoder.js'
 import { decode } from '../src/decoder.js'
 import { diag, diag_tags } from '../src/decode_diag.js'
@@ -643,6 +644,8 @@ export const cbor_table = {
   },
 }
 
+/** As when someone presses a button of the mouse there: the pointer comes to it first. */
+const pointer_down = el => { for (const type of ['pointerover', 'pointerdown']) el.dispatchEvent(new PointerEvent(type, { bubbles: true, composed: true })) }
 /** `<cbor-edit>` in a group with `<cbor-hex>`, and what it fires. */
 async function editor(hex, attrs = '') {
   await put(`<div data-cbor="${hex}"><cbor-hex></cbor-hex><cbor-edit ${attrs}></cbor-edit></div>`)
@@ -708,7 +711,7 @@ export const cbor_edit = {
     await select(1); await key('Enter')
     field().value = '"abc"'
     const tr = $$(el, 'tbody tr')[6]
-    tr.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); await leave(tr) // the click itself is lost
+    pointer_down(tr); await leave(tr) // the click itself is lost
     assert.equal(hex_of(el), '8363616263820203' + '04')
     assert.ok(6 === at() && has_focus(), `${at()}`)
     assert.equal(seen.join(), 'change 836361626382020304 cbor-edit,select 4 cbor-edit')
@@ -731,6 +734,47 @@ export const cbor_edit = {
     await select(6); await key('Enter'); field().value = 'zz'; await leave($(el, '#edit button')); await select(1)
     await key('Enter')
     assert.equal(field().value, '"abc"')
+  },
+  async 'a click in what is linked makes the change too, and selects what was clicked'() {
+    for (const [tag, selector, n, path] of [['cbor-hex', 'b', 4, '$[2]'], ['cbor-hex', 'b', 1, '$[0]'], ['cbor-diag', 'pre > span[data-i="3"]', 0, '$[2]'], ['cbor-table', 'tbody tr', 3, '$[2]'], ['cbor-edit', 'tbody tr', 3, '$[2]'], ['cbor-edit', 'tbody tr', 4, '$']]) {
+      const box = await put(`<div data-cbor="8301021803"><cbor-edit></cbor-edit><${tag}></${tag}></div>`), [el, other] = box.children
+      for (const text of ['"abc"', 'zz', '2']) {
+        el.cbor = '8301021803'; el.selection = { i0: 2 }; await settle()
+        key(selected(el), 'Enter'); await settle()
+        const z = $$(other, selector).at(n)
+        $(el, '.field').value = text
+        pointer_down(z); $(el, '.field').blur()
+        if (!document.hasFocus()) $(el, '.field').dispatchEvent(new FocusEvent('blur'))
+        await settle()
+        if ('"abc"' !== text) z.click() // not lost, as all is still there
+        await settle()
+        assert.equal(`${hex_of(el)} ${el.selection.path} ${!!el.selection.end} ${!!$(el, '.field')} ${el.shadowRoot.activeElement}`, `8301${'"abc"' === text ? '63616263' : '02'}1803 ${path} ${4 === n && 'cbor-hex' !== tag} ${'zz' === text} null`, `${tag} ${n} ${text}`)
+      }
+    }
+  },
+  async 'a click elsewhere, or a key while the pointer is over an entry, selects nothing else'() {
+    const { el, field, at, select, key, leave } = await editor('820102'), to = $(el, '#edit button')
+    for (const act of [() => { pointer_down($$(find('cbor-hex'), 'b')[2]); return key('Tab') }, // the pointer went down there, and the field kept the focus
+      () => { find('cbor-hex').hover = null; pointer_down(to) }]) {
+      el.cbor = '820102'; await settle(); await select(1); await key('Enter')
+      field().value = '77'
+      await act(); await leave(to)
+      assert.equal(`${hex_of(el)} ${at()}`, '82184d02 1')
+    }
+  },
+  async 'only what was pressed while the field was open is a click that left it'() {
+    const { el, field, at, select, key, leave } = await editor('820102'), to = $(el, '#edit button'), b = () => $$(find('cbor-hex'), 'b')[2]
+    const open = async () => { el.cbor = '820102'; await settle(); await select(1); await key('Enter') }
+    await open()
+    field().value = '77'; pointer_down(b()); b().dispatchEvent(new PointerEvent('pointercancel', { bubbles: true, composed: true })); await leave(to)
+    assert.equal(`${hex_of(el)} ${at()}`, '82184d02 1', 'a finger that scrolled')
+    el.cbor = '820102'; await settle(); await select(1); pointer_down(b()); await key('Enter')
+    field().value = '77'; await leave(to)
+    assert.equal(`${hex_of(el)} ${at()}`, '82184d02 1', 'before it was open')
+    await open()
+    find('cbor-hex').addEventListener('pointerdown', ev => ev.stopPropagation(), { once: true })
+    field().value = '77'; pointer_down(b()); await leave(to)
+    assert.equal(`${hex_of(el)} ${at()}`, '82184d02 2', 'also where the page keeps the event')
   },
   async 'keys in the field are not for the table'() {
     const { el, field, at, select, key } = await editor('820102')
@@ -758,6 +802,26 @@ export const cbor_edit = {
     assert.equal(hex_of(el), '83a1616101f5f6')
     await key('Backspace')
     assert.equal(hex_of(el), '82a1616101f5')
+  },
+  async 'Ctrl+Enter and Cmd+Enter add too, and Shift adds after all of an array'() {
+    for (const attrs of ['', 'hide-ends']) for (const [name, more] of [['Insert'], ['Enter', { ctrlKey: true }], ['Enter', { metaKey: true }], ['+']]) {
+      for (const [shiftKey, n, hex] of [[false, 2, '828101' + '82f602'], [true, 2, '838101' + '8102' + 'f6'], [true, 1, '838101f6' + '8102'], [true, 0, '8281018102f6'], [false, 0, '83f681018102']]) {
+        const { el, field, select, key } = await editor('8281018102', attrs)
+        await select([0, 1, 4][n])
+        if ('+' === name) { $(el, '.tools').children[1].dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey })); await settle() }
+        else await key(name, { ...more, shiftKey })
+        assert.equal(`${hex_of(el)} ${field()?.value}`, `${hex} null`, `${attrs} ${name} ${shiftKey} ${n}`)
+      }
+    }
+    const { el, field, select, key } = await editor('820102')
+    await select(1)
+    for (const [name, more] of [['Insert', { ctrlKey: true }], ['Insert', { altKey: true }], ['Enter', { shiftKey: true }], ['Enter', { ctrlKey: true, altKey: true }], ['Delete', { shiftKey: true }], ['F2', { ctrlKey: true }]]) await key(name, more)
+    assert.equal(`${hex_of(el)} ${field()}`, '820102 null', 'no other keys')
+    for (const more of [{ ctrlKey: true }, {}]) {
+      el.cbor = '820102'; await settle(); await select(1)
+      for (const repeat of [false, true, true, true]) await key('Enter', { ...more, repeat })
+      assert.equal(`${hex_of(el)} ${field()?.value}`, more.ctrlKey ? '8301f602 null' : '820102 1', 'once while it is held')
+    }
   },
   async 'undo and redo, by keys, buttons and methods, and what is selected with them'() {
     const { el, at, select, key, type, press, has_focus, seen } = await editor('820102'), off = () => $$(el, '#edit button').slice(0, 2).map(z => z.ariaDisabled).join()
@@ -1060,7 +1124,7 @@ export const cbor_edit_late = {
     await select(2); await key('Enter')
     el.tags = { 1: 'mine' }; await settle()
     const tr = $$(el, 'tbody tr')[4]
-    tr.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); await leave(tr)
+    pointer_down(tr); await leave(tr)
     assert.ok(!field() && 4 === at() && has_focus() && /mine/.test($$(el, 'tbody tr')[1].textContent))
   },
   async 'the focus stays when other CBOR comes'() {
@@ -1185,6 +1249,30 @@ export const cbor_edit_help = {
     seen.length = 0
     await key('Enter'); $(el, '.entry .help').click(); el.cbor = '8105'; await settle()
     assert.ok(!is_open() && !field())
+  },
+  // Firefox has no focus without a window: see README.md
+  'by the keyboard it shows while its button has the focus': (document.hasFocus() ? fn => fn : fn => skip('the page has no focus', fn))(async () => {
+    const { el } = await editor('820102'), button = $(el, '#edit .help'), help = $(el, '#help'), is_open = () => help.matches(':popover-open')
+    button.scrollIntoView({ block: 'center' })
+    button.focus({ focusVisible: true }); await tick(400)
+    assert.ok(is_open())
+    button.blur(); await tick(400)
+    assert.ok(!is_open())
+  }),
+  async 'it goes once its button is scrolled out of view'() {
+    const box = await put('<div style="height: 120px; overflow: auto"><cbor-edit data-cbor="820102"></cbor-edit><p style="height: 900px"></p></div>'), el = find('cbor-edit'), is_open = () => $(el, '#help').matches(':popover-open')
+    await settle(); box.scrollIntoView({ block: 'center' })
+    $(el, '#edit .help').click(); await tick(100)
+    box.scrollTop = 5; await tick(100)
+    assert.ok(is_open(), 'not while it is seen')
+    box.scrollTop = 600; await until(() => !is_open())
+    assert.ok(!is_open())
+    $(el, '#edit .help').click(); await tick(100) // as by the focus, where the page scrolls smoothly
+    assert.ok(is_open(), 'not before it has come into view')
+    box.scrollTop = 0; await tick(100)
+    assert.ok(is_open())
+    box.scrollTop = 600; await until(() => !is_open())
+    assert.ok(!is_open())
   },
   async 'it goes with what is around it, and leaves Escape to others then'() {
     for (const [tag, open, close] of [['dialog', z => z.showModal(), z => z.close()], ['details', z => { z.open = true }, z => { z.open = false }], ['div', z => { z.hidden = false }, z => { z.hidden = true }]]) {

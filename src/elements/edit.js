@@ -13,7 +13,7 @@ import { Table } from './table.js'
 /** @param {ScanRow | undefined} row */
 const _place_of = row => row ? {i0: row.i0, end: !!row.start} : null
 
-/** @type {(text: string, title: string, onclick: () => void, name?: string) => HTMLButtonElement} */
+/** @type {(text: string, title: string, onclick: (ev: MouseEvent) => void, name?: string) => HTMLButtonElement} */
 const _button = (text, title, onclick, name = text) => h('button', {type: 'button', textContent: text, title, ariaLabel: name, onclick})
 /** One that is off stays where the focus is, so never `disabled`. @type {(button: HTMLElement, is_on: unknown) => void} */
 const _set_on = (button, is_on) => { button.ariaDisabled = is_on ? null : 'true' }
@@ -27,11 +27,14 @@ const SYNTAX = [
 ]
 /** @type {[string, string][]} */
 const KEYS = [
-  ['↑ ↓', 'step'], ['←', 'to the container'], ['Enter, F2', 'edit'], ['Insert', 'add below'], ['Delete, Backspace', 'delete'],
+  ['↑ ↓', 'step'], ['←', 'to the container'], ['Enter, F2', 'edit'], ['Ctrl+Enter, Cmd+Enter, Insert', 'add below'],
+  ['Shift with those, or with +', 'add after all of an array or map, not in it'], ['Delete, Backspace', 'delete'],
   ['Ctrl+Z, Cmd+Z', 'undo'], ['Ctrl+Shift+Z, Cmd+Shift+Z, Ctrl+Y', 'redo'],
 ]
 /** @param {[string, string, string?][]} list */
 const _list = list => h('dl', null, ...list.flatMap(([term, what, kind]) => [h('dt', {className: kind ? `k-${kind}` : '', textContent: term}), h('dd', {textContent: what})]))
+
+const PRESS = ['pointerdown', 'pointercancel']
 
 /** Where the table is wider than its place. @param {Element} el */
 const _reveal = el => el.scrollIntoView({block: 'nearest', inline: 'nearest'})
@@ -98,8 +101,9 @@ export class Edit extends Table {
     this._field = undefined
     this._opens = false // whether the selected row gets a field
     this._stale = false // whether all is to be made again once the field is closed
-    /** @type {ScanRow | undefined} where the pointer went down */
+    /** @type {ScanRow | undefined} where the pointer went down, here or in what is linked */
     this._pressed = undefined
+    this._on_press = (/** @type {Event} */ ev) => { this._pressed = 'pointerdown' === ev.type ? this._link._row('hover') : undefined } // else a finger only scrolls
     this._in_field = false // whether that was in the field
     /** @type {HTMLElement | undefined} the button whose help is there */
     this._asked = undefined
@@ -137,7 +141,6 @@ export class Edit extends Table {
       },
       ondblclick: (/** @type {MouseEvent} */ ev) => { if (!this._is_for(ev)) this._open() },
       onpointerdown: (/** @type {PointerEvent} */ ev) => {
-        this._pressed = this._row_under(ev)
         this._in_field = ev.target === this._field?.input
       },
     })
@@ -154,15 +157,20 @@ export class Edit extends Table {
     this._replay(this._future, this._past, 'Done again')
   }
 
-  _add_button() { return _button('+', 'Add below: Insert', () => this._add(), 'Add') }
+  _add_button() { return _button('+', 'Add below: Ctrl+Enter or Insert. With Shift: after all of an array or map', ev => this._add(ev.shiftKey), 'Add') }
 
   /** Whether an event is for the field, or also for a button in a row. @type {(ev: Event, what?: string) => boolean} */
   _is_for(ev, what = '.entry, .tools') { return !!/** @type {HTMLElement} */ (ev.target).closest(what) }
   /** @param {Element} el */
   _row_at(el) { return this._rows.rows[Number(el.closest('tr')?.dataset.at)] }
 
+  connectedCallback() {
+    super.connectedCallback()
+    for (let type of PRESS) document.addEventListener(type, this._on_press, true)
+  }
   /** The field goes with the element, and what was typed with it. */
   disconnectedCallback() {
+    for (let type of PRESS) document.removeEventListener(type, this._on_press, true)
     this._close()
     this._hide_help()
     super.disconnectedCallback()
@@ -301,6 +309,7 @@ export class Edit extends Table {
       input.setAttribute('part', 'field')
       input.setAttribute('aria-describedby', 'why')
       this._field = {row, tr, input, entry, why}
+      this._pressed = undefined
       set_text(this._far, '')
       tr.classList.add('editing')
       tr.querySelector('.value')?.replaceChildren(h('div', {className: 'cell'}, entry, why))
@@ -339,26 +348,24 @@ export class Edit extends Table {
     this._pressed = undefined // so the focus will leave by a key
     if (ev.isComposing || 'Enter' !== ev.key && 'Escape' !== ev.key) return
     ev.preventDefault()
-    if ('Enter' === ev.key) this._take()
-    else this._give_up()
+    if ('Escape' === ev.key) this._give_up()
+    else if (!ev.repeat) this._take() // not by the key that opened it, still held
   }
 
   /** @param {FocusEvent} ev */
   _leave(ev) {
-    let to = ev.relatedTarget, row = to instanceof Element && this._body.contains(to) ? this._row_at(to) : undefined, is_click = !!row && !!this._pressed
-    if (is_click) row = this._pressed
+    let to = ev.relatedTarget, here = to instanceof Element && this._body.contains(to) ? this._row_at(to) : undefined, pressed = this._pressed
     if (this._field?.entry.contains(/** @type {Node | null} */ (to))) return
     // Later, as the field may be going with its element, which closes it. It still has the focus if only the window lost that
-    queueMicrotask(() => { if (!this._field?.entry.contains(this._root.activeElement)) this._take(true, row, is_click) })
+    queueMicrotask(() => { if (!this._field?.entry.contains(this._root.activeElement)) this._take({next: pressed ?? here, is_click: !!pressed, is_here: !!here}) })
   }
 
   /**
    * Makes the change that is in the field, if it is one.
-   * @param {boolean} [is_leaving]   the focus went elsewhere by itself
-   * @param {ScanRow} [next]   to this row
-   * @param {boolean} [is_click]   by a click, which is lost, as the element of the row is replaced
+   * @param {{next?: ScanRow, is_click?: boolean, is_here?: boolean}} [left]   if the focus went elsewhere by itself: to the entry `next`,
+   *   in this table if `is_here`. By a click, that is lost, as what was clicked is replaced
    */
-  _take(is_leaving, next, is_click) {
+  _take(left) {
     if (!this._field) return // also as the element may be out of the page, where there is other CBOR
     this._sync()
     let field = this._field
@@ -372,27 +379,28 @@ export class Edit extends Table {
     })
     if (!z) return
     if (!z.pieces.length) {
-      let is_lost = is_click && this._stale // the rows are replaced also without a change
+      let is_lost = left?.is_click && left.is_here && this._stale // the rows are replaced also without a change
       this._close()
-      if (is_lost) this._select(next)
-      if (!is_leaving) this._focus_row()
+      if (is_lost) this._select(left?.next)
+      if (!left) this._focus_row()
       return
     }
-    let to = next && next !== row ? _place_of(next) : null
+    let to = left?.next !== row ? _place_of(left?.next) : null
     if (to) {
       let [{i, n, u8}] = z.pieces
       if (to.i0 >= i + n) to.i0 += u8.length - n
       else if (to.i0 > i) to = null // it was inside what was replaced
     }
-    this._do(to && !is_click ? {...z, at: to} : z, `Changed ${path_of(row)}`, !is_leaving || !!next)
-    if (to && is_click) this._link.select(to)
+    this._do(to && !left?.is_click ? {...z, at: to} : z, `Changed ${path_of(row)}`, !left || left.is_here)
+    if (to && left?.is_click) this._link.select(to)
   }
 
-  _add() {
+  /** @param {boolean} [is_after]   after all of an array or map, not in it */
+  _add(is_after) {
     this._sync()
     let row = this._row_of('selection')
     if (!row && !this._empty.isConnected) return
-    let z = this._try(() => add(this._rows, row))
+    let z = this._try(() => add(this._rows, row, is_after))
     if (!z) return
     this._opens = true
     this._do(z, 'Added', true)
@@ -483,8 +491,12 @@ export class Edit extends Table {
       let path = ev.composedPath()
       if (!path.includes(button) && !path.includes(this._help)) this._hide_help()
     }, options)
-    // It goes with what is around the button, such as a dialog that closes
-    let seen = new IntersectionObserver(() => { if (!button.checkVisibility()) this._hide_help() })
+    // It goes once the button is out of view, also with what is around that, such as a dialog that closes
+    let was_seen = false // it may still have to scroll into view, by the focus
+    let seen = new IntersectionObserver(list => {
+      if (list.at(-1)?.isIntersecting) was_seen = true
+      else if (was_seen || !button.checkVisibility()) this._hide_help()
+    })
     seen.observe(button)
     signal.addEventListener('abort', () => seen.disconnect())
     for (let type of ['scroll', 'resize']) addEventListener(type, () => this._place_help(), options)
@@ -531,11 +543,14 @@ export class Edit extends Table {
   /** @type {Table['_key']} */
   _key(ev) {
     if (this._is_for(ev, '.entry') || 'Enter' === ev.key && this._is_for(ev)) return // that presses the button
-    let act = this._link.read_only || ev.altKey || ev.ctrlKey || ev.metaKey || ev.shiftKey ? undefined
-      : {Enter: () => this._open(), F2: () => this._open(), Insert: () => this._add(), Delete: () => this._remove(), Backspace: () => this._remove(), // that is the delete key of a Mac
+    let is_ctrl = ev.ctrlKey || ev.metaKey, act = this._link.read_only || ev.altKey ? undefined
+      : (is_ctrl ? 'Enter' : 'Insert') === ev.key ? () => this._add(ev.shiftKey)
+      : is_ctrl || ev.shiftKey ? undefined
+      : {Enter: () => this._open(), F2: () => this._open(), Delete: () => this._remove(), Backspace: () => this._remove(), // that is the delete key of a Mac
         Escape: this._tr && this._tr === this._field?.tr ? () => this._give_up() : undefined}[ev.key]
     if (!act) return super._key(ev)
     ev.preventDefault()
+    if (ev.repeat && 'Enter' === ev.key) return // or it would open and close, and add, over and over
     if (!this._tr && !this._pending) this._select(this._row_under(ev)) // the first has the focus while none is selected
     act()
   }

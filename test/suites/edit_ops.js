@@ -20,7 +20,7 @@ function done({ u8 }, { pieces, at }) {
 }
 const act = (fn, hex, at, ...args) => { const model = model_of(hex, at); return done(model, fn(model, model.rows.at(at < 0 ? at : Math.min(at, model.rows.length - 1)), ...args)) }
 const changed = (hex, at, text) => act(change, hex, at, text)
-const added = (hex, at) => act(add, hex, at)
+const added = (hex, at, is_after) => act(add, hex, at, is_after)
 const removed = (hex, at) => act(remove, hex, at)
 const text = (hex, at = 0) => { const model = model_of(hex, at); return text_of(model, model.rows.at(at)) }
 const refused = (fn, why) => assert.ok(why.test(assert.throws(fn, SyntaxError).message), `${why}`)
@@ -137,6 +137,16 @@ export const containers = {
     assert.equal(added('82 9800 01', 1), '829801f601 null')
     assert.equal(added('7f 6161 6162 ff', 1), '7f6161606162ff ""')
   },
+  async 'adds after all of a container, as from its end'() {
+    assert.equal(added('82 9f 01 ff 02', 1, true), '839f01fff602 null')
+    assert.equal(added('82 01 8102', 2, true), '83018102f6 null', 'the last one')
+    assert.equal(added('8102', 0, true), '8102f6 null', 'at the top')
+    assert.equal(added('81 7f 6161 ff', 1, true), '827f6161fff6 null')
+    for (const at of [1, 4]) assert.equal(added('a1 8101 8102', at, true), 'a281018102' + '60f6 ""', 'after the pair')
+    assert.equal(added('81 c1 8101', 2, true), '82c18101f6 null', 'and after its tag')
+    for (const at of [1, 2]) assert.equal(added('82 01 02', at, true), added('82 01 02', at), 'of others as without')
+    refused(() => added('82 9f 01', 1, true), /end of this/)
+  },
   async 'adds after a tag, not in it'() {
     for (const at of [1, 2, 3]) assert.equal(added('82 c1 c2 01 02', at), '83c1c201f602 null')
     assert.equal(added('c1 80', 0), 'c180f6 null')
@@ -221,7 +231,7 @@ export const malformed = {
     for (let n = 0; n < 1500; n++) {
       const u8 = Uint8Array.from({ length: 1 + n % 30 }, () => random(3) ? [0x81, 0x9f, 0xa1, 0xbf, 0xc1, 0x5f, 0x7f, 0x61, 0x41, 0xff][random(10)] : random(256))
       const all = new ScanRows(u8); all.read(Infinity)
-      for (let at = 0; at < all.rows.length; at++) for (const fn of [add, remove, text_of, twin_of, (...args) => change(...args, '"a"'), (...args) => change(...args, 'raw: 05'), (...args) => change(...args, 'tag(5)')]) {
+      for (let at = 0; at < all.rows.length; at++) for (const fn of [add, (...args) => add(...args, true), remove, text_of, twin_of, (...args) => change(...args, '"a"'), (...args) => change(...args, 'raw: 05'), (...args) => change(...args, 'tag(5)')]) {
         const model = new ScanRows(u8); model.read(at + 1)
         try {
           const z = fn(model, model.rows[at])

@@ -147,5 +147,14 @@ A box is free if it answers within 5 seconds, has no benchmark, and uses at most
 waits until they are done. Two runs of the tests don't disturb each other.
 
 To see the tests run, or for another browser, serve the repository root over HTTP and open `/test/elements.html` (`?filter=text` narrows the run).
+These can't be tested so, and need someone to try them, after a change to what they are about, on the page of components of `mise run site:serve`:
+
+- [ ] **Firefox**, `<cbor-edit>`: Tab to the `?` above the table, and the help opens. Tab on, and it closes. Without a window, Firefox has no focus.
+- [ ] **Safari**, `<cbor-edit>`: change a value, and leave its field by a click on another row, and on a byte of `<cbor-hex>`. That entry is then selected.
+      The `+`, `×`, `↶` and `?` buttons work, also while a field is open.
+- [ ] **Touch**, on a phone: tap a row, then Edit. The page does not zoom in, the field is above the keyboard, and so is its help. Tap another row, and the change is made.
+- [ ] **A screen reader**, such as VoiceOver or NVDA: it reads each row, with its level, as you step. It says "Changed", "Added" and "Deleted", why something can't be
+      done, and what is wrong with the text of a field.
+
 For a browser that can't be watched, `node scripts/test-browser.mjs --serve` prints an address to open there, on all
 network interfaces, and then the result that the page sends back.
