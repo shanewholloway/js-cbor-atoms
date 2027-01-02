@@ -36,6 +36,18 @@
   size budgets without asking, then run mise run test:all. While I'm still
   refactoring, leave them alone.
 
+### Worktrees
+
+- The main checkout, on `main`, is the user's, to sketch ideas in. Do all work on a
+  task from the queue in a worktree, however small, and also when you do it yourself
+  rather than a worker. That way, parallel work doesn't interfere.
+- Name the branch and worktree after the task, not an agent id, and create them
+  before any edits: `git worktree add -b <task> .claude/worktrees/<task>`. Use the
+  task name when talking about it too.
+- In the main checkout, only merge what the user accepted, and change what they ask
+  you to change there, such as slips in their edits. Uncommitted changes in it are
+  theirs: leave them alone, and out of your commits.
+
 ### Releases
 
 - Before a release, and when asked to update the website, go through "For each release"
@@ -44,10 +56,7 @@
 
 ### Background workers
 
-- Name each worker's branch and worktree after its task, not an agent id. Create
-  them before launching it, and tell it to work there:
-  `git worktree add -b <task> .claude/worktrees/<task>`. Use the task name when
-  talking about it too.
+- Create a worker's worktree before launching it, and tell it to work there.
 - When a worker finishes, say so in one line and add it to the queue. Hold its
   results and questions until the user asks for them.
 - Interrupt only for something urgent, such as a risk of losing work.
@@ -95,6 +104,7 @@ conclusions here.
   a subagent doesn't see this conversation.
 - Do small things here: a quick question, an edit of a few lines, or code that
   the user wants to discuss. Read only the part needed, and only the end of logs.
+  Edits for a task from the queue still go in its worktree.
 - Always do these here: check for the user's uncommitted edits, commit to `main`,
   merge, and delete. Before merging, check the commit and run the tests, rather
   than rely on a report.

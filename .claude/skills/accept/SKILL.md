@@ -20,8 +20,8 @@ isn't clear, ask. Do this yourself, not in a subagent. Never push.
    past-tense subject that names what was added or changed, then a short body on
    what a reader should know, including breaking changes.
 3. **Verify.** `git diff --quiet <task> HEAD` must succeed, showing that the
-   commit is exactly what was reviewed. Then run `mise run test:all`. If either
-   fails, stop and report it: remove nothing, and don't undo the commit unasked.
+   commit is exactly what was reviewed. Then run `mise run test:all` in the
+   worktree, as the main checkout may hold the user's sketches. If either fails, stop and report it: remove nothing, and don't undo the commit unasked.
 4. **Clean up**, only once step 3 has passed. Note the branch's tip first.
    - `git worktree remove .claude/worktrees/<task>`, without `--force`. If git
      refuses, find out why and tell the user.
