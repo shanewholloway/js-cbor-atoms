@@ -246,7 +246,7 @@ To offer samples, put a `<select slot="samples">` of your own inside:
   <select slot="samples" aria-label="Samples">
     <option value="">Samples…</option>
     <option value="8201f5">Small array</option>
-    <option value="https://example.com/large.cbor">Large one</option>
+    <option value="url:samples/large.cbor">Large one</option>
   </select>
 </cbor-input>
 ```
@@ -316,9 +316,10 @@ all, and leaves the attribute as it is.
 |---|---|
 | `82 01 f5`, or `hex:` or `b16:` before it | hex. It may have spaces, commas, colons and `0x` between its bytes, and comments, from `#` to the end of the line |
 | `base64:` or `b64:` and text | base64 or base64url |
-| `data:`, `http:` or `https:` and the rest of a URL | what is there, loaded with `fetch` |
+| `url:` and a URL, as `url:https://example.com/a.cbor` or `url:data/a.cbor` | what is there, loaded with `fetch`. It may be relative, as in a link: to the address of the page, or to its `<base>` |
+| `data:` or `blob:` and the rest of a URL | the same, for these no `url:` is needed |
 | `link:` and a CSS selector | the CBOR of another element, [as below](#link) |
-| `#` | what is after the `#` in the address of the page, in any form above but `http:`, `https:` and `link:` |
+| `#` | what is after the `#` in the address of the page, in any form above but `url:`, `blob:` and `link:` |
 | `?name` | the same, of `name` in the query of the address |
 | empty | nothing yet |
 

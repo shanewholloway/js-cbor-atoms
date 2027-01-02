@@ -794,9 +794,35 @@ export const data_cbor = {
     assert.equal($(el, '.none').textContent + el.error, 'Loading…')
     await loaded(el)
     assert.equal(hex_of(el), '8201f5')
-    el.dataset.cbor = new URL('nowhere.cbor', location.href).href
-    await loaded(el)
-    assert.ok(/^Can't load .*nowhere.cbor: HTTP 404$/.test(el.error), el.error)
+    for (const url of [new URL('nowhere.cbor', location.href).href, 'nowhere.cbor', './nowhere.cbor']) {
+      el.dataset.cbor = `url:${url}`
+      await loaded(el)
+      assert.equal(el.error, `Can't load url:${url}: HTTP 404`)
+    }
+    const blob = URL.createObjectURL(new Blob([Uint8Array.of(0x82, 3, 4)])), { fetch } = globalThis, asked = []
+    try {
+      globalThis.fetch = (spec, options) => { const { url } = new Request(spec); asked.push(url); return fetch(/^blob:/.test(url) ? url : 'data:,%06', options) }
+      for (const [spec, url, hex] of [[blob, blob, '820304'], [`url:${blob}`, blob, '820304'], ['URL: ../a b.cbor?c#d', new URL('../a%20b.cbor?c#d', location.href).href, '06'],
+        ['url://a.example/b', `${location.protocol}//a.example/b`, '06']]) {
+        el.dataset.cbor = spec
+        await loaded(el)
+        assert.equal(`${asked.pop()} ${hex_of(el)}${el.error}`, `${url} ${hex}`)
+      }
+      const base = Object.assign(document.createElement('base'), { href: 'https://a.example/b/c' })
+      document.head.prepend(base)
+      try {
+        el.dataset.cbor = 'url:d.cbor'
+        await loaded(el)
+        assert.equal(`${asked.pop()} ${hex_of(el)}`, 'https://a.example/b/d.cbor 06')
+      } finally { base.remove() }
+      for (const bad of ['https://a.example/b', 'http://a.example/b']) { // without url: that is no address
+        el.dataset.cbor = bad; await settle()
+        assert.ok(/^Not hex/.test(el.error) && !asked.length, el.error)
+      }
+      el.dataset.cbor = 'url:http://['
+      await loaded(el)
+      assert.ok(/^Can't load url:http:\/\/\[: /.test(el.error) && !asked.length, el.error)
+    } finally { globalThis.fetch = fetch; URL.revokeObjectURL(blob) }
     el.dataset.cbor = 'data:,a'; await tick(0); el.dataset.cbor = '05' // the last one wins
     await tick(50)
     assert.equal(hex_of(el), '05')
@@ -804,12 +830,12 @@ export const data_cbor = {
   async 'is taken from the address'() {
     const at = location.href
     try {
-      history.replaceState(null, '', '?x=b64:_%2B8%3D&y=https://example.com/a&z=01#82%2001')
-      stage.innerHTML = '<p><cbor-hex data-cbor="#"></cbor-hex></p>' + [...'xyz'].map(z => `<p><cbor-hex data-cbor="?${z}"></cbor-hex></p>`).join('')
+      history.replaceState(null, '', '?x=b64:_%2B8%3D&y=url:https://example.com/a&b=blob:https://example.com/a&z=01#82%2001')
+      stage.innerHTML = '<p><cbor-hex data-cbor="#"></cbor-hex></p>' + [...'xyzb'].map(z => `<p><cbor-hex data-cbor="?${z}"></cbor-hex></p>`).join('')
       await settle()
-      const [hash, x, y, z] = stage.querySelectorAll('cbor-hex')
+      const [hash, x, y, z, b] = stage.querySelectorAll('cbor-hex')
       assert.equal([hash, x, z].map(el => hex_of(el) + el.error).join(), '8201,ffef,01')
-      assert.ok(/address can't name another/.test(y.error), y.error) // nothing is asked for
+      for (const el of [y, b]) assert.ok(/address can't name another/.test(el.error), el.error) // nothing is asked for
       history.replaceState(null, '', '#03'); dispatchEvent(new PopStateEvent('popstate'))
       assert.equal(hex_of(hash), '03')
       history.replaceState(null, '', '#stage'); dispatchEvent(new PopStateEvent('popstate'))
@@ -1114,7 +1140,7 @@ export const order = {
     await loaded(el)
     try {
       globalThis.fetch = async () => { await tick(20); return new Response(Uint8Array.of(9)) } // as one that can't be stopped
-      el.dataset.cbor = 'https://a.example/'; await tick(0)
+      el.dataset.cbor = 'url:https://a.example/'; await tick(0)
       assert.ok(el._link.busy)
       el.cbor = '05'; await tick(40)
       assert.equal(hex_of(el), '05')

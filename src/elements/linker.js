@@ -134,7 +134,7 @@ class Group {
       } else from = new URLSearchParams(location.search).get(spec.slice(1))?.replaceAll(' ', '+') ?? '' // as base64 has +
     }
 
-    if (/^(data|https?):/i.test(from)) {
+    if (/^(url|data|blob):/i.test(from)) {
       // who makes a link to the page should not choose what it asks others for
       if (from_address && !/^data:/i.test(from)) this.set({error: 'An address can\'t name another to load', text: from, spec}, by)
       else this._fetch(from, by)
@@ -145,16 +145,16 @@ class Group {
     catch (err) { this.set({error: /** @type {Error} */ (err).message, text, spec}, by) }
   }
 
-  /** @type {(url: string, by?: Element | null) => Promise<void>} */
-  async _fetch(url, by) {
-    this.set({busy: true, spec: url}, by)
+  /** `url:` and a URL, which may be relative to `document.baseURI`, as `fetch` does; or one that is `data:` or `blob:`. @type {(spec: string, by?: Element | null) => Promise<void>} */
+  async _fetch(spec, by) {
+    this.set({busy: true, spec}, by)
     let {signal} = this._loading = new AbortController, /** @type {CBOR_Value} */ value
     try {
-      let response = await fetch(url, {signal})
+      let response = await fetch(spec.replace(/^url:/i, ''), {signal})
       if (!response.ok) throw new Error(`HTTP ${response.status}`)
       value = {u8: new Uint8Array(await response.arrayBuffer())}
-    } catch (err) { value = {error: `Can't load ${url.length > 80 ? url.slice(0, 80) + '…' : url}: ${/** @type {Error} */ (err).message}`} }
-    if (!signal.aborted) this.set({...value, spec: url}, by)
+    } catch (err) { value = {error: `Can't load ${spec.length > 80 ? spec.slice(0, 80) + '…' : spec}: ${/** @type {Error} */ (err).message}`} }
+    if (!signal.aborted) this.set({...value, spec}, by)
   }
 
   /** Reads the entries up to the byte at `i`, as there may be nothing else here that does. @param {number} i */

@@ -34,7 +34,7 @@ Of each module on its own, without what it imports.
 | `elements/with`            |    307 B |    355 B |    358 B |    583 B |   2838 B |
 | `elements/define`          |    487 B |    553 B |    547 B |   1254 B |   2688 B |
 | `elements/link`            |    244 B |    314 B |    314 B |    458 B |    808 B |
-| `elements/linker`          |   2685 B |   2916 B |   2931 B |   6911 B |  19677 B |
+| `elements/linker`          |   2697 B |   2930 B |   2947 B |   6934 B |  19812 B |
 | `elements/near`            |    154 B |    185 B |    198 B |    256 B |    893 B |
 | `elements/core`            |   1580 B |   1814 B |   1826 B |   4196 B |   8427 B |
 | `elements/linked`          |    733 B |    862 B |    853 B |   1856 B |   5206 B |
