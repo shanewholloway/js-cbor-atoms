@@ -1,7 +1,7 @@
 <title>cbor-atoms: CBOR for JavaScript, in small pieces</title>
-<meta name="description" content="A CBOR library without dependencies, made of small pieces: a bundler keeps only the ones you use.">
+<meta name="description" content="A CBOR library without dependencies, made of small pieces: a bundler keeps only the ones you use. With web components to show and edit CBOR.">
 <h1>You pay only for the atoms you use</h1>
-<p class="lead">CBOR for JavaScript: like JSON, but as bytes, and with dates, sets, typed arrays and big integers. Encode and decode any value, or compose just the pieces your data needs, and a bundler drops the rest. It has no dependencies.</p>
+<p class="lead">CBOR for JavaScript: like JSON, but as bytes, and with dates, sets, typed arrays and big integers. Encode and decode any value, or compose just the pieces your data needs, and a bundler drops the rest. It has no dependencies. It also has web components that show CBOR in your page, or let people edit it.</p>
 <div class="row">
   <a class="button first" href="./setup/">Set it up</a>
   <a class="button" href="./examples/">See what a bundler keeps</a>
@@ -25,6 +25,8 @@
       <div class="bars" id="bars"></div>
     </div>
   </div>
+  <p>The bytes and the notation are shown by <code>&lt;cbor-hex&gt;</code> and <code>&lt;cbor-diag&gt;</code>, two of the
+  <a href="./components/">web components</a> in the library.</p>
 </section>
 
 <section>
@@ -38,7 +40,7 @@
   <h2>On this site</h2>
   <dl class="ways">
     <div><dt><a href="./examples/">Examples</a></dt><dd>Programs to edit and run, with the code that is left of the library.</dd></div>
-    <div><dt><a href="./components/">Web Components</a></dt><dd>Elements that show CBOR in your page, or take it as input, with pages to edit.</dd></div>
+    <div><dt><a href="./components/">Web Components</a></dt><dd>Elements that show CBOR in your page, take it as input, or edit it, with pages to try.</dd></div>
     <div><dt><a href="./scan/">Scan</a></dt><dd>Paste CBOR, or drop a file, to see every item in it and where it is.</dd></div>
     <div><dt><a href="./tests/">Tests</a></dt><dd>The unit tests of the library, in your own browser.</dd></div>
     <div><dt><a href="./benchmarks/">Benchmarks</a></dt><dd>Speed and size next to other CBOR libraries, and what is not fair about that.</dd></div>

@@ -2,7 +2,8 @@
 
 This library is meant to provide a zero-dependency, small, tree-shakeable
 library of atomic CBOR primitives. This allows for minimal footprint when
-creating CBOR encoders and decoders for specific data structures.
+creating CBOR encoders and decoders for specific data structures. It also has
+[web components](./docs/elements.md) that show CBOR in your page, or let people edit it.
 
 ```sh
 npm install cbor-atoms

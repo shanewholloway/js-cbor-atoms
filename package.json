@@ -1,10 +1,25 @@
 {
   "name": "cbor-atoms",
   "version": "0.0.6",
-  "description": "CBOR tree-shakable atoms",
+  "description": "Small, tree-shakeable CBOR encoder and decoder without dependencies, plus COSE, and web components to show and edit CBOR",
+  "keywords": [
+    "cbor",
+    "cose",
+    "cwt",
+    "rfc8949",
+    "encoder",
+    "decoder",
+    "binary",
+    "serialization",
+    "streaming",
+    "tree-shakeable",
+    "zero-dependency",
+    "web-components",
+    "custom-elements"
+  ],
   "license": "BSD-2-Clause",
   "author": "Shane Holloway <shane.holloway@ieee.org>",
-  "homepage": "https://github.com/shanewholloway/js-cbor-atoms#readme",
+  "homepage": "https://shanewholloway.github.io/js-cbor-atoms/",
   "bugs": {
     "url": "https://github.com/shanewholloway/js-cbor-atoms/issues"
   },
