@@ -15,6 +15,7 @@ import { Table } from './table.js'
 export class Scan extends /* @__PURE__ */ linked(Core) {
   /** What it is made of. */
   static parts = {Input, Hex, Details, Table}
+  static observedAttributes = ['hide-save']
   static styles = [base_css, `
     :host { container-type: inline-size; background: var(--cbor-bg, light-dark(#fff, #16181d)); }
     #main { display: grid; grid-template-columns: 34rem minmax(0, 1fr); gap: 1rem; align-items: start; }
@@ -37,6 +38,7 @@ export class Scan extends /* @__PURE__ */ linked(Core) {
     this._hex = Object.assign(new Hex, {part: 'hex'})
     this._details = Object.assign(new Details, {part: 'details'})
     this._table = Object.assign(new Table, {part: 'table'})
+    this._table.toggleAttribute('hide-save', true) // as the bytes have one
     this._parts = [this._input, this._hex, this._details, this._table]
     this._status = h('p', {id: 'status', role: 'status'})
     this._root.append(h('div', {id: 'main'}, h('div', {id: 'left'}, this._input, this._status, this._hex, this._details), this._table))
@@ -44,6 +46,9 @@ export class Scan extends /* @__PURE__ */ linked(Core) {
     this.addEventListener('dragleave', () => this._input._drag(false))
     this.addEventListener('drop', ev => { if (!ev.defaultPrevented) this._input._drop(ev) })
   }
+
+  /** @type {Core['attributeChangedCallback']} */
+  attributeChangedCallback(name, _old, v) { this._hex.toggleAttribute(name, null !== v) }
 
   /**
    * Reads a file, as from a drop elsewhere on the page. An error is shown, and does not throw.

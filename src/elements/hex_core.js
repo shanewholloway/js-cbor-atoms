@@ -1,7 +1,7 @@
 import { I } from '../codec_common.js'
 import { r_any_std, scan } from '../decoder_core.js'
 import { hex2, offset, plural } from './bytes_text.js'
-import { Core, base_css, h, kinds_css } from './core.js'
+import { Core, base_css, h, inline_css, kinds_css, set_label } from './core.js'
 
 export const WINDOW = 4096 // bytes shown at a time, a multiple of the longest row
 
@@ -25,22 +25,36 @@ const rows_css = digits => FOURS.map((n, i) => {
  * Bytes in hex, colored by the kind of CBOR they are. Only shows its own `data-cbor`: `Hex` of hex.js adds the rest.
  */
 export class HexCore extends Core {
+  static observedAttributes = ['data-cbor', 'inline']
+  // On its styles:
+  // - `.panel` is never narrower than 4 bytes, with room for a scrollbar. Without `scrollbar-gutter`, Chrome chooses the length of rows
+  //   before there is a scrollbar
+  // - `b` is as high as the line, so that an outline has no gaps
+  // - inline, it wraps after any byte but the last, by a space without width, or a comma after it could begin a line
   static styles = [base_css, kinds_css, `
-    /* never narrower than 4 bytes, with room for a scrollbar */
-    .panel { position: relative; container: bytes / inline-size; min-width: calc(20ch + 2rem); max-height: var(--cbor-max-height, 21rem); overflow: auto;
-      scrollbar-gutter: stable; /* or Chrome chooses the length of rows before there is a scrollbar */ }
-    .panel:has(.digits-8) { min-width: calc(24ch + 2rem); }
+    .panel { position: relative; container: bytes / inline-size; min-width: calc(20ch + 2rem + var(--_save, 0rem)); max-height: var(--cbor-max-height, 21rem); overflow: auto;
+      scrollbar-gutter: stable; }
+    .panel:has(.digits-8) { min-width: calc(24ch + 2rem + var(--_save, 0rem)); }
     #window { display: grid; line-height: 1.6; }
     ${/* @__PURE__ */ rows_css(4) + /* @__PURE__ */ rows_css(8)}
     i { font-style: normal; color: var(--_dim); user-select: none; }
-    /* as high as the line, so that an outline has no gaps */
     b { display: inline-block; width: 3ch; text-align: center; font-weight: normal; }
     .unread { color: var(--_dim); }
     button { display: block; }
+  `, inline_css, `
+    :host([inline]) {
+      .panel { container: none; padding-inline: 0; }
+      #window { display: inline; line-height: inherit; }
+      button { display: inline; }
+      i { display: none; }
+      b { display: inline; padding: 0 .5ch; }
+      b:not(:last-child)::after, span:not(:last-child) > b::after { content: '\\200b'; }
+    }
   `]
 
   constructor() {
     super()
+    this._label = 'Bytes, in hex'
     this._from = 0 // where the window starts
     this._stale = true // the window is to be filled again
     /** @type {HTMLElement[]} the bytes in the window */
@@ -49,7 +63,7 @@ export class HexCore extends Core {
     let button = (/** @type {number} */ step) => h('button', {type: 'button', onclick: () => this._move(step)})
     this._before = button(-1)
     this._after = button(1)
-    this._panel = h('div', {className: 'panel', part: 'bytes', role: 'group', tabIndex: 0, ariaLabel: 'Bytes, in hex'}, this._before, this._window, this._after)
+    this._panel = h('div', {className: 'panel', part: 'bytes'}, this._before, this._window, this._after)
     this._root.append(this._panel)
   }
 
@@ -86,6 +100,7 @@ export class HexCore extends Core {
       return b
     })
     this._color()
+    set_label(this, this._panel, this._label)
     this._window.className = `digits-${digits}`
     this._window.replaceChildren(frag)
     this._panel.hidden = !u8.length

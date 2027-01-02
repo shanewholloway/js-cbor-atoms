@@ -353,8 +353,8 @@ const MODULE_OF = {
   Link: 'link', Linker: 'linker', find_near: 'near', elements_with: 'with',
 }
 const ELEMENTS = {
-  HexCore: 10800, DiagCore: 14600, TableCore: 14200, InputCore: 7150,
-  Hex: 29300, Diag: 28950, Table: 26950, Input: 24300, Details: 23200, Scan: 45900,
+  HexCore: 11600, DiagCore: 14900, TableCore: 14200, InputCore: 7150,
+  Hex: 31900, Diag: 30000, Table: 28500, Input: 24300, Details: 23200, Scan: 46900,
   Link: 20600, Linker: 15800, find_near: 260, elements_with: 645,
 }
 const CORES = Object.keys(ELEMENTS).filter(name => name.endsWith('Core'))
@@ -365,6 +365,7 @@ const ELEMENT_FEATURES = {
   'loading URLs': ['fetch(', ['Hex', 'Diag', 'Table', 'Input', 'Details', 'Scan', 'Link', 'Linker']],
   'arrow keys': ['Arrow', ['Hex', 'Diag', 'Table', 'Input', 'Details', 'Scan', 'Link']],
   'a tooltip': ['showPopover', ['Hex', 'Scan']],
+  'saving a file': ['createObjectURL', ['Hex', 'Table', 'Scan']],
   'samples': ['"samples"', ['Input', 'Scan']],
   'following link:': ['.querySelectorAll(', ['Hex', 'Diag', 'Table', 'Input', 'Details', 'Scan', 'Link', 'Linker', 'find_near']],
   'encoding': ['TextEncoder', []],
@@ -374,8 +375,8 @@ export const elements = {
   ...Object.fromEntries(Object.entries(ELEMENTS).map(([name, budget]) => [
     `${name} <= ${budget} B`, async () => under((await element_only(name)).length, budget, name)])),
   async 'two elements share what they have in common'() {
-    under((await element_bundle('HexCore', 'DiagCore')).length, 17850, 'HexCore and DiagCore')
-    under((await element_bundle('Hex', 'Diag')).length, 37650, 'Hex and Diag')
+    under((await element_bundle('HexCore', 'DiagCore')).length, 18300, 'HexCore and DiagCore')
+    under((await element_bundle('Hex', 'Diag')).length, 39800, 'Hex and Diag')
   },
   ...Object.fromEntries(Object.entries(ELEMENT_FEATURES).map(([feature, [text, names]]) =>
     [`${feature}: ${names.length ? `only in ${names.join(', ')}` : 'never'}`, async () => {
@@ -391,7 +392,7 @@ export const elements = {
   },
   async 'every module is exported, and only define.js has side effects'() {
     const { exports, sideEffects, dependencies, peerDependencies } = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'))
-    const inner = ['bytes_text', 'core', 'linked', 'scan_rows'], names = files.filter(f => f.startsWith('elements/'))
+    const inner = ['bytes_text', 'core', 'linked', 'save', 'scan_rows'], names = files.filter(f => f.startsWith('elements/'))
     assert.equal(names.join(), [...Object.values(MODULE_OF), 'define', ...inner].map(name => `elements/${name}.js`).sort().join())
     for (const name of names) assert.equal(exports[`./${name}`]?.default, inner.includes(name.slice(9, -3)) ? undefined : `./src/${name}`)
     assert.equal(sideEffects.join(), './src/elements/define.js')

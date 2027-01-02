@@ -26,13 +26,14 @@ const source_of = page => RESULTS === page ? `layout/${page}` : page
 /**
  * For a copy: the files that git tracks in the folder `from`, so that nothing private or unfinished gets in, and the
  * vectors of COSE. Those of Appendix A aren't redistributed here: the page of the tests gets them from their own
- * repository. The pages there need node_modules/, or what is left out; tests.html and scan.html replace them.
+ * repository. The pages there need node_modules/, or what is left out; tests.html and scan.html replace them. But those in
+ * examples/elements/ are for components.html, and need only src/.
  */
 function files_of(from) {
   let files = execFileSync('git', ['ls-files', '-z', '--', from], {cwd: ROOT, encoding: 'utf8'}).split('\0').filter(Boolean)
   if (!files.length) throw new Error(`git tracks nothing in ${from}/`)
   if ('test' === from) files.push('test/vectors/cose_examples.json', 'test/vectors/cose_encrypt0_examples.json')
-  return files.filter(file => 'site/lib' === from || !file.endsWith('.html'))
+  return files.filter(file => 'site/lib' === from || file.startsWith('examples/elements/') || !file.endsWith('.html'))
 }
 
 function place(out, deploy) {
@@ -60,14 +61,28 @@ function as_cbor(text) {
   return `<span class="cbor" aria-hidden="true" title="${esc(`text(${n}) ${JSON.stringify(text)}`)}"><b>${bytes.slice(0, at).join(' ')}</b> ${bytes.slice(at).join(' ')}</span>`
 }
 
-/** Gives each h1 and h2 the CBOR of its text, and an id to link to. */
-const with_headers = html => html.replace(/<h([12])([^>]*)>([^]*?)<\/h\1>/g, (_, n, attrs, inner) => {
+/** Gives each h1 and h2 the CBOR of its text, and an id to link to; each h3 only the id, and only where there are links to them. */
+const with_headers = html => html.replace(html.includes(CONTENTS) ? /<h([123])([^>]*)>([^]*?)<\/h\1>/g : /<h([12])([^>]*)>([^]*?)<\/h\1>/g, (_, n, attrs, inner) => {
   let text = inner.replace(/<[^>]*>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/\s+/g, ' ').trim()
   let id = / id=/.test(attrs) ? '' : ` id="${text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}"`
-  return `<h${n}${attrs}${id}>${as_cbor(text)}${inner}</h${n}>`
+  return `<h${n}${attrs}${id}>${'3' === n ? '' : as_cbor(text)}${inner}</h${n}>`
 })
 
-const NAV = [['index', 'Home'], ['examples', 'Examples'], ['scan', 'Scan'], ['tests', 'Tests'], ['benchmarks', 'Benchmarks'], ['setup', 'Setup']]
+const CONTENTS = '{{contents}}'
+/** In place of that, links to each h2, and below it to each h3 that follows, once they have their ids. With a style and a script of its own. */
+const with_contents = html => html.replace(CONTENTS, () => {
+  let list = '', is_inner = false
+  for (let [, n, id, inner] of html.matchAll(/<h([23])[^>]*? id="([^"]*)"[^>]*>([^]*?)<\/h\1>/g)) {
+    if (is_inner !== ('3' === n)) list += (is_inner = !is_inner) ? '<ul>' : '</ul>'
+    list += `<li><a href="#${id}">${inner.replace(/<span class="cbor"[^]*?<\/span>|<[^>]*>/g, '')}</a>\n`
+  }
+  return `<link rel="stylesheet" href="./lib/contents.css">
+<nav class="contents" aria-label="On this page"><details><summary>On this page<span></span></summary><ul>
+${list}${is_inner ? '</ul>' : ''}</ul></details></nav>
+<script type="module" src="./lib/contents.js"></script>`
+})
+
+const NAV = [['index', 'Home'], ['examples', 'Examples'], ['components', 'Components'], ['scan', 'Scan'], ['tests', 'Tests'], ['benchmarks', 'Benchmarks'], ['setup', 'Setup']]
 const nav = page => NAV.map(([name, title]) =>
   `<a href="./${'index' === name ? '' : name + '.html'}"${name === page ? ' aria-current="page"' : ''}>${title}</a>`).join('\n')
 
@@ -86,6 +101,13 @@ async function sizes() {
   let max = Math.max(...rows.map(({minified}) => minified)), count = n => `<b>${n.toLocaleString('en')}b</b>`
   return `<table class="sizes">${rows.map(({title, what, minified, brotli}) => `<tr><th scope="row">${title}<small>${what}</small></th>
 <td><i style="--x:${(minified / max).toFixed(4)}"></i></td><td><div class="bytes">${count(minified)} <span>minified</span> ${count(brotli)} <span>brotli</span></div></td></tr>`).join('\n')}</table>`
+}
+
+/** Of the example in components.html that has the least code. */
+async function core_size() {
+  let {minified, brotli} = await sizes_of(`export { HexCore } from 'cbor-atoms/elements/hex_core.js'
+    export { DiagCore } from 'cbor-atoms/elements/diag_core.js'`, resolve(ROOT, 'src'))
+  return `${(minified / 1000).toFixed(1)} kB minified, and ${(brotli / 1000).toFixed(1)} kB after brotli`
 }
 
 //////////////////////////////////////////////////////
@@ -132,6 +154,8 @@ const PARTS = {
   version: () => JSON.parse(read(ROOT, 'package.json')).version,
   repo: () => REPO,
   sizes, benchmarks,
+  'core-size': core_size,
+  contents: () => CONTENTS, // last, from the headings
   'reading-benchmarks': () => readme('Reading the results'),
   'unfair-benchmarks': () => readme('What is not fair'),
 }
@@ -156,7 +180,7 @@ async function write_pages(out) {
     }
     let title = take(/<title>([^<]*)<\/title>\s*/, `${NAV.find(([name]) => name === page)?.[1] ?? page} · cbor-atoms`)
     let description = take(/<meta name="description" content="([^"]*)">\s*/, 'CBOR for JavaScript, in small pieces: a bundler keeps only the ones you use.')
-    let body = with_headers(await fill(html, PARTS))
+    let body = with_contents(with_headers(await fill(html, PARTS)))
     fs.writeFileSync(resolve(out, file), await fill(layout, {...PARTS,
       title: () => title, description: () => description, page: () => page, nav: () => nav(page), body: () => body}))
   }

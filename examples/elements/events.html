@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<style>
+  :root { color-scheme: light dark; font: 1rem/1.5 system-ui, sans-serif; }
+  main { display: grid; gap: 1rem; }
+  p { margin: 0; }
+</style>
+
+<main data-cbor="a2646e616d65634164616673636f72657382182af93e00">
+  <cbor-input></cbor-input>
+  <cbor-hex></cbor-hex>
+  <p id="size">Type some other bytes, such as 8201f5.</p>
+  <p id="entry">Click on a byte.</p>
+</main>
+
+<script type="module">
+  const main = document.querySelector('main')
+  const show = (id, text) => { document.getElementById(id).textContent = text }
+
+  main.addEventListener('cbor-change', ({ detail: { cbor, error } }) => {
+    show('size', cbor ? `Bytes: ${cbor.length}` : error || 'There is nothing.')
+    show('entry', 'Click on a byte.')
+  })
+  main.addEventListener('cbor-select', ({ detail: { entry } }) => {
+    show('entry', `${entry.path} is ${entry.text}`)
+  })
+</script>
+<script type="module" src="../../src/elements/define.js?input&hex"></script>

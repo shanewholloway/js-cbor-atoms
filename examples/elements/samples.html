@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<style>
+  :root { color-scheme: light dark; }
+  main { display: grid; gap: 1rem; }
+</style>
+<script type="module" src="../../src/elements/define.js?input&diag"></script>
+
+<main data-cbor="">
+  <cbor-input>
+    <select slot="samples" aria-label="Samples">
+      <option value="">Choose a sample</option>
+      <option value="a2617801617902" selected>A point</option>
+      <option value="c11a6b3805c0">A date, with a tag</option>
+      <option value="base64:gwEC9Q==">In base64</option>
+      <option value="8301020304">Two items, one after the other</option>
+      <option value="830102">Cut off</option>
+    </select>
+  </cbor-input>
+  <cbor-diag></cbor-diag>
+</main>

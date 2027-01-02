@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<style>
+  :root { color-scheme: light dark; font: 1rem/1.5 system-ui, sans-serif; }
+</style>
+<script type="module" src="../../src/elements/define.js?hex"></script>
+
+<main data-cbor="a2646e616d65634164616673636f72657382182af93e00">
+  <cbor-hex></cbor-hex>
+  <p>Selected: <my-path></my-path></p>
+</main>
+
+<script type="module">
+  import { Linker } from '../../src/elements/linker.js'
+
+  class MyPath extends HTMLElement {
+    link = new Linker(this, () => this.draw())
+    connectedCallback() { this.link.connect() }
+    disconnectedCallback() { this.link.disconnect() }
+
+    draw() { this.textContent = this.link.selection?.path ?? 'nothing, so click on a byte' }
+  }
+  customElements.define('my-path', MyPath)
+</script>

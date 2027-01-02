@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<style>:root { color-scheme: light dark; }</style>
+<script type="importmap">
+{"imports": {
+  "cbor-atoms": "../../src/index.js",
+  "cbor-atoms/": "../../src/"
+}}
+</script>
+
+<my-diag></my-diag>
+<p><button>Measure again</button></p>
+
+<script type="module">
+  import { encode, decode } from 'cbor-atoms'
+  import { Tag } from 'cbor-atoms/decoder_core.js'
+  import { elements_with } from 'cbor-atoms/elements/with.js'
+  import { Diag } from 'cbor-atoms/elements/diag.js'
+
+  const my = elements_with({ Diag }, {
+    encode, decode, tags: { 1234: 'celsius' },
+  })
+  my.define({ Diag: 'my-diag' })
+
+  const el = document.querySelector('my-diag')
+  el.value = { room: 'attic', readings: [new Tag(1234, 21.5)] }
+
+  document.querySelector('button').onclick = () => {
+    let { room, readings } = el.value
+    let warmer = new Tag(1234, readings.at(-1).body + 0.5)
+    el.value = { room, readings: [...readings, warmer] }
+  }
+</script>

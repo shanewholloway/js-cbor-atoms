@@ -1,6 +1,6 @@
 // Opens every page of the site in headless Chrome, as deployed: `mise run site:check`. Fails for errors in the
 // console, what can't be loaded, requests to other hosts, links to nowhere, pages too wide for a phone, colors that are
-// hard to read, and examples that don't run.
+// hard to read, and examples that don't run, or don't change when edited.
 //
 //     mise run site:check            # builds it first, in a temporary folder
 //     mise run site:check _site      # checks what is there; also takes --shots=folder, for pictures of each page
@@ -45,7 +45,7 @@ function check_files(dir) {
     let name = relative(dir, path)
     if (file.isFile() && /^(src|examples|test|lib)[\\/]/.test(name) && !/^test.vectors.cose_\w+\.json$/.test(name)) {
       if (!tracked.has(name.replace(/^lib/, 'site/lib'))) problem(name, 'is not a file that git tracks')
-      if (/^(examples|test)[\\/].*\.html$/.test(name)) problem(name, 'is a page that only loads in the repository')
+      if (/^(examples(?![\\/]elements[\\/])|test)[\\/].*\.html$/.test(name)) problem(name, 'is a page that only loads in the repository')
     }
   }
 }
@@ -59,7 +59,7 @@ const free_port = () => new Promise(ok => {
 
 /** A tab that reports what goes wrong in it. */
 async function watched(browser, base, where) {
-  let tab = await browser.tab(), state = {busy: new Set, last: Date.now(), urls: new Map, offline: false}
+  let tab = await browser.tab(), state = {busy: new Set, last: Date.now(), urls: new Map, offline: false, expected: false}
   tab.on('Network.requestWillBeSent', ({requestId, request: {url}}) => {
     state.busy.add(requestId)
     state.urls.set(requestId, url)
@@ -73,7 +73,7 @@ async function watched(browser, base, where) {
     if (!ev.canceled && !state.offline) problem(where(), `could not load ${state.urls.get(ev.requestId)}: ${ev.errorText}`)
   })
   tab.on('Network.responseReceived', ({response: {status, url}}) => { if (status >= 400) problem(where(), `${status} for ${url}`) })
-  tab.on('Runtime.exceptionThrown', ({exceptionDetails: e}) => problem(where(), e.exception?.description ?? e.text))
+  tab.on('Runtime.exceptionThrown', ({exceptionDetails: e}) => { if (!state.expected) problem(where(), e.exception?.description ?? e.text) })
   tab.on('Runtime.consoleAPICalled', ({type, args}) => {
     if (/^(error|warning|assert)$/.test(type)) problem(where(), `console: ${args.map(a => a.value ?? a.description).join(' ')}`)
   })
@@ -104,27 +104,32 @@ async function watched(browser, base, where) {
   }
 }
 
-/** The width of the page on a phone `width` wide, which should be no more than that. */
+/** The width of the page on a phone `width` wide, which should be no more than that; and of the examples in it. */
 async function check_width(tab, page, width, when) {
   await tab.size(width, 844)
   await sleep(200)
   let wide = await tab.run(`document.documentElement.scrollWidth`)
   if (wide > width) problem(page, `is ${wide} pixels wide on a phone of ${width}, ${when}`)
+  for (let title of await tab.run(`[...document.querySelectorAll('iframe')].filter(el => el.contentDocument.documentElement.scrollWidth > el.clientWidth).map(el => el.title)`))
+    problem(page, `has an example that is too wide for a phone of ${width}: ${title}`)
 }
 
-/** The colors of data on all that may be behind them, as src/elements/ uses them: the contrast that WCAG AA asks of text. */
-async function check_contrast(tab, page, theme) {
+/**
+ * The colors of data on all that may be behind them, as src/elements/ uses them: the contrast that WCAG AA asks of text.
+ * Those of the page, or of the element that is `inside` its shadow root, which has them by names of its own.
+ */
+async function check_contrast(tab, page, theme, inside) {
   let low = await tab.run(`{
-    let canvas = document.createElement('canvas').getContext('2d', {willReadFrequently: true}), probe = document.body.appendChild(document.createElement('i'))
+    let canvas = document.createElement('canvas').getContext('2d', {willReadFrequently: true}), probe = (${inside ?? 'document.body'}).appendChild(document.createElement('i'))
     const luminance = name => {
-      probe.style.color = 'var(--cbor-' + name + ')'
+      probe.style.color = 'var(--${inside ? '_' : 'cbor-'}' + name + ')'
       canvas.fillStyle = getComputedStyle(probe).color
       canvas.fillRect(0, 0, 1, 1)
       let [r, g, b] = Array.from(canvas.getImageData(0, 0, 1, 1).data, v => (v /= 255) <= .04045 ? v/12.92 : ((v + .055)/1.055)**2.4)
       return .2126*r + .7152*g + .0722*b
     }
     let low = []
-    for (let back of ['bg', 'panel', 'within', 'selected']) for (let front of ['fg', 'dim', 'number', 'text', 'bytes', 'container', 'simple', 'error']) {
+    for (let back of [${inside ? '' : `'bg', `}'panel', 'within', 'selected']) for (let front of ['fg', 'dim', 'number', 'text', 'bytes', 'container', 'simple', 'error']) {
       let [a, b] = [luminance(front), luminance(back)].sort((a, b) => b - a), contrast = (a + .05)/(b + .05)
       if (!(contrast >= 4.5)) low.push(front + ' on ' + back + ' ' + contrast.toFixed(2))
     }
@@ -176,7 +181,10 @@ async function check_page(browser, base, page, dir) {
   if ('scan.html' === page) await check_scan(tab)
   if ('setup.html' === page && !await tab.run(`[...document.querySelectorAll('code[data-lang]')].every(el => el.querySelector('span[class]'))`)) problem(page, 'has code without colors')
   if ('benchmarks.html' === page) await check_report(tab)
+  if (await tab.run(`!!document.querySelector('.contents')`)) await check_contents(tab, page)
+  else if (/^(examples|components)\.html$/.test(page)) problem(page, 'has no contents')
   if ('examples.html' === page) await check_examples(tab, resolve(dir, 'src'))
+  if ('components.html' === page) await check_elements(tab, resolve(dir, 'examples/elements'))
 
   await tab.shot(`${name}-light`)
   await tab.theme('dark')
@@ -363,6 +371,184 @@ async function check_examples(tab, src) {
   }
   tab.state.urls.clear()
 }
+
+/** The links to the headings: all of them, and the last one leads there. In a narrow window, the list opens, and closes by a choice and by Escape. */
+async function check_contents(tab, page) {
+  const wrong = text => problem(page, `the contents ${text}`), list = `document.querySelector('.contents details')`
+  let {links, headings} = await tab.run(`({links: [...${list}.querySelectorAll('a')].map(a => a.hash.slice(1)), headings: [...document.querySelectorAll('main :is(h2, h3)')].map(h => h.id)})`)
+  if (!links.length || links.join() !== headings.join()) wrong(`have ${links}, but there are ${headings}`)
+  for (let width of [1800, 1280, 375]) {
+    await tab.size(width, 900)
+    await tab.run(`document.activeElement.blur(); scrollTo(0, 0)`)
+    await sleep(500)
+    if (await tab.run(`${list}.open`) !== (1800 === width)) wrong(`are ${1800 === width ? 'closed' : 'open'} at ${width}`)
+    if (width < 1800) {
+      await tab.run(`${list}.querySelector('summary').click()`)
+      for (let type of ['keyDown', 'keyUp']) await tab.send('Input.dispatchKeyEvent', {type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27})
+      if (!await tab.run(`!${list}.open && document.activeElement === ${list}.querySelector('summary')`)) wrong(`stay open after Escape, at ${width}`)
+      await tab.run(`${list}.querySelector('summary').click()`)
+    }
+    await tab.run(`[...${list}.querySelectorAll('a')].at(-1).click()`)
+    await sleep(600)
+    let {top, under, at, open} = await tab.run(`{
+      let top = document.getElementById('${headings.at(-1)}').getBoundingClientRect().top, bar = document.querySelector('.contents').getBoundingClientRect()
+      ;({top, under: bar.bottom, at: ${list}.querySelector('[aria-current]')?.hash.slice(1), open: ${list}.open})
+    }`)
+    if (top < under - 1 || top > 300 || at !== headings.at(-1) || open !== (1800 === width)) wrong(`lead to ${at} at ${width}: its heading is at ${top}, below a bar that ends at ${under}, and the list is ${open ? 'open' : 'closed'}`)
+  }
+  // it stays at a heading when something above that gets another height, but not once the reader has done something, also in an example
+  let moved = await tab.run(`{
+    let top = () => document.getElementById('${headings.at(-1)}').getBoundingClientRect().top, wait = ms => new Promise(ok => setTimeout(ok, ms))
+    let root = document.documentElement, space = Object.assign(document.createElement('div'), {style: 'height: 400px'}), moved = []
+    root.style.overflowAnchor = 'none' // or the browser does some of this
+    for (let is_reader of [false, true]) {
+      ${list}.querySelector('li:last-child > a[href="#${headings.at(-1)}"]').click()
+      await wait(700)
+      if (is_reader) (document.querySelector('iframe')?.contentWindow ?? window).dispatchEvent(new Event('wheel'))
+      let before = top()
+      document.querySelector('main').prepend(space)
+      await wait(700)
+      moved.push(Math.round(top() - before))
+      space.remove()
+    }
+    root.style.overflowAnchor = ''
+    moved
+  }`)
+  if (Math.abs(moved[0]) > 1 || moved[1] < 300) wrong(`should stay at a heading, but not pull a reader back: moved by ${moved}, not 0 and some 400`)
+  await tab.size(1280, 1000)
+  await tab.run(`document.activeElement.blur(); scrollTo(0, 0); history.replaceState(null, '', location.pathname)`)
+}
+
+/** The pages of examples/elements/, each in an iframe: they work, and an edit changes only what it should. */
+async function check_elements(tab, files) {
+  const wrong = text => problem('components.html', text)
+  const box = name => `[...document.querySelectorAll('.try')].find(el => '${name}.html' === el.querySelector('a').textContent)`
+  const inside = name => `${box(name)}.querySelector('iframe').contentDocument`
+  const write = (name, code) => tab.run(`{
+    ${box(name)}.querySelector('.cm-content').focus()
+    document.execCommand('selectAll')
+    document.execCommand('insertText', false, ${JSON.stringify(code)})
+  }`)
+  const expect = async (what, expression, seconds=5) => {
+    for (let end = Date.now() + seconds*1e3; !await tab.run(expression); await sleep(50)) if (Date.now() > end) return wrong(what)
+  }
+
+  let names = fs.readdirSync(files).map(name => name.slice(0, -5)).sort()
+  let shown = await tab.run(`[...document.querySelectorAll('.try a')].map(a => a.textContent.slice(0, -5)).sort()`)
+  if (names.join() !== shown.join()) wrong(`shows ${shown}, but there are ${names}`)
+  await expect('has an example that does not start', `[...document.querySelectorAll('.try')].every(el => {
+    let doc = el.querySelector('iframe')?.contentDocument
+    return doc?.querySelector('cbor-hex, cbor-hex-core, cbor-diag, my-diag')?.cbor && !doc.querySelector(':not(:defined)')
+  })`, 15)
+  await sleep(300) // for the heights
+
+  await tab.run(`navigator.clipboard.writeText = async text => { globalThis.copied = text }`)
+  let cdn = `https://cdn.jsdelivr.net/npm/cbor-atoms@${JSON.parse(fs.readFileSync(resolve(import.meta.dirname, '../package.json'), 'utf8')).version}/src/`
+  for (let name of names) {
+    let {copied, error, high, higher} = await tab.run(`{
+      let el = ${box(name)}, frame = el.querySelector('iframe')
+      el.querySelector('wa-copy-button').shadowRoot.querySelector('button').click()
+      await new Promise(ok => setTimeout(ok, 50))
+      ;({copied, error: el.querySelector('.error').textContent, high: frame.clientHeight, higher: frame.contentDocument.documentElement.offsetHeight})
+    }`)
+    if (copied !== fs.readFileSync(resolve(files, `${name}.html`), 'utf8').trimEnd().replaceAll('../../src/', cdn) || !copied.includes(cdn)) wrong(`copies this for ${name}: ${copied}`)
+    if (error) wrong(`${name} says ${error}`)
+    if (high < higher) wrong(`${name} is ${higher} pixels high, in a frame of ${high}`)
+  }
+
+  // what the text about them says
+  const click = (name, selector, root='') => tab.run(`${inside(name)}${root}.querySelectorAll('${selector}')[0].click()`)
+  const click_byte = (name, n) => tab.run(`${inside(name)}.querySelector('cbor-hex').shadowRoot.querySelectorAll('b')[${n}].click()`)
+  await click('values', 'button')
+  await expect('values does not add a reading', `2 === ${inside('values')}.querySelector('my-diag').value.readings.length`)
+  let saved = await tab.run(`{
+    let win = ${inside('type')}.defaultView, saved
+    win.URL.createObjectURL = blob => { saved = blob; return '' }
+    win.HTMLAnchorElement.prototype.click = () => {}
+    win.showSaveFilePicker = undefined // no dialog
+    win.document.querySelector('cbor-hex').shadowRoot.querySelector('.save').click()
+    await new Promise(ok => setTimeout(ok, 50))
+    new Uint8Array(await saved?.arrayBuffer()).toHex()
+  }`)
+  if ('82a1616101f5' !== saved) wrong(`type saves ${saved}`)
+  const has = (name, tag) => `!!${inside(name)}.defaultView.customElements.get('${tag}')`
+  if (!await tab.run(`['scan', 'link', 'table-core'].every(name => ${inside('type')}.defaultView.customElements.get('cbor-' + name))`)) wrong('type does not define all elements')
+  for (let name of names) if ('type' !== name && await tab.run(has(name, 'cbor-link'))) wrong(`${name} defines more than it uses`)
+  await expect('show does not have the bytes in a sentence', `{
+    let [p, blocks] = [${inside('show')}.querySelector('p'), [...${inside('show')}.querySelectorAll('[data-cbor]:not([inline])')]]
+    p.querySelectorAll('[inline]').length > 1 && [...p.querySelectorAll('[inline]')].every(el => 'inline' === p.ownerDocument.defaultView.getComputedStyle(el).display) && blocks.length
+  }`)
+  const marked = `['hex', 'diag', 'table'].map(tag => [...${inside('sentence')}.querySelector('cbor-' + tag).shadowRoot.querySelectorAll('.hover')].map(el => (el.querySelector('.value') ?? el).textContent).join('')).join('|')`
+  for (let [from, n] of [['hex', 7], ['diag', 3], ['table', 2]]) {
+    await tab.run(`{
+      let el = ${inside('sentence')}.querySelector('cbor-${from}').shadowRoot, {PointerEvent} = el.ownerDocument.defaultView
+      el.querySelectorAll('${{hex: 'b', diag: 'pre > span', table: 'tbody tr'}[from]}')[${n}].dispatchEvent(new PointerEvent('pointerover', {bubbles: true}))
+    }`)
+    await expect(`sentence does not show what is under the pointer in the ${from}: ${await tab.run(marked)}`, `'63416461|"Ada"|"Ada"' === ${marked}`)
+    await tab.run(`${inside('sentence')}.querySelector('cbor-table').hover = null`)
+    await expect('sentence still marks something', `'||' === ${marked}`)
+  }
+  await tab.run(`${inside('sentence')}.querySelector('cbor-hex').shadowRoot.querySelectorAll('b')[7].click()`)
+  await expect('sentence does not select', `'"Ada"' === ${inside('sentence')}.querySelector('cbor-table').selection?.text && ${inside('sentence')}.querySelector('cbor-diag').shadowRoot.querySelector('.selected')?.textContent === '"Ada"'`)
+  const columns = `[...${inside('inspector')}.querySelector('cbor-table')?.shadowRoot?.querySelectorAll('th') ?? []].filter(th => th.offsetWidth).map(th => th.textContent).join()`
+  await expect('inspector does not show the columns', `'Offset,Role,Value' === ${columns}`)
+  await write('inspector', copied_with(files, 'inspector', cdn, 'hide="length bytes"', 'hide="length"'))
+  await expect('inspector does not show the bytes again', `'Offset,Bytes,Role,Value' === ${columns}`)
+  await click_byte('events', 2)
+  await expect('events does not say what is selected', `'$.key(0) is "name"' === ${inside('events')}.getElementById('entry').textContent`)
+  await click_byte('own', 7)
+  await expect('own does not show the path', `'$["name"]' === ${inside('own')}.querySelector('my-path').textContent`)
+
+  await click('cards', '.card button')
+  await expect('cards does not clear the input of its own card only', `'undefined,a1616102' === [...${inside('cards')}.querySelectorAll('cbor-diag')].map(el => el.cbor?.toHex() ?? 'undefined').join()`)
+
+  await write('type', copied_with(files, 'type', cdn, '82a1616101f5', '8201f5'))
+  await expect('does not show an edit', `'8201f5' === ${inside('type')}.querySelector('cbor-diag')?.cbor?.toHex()`)
+  let early = await tab.run(`{
+    let frame = ${box('type')}.querySelector('iframe'), before = frame.srcdoc
+    frame.closest('.try').querySelector('.cm-content').focus()
+    for (let i = 0; i < 8; i++) {
+      document.execCommand('insertText', false, ' ')
+      await new Promise(ok => setTimeout(ok, 100))
+    }
+    frame.srcdoc !== before
+  }`)
+  if (early) wrong('runs an example while someone types')
+  tab.state.expected = true
+  await write('type', `<!DOCTYPE html><p>Still here<script type="module">let a = 1; let a = 2</script>`)
+  await expect('does not show the error of an edit', `/SyntaxError.*'a'/.test(${box('type')}.querySelector('.error:not([hidden])')?.textContent)`)
+  // taller than any window, by its own rules
+  await write('type', `<!DOCTYPE html><style>body { height: 100vh }</style>`)
+  await sleep(2000)
+  let high = await tab.run(`${box('type')}.querySelector('iframe').clientHeight`)
+  if (high > 1000) wrong(`lets an example be ${high} pixels high`)
+  await expect('shows an error for an example as high as its window', `${box('type')}.querySelector('.error').hidden`, 0)
+  for (let [code, expected] of [
+    [`<script>Promise.reject('refused')</script>`, 'Uncaught refused'],
+    [`<script>first()</script><script>second()</script>`, 'Uncaught ReferenceError: first is not defined'],
+    [`<script type="module">import { nowhere } from '${cdn}elements/linker.js'</script>`, `'${cdn}elements/linker.js'`],
+  ]) {
+    await write('type', code)
+    await expect(`does not say "${expected}"`, `${box('type')}.querySelector('.error:not([hidden])')?.textContent.includes(${JSON.stringify(expected)})`)
+  }
+  // an error while the next page is on its way
+  await write('type', `<p>Old<script>addEventListener('pagehide', () => late())</script>`)
+  await expect('does not show a page without a doctype', `/Old/.test(${inside('type')}.body?.textContent)`)
+  await tab.run(`${box('type')}.querySelector('.bar button').click()`)
+  await expect('does not reset', `'82a1616101f5' === ${inside('type')}.querySelector('cbor-diag')?.cbor?.toHex() && ${box('type')}.querySelector('.error').hidden`)
+  await expect('does not make an example lower again', `${box('type')}.querySelector('iframe').clientHeight < 400`)
+  tab.state.expected = false
+
+  for (let theme of ['dark', 'light']) {
+    await tab.run(`set_theme('${theme}')`)
+    await sleep(100)
+    let other = await tab.run(`[...document.querySelectorAll('iframe')].filter(el => '${theme}' !== getComputedStyle(el.contentDocument.documentElement).colorScheme).map(el => el.title)`)
+    if (other.length) wrong(`is ${theme}, but not ${other.join(', ')}`)
+    await check_contrast(tab, 'colors.html', theme, `${inside('colors')}.querySelector('cbor-hex').shadowRoot`)
+  }
+  await tab.run(`document.activeElement.blur(); scrollTo(0, 0)`)
+}
+const copied_with = (files, name, cdn, from, to) => fs.readFileSync(resolve(files, `${name}.html`), 'utf8').replaceAll('../../src/', cdn).replace(from, to)
 
 const counts = tab => tab.run(`({pass: test_results.pass, fail: test_results.fail, skip: test_results.skip, names: test_results.failures.map(f => f.name)})`)
 

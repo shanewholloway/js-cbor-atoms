@@ -560,6 +560,19 @@ export const cbor_table = {
       el.removeAttribute(`hide-${name}`)
     }
   },
+  async 'hide and only name columns, also in the core one'() {
+    const names = ['offset', 'length', 'bytes', 'role', 'value']
+    for (const tag of ['cbor-table', 'core-table']) for (const [attrs, expected] of [
+      ['hide="length offset role"', 'bytes,value'], ['only="value bytes offset"', 'offset,bytes,value'], ...names.flatMap(name => [[`only="${name}"`, name], [`hide=" ${name} "`, names.filter(z => z !== name).join()]]),
+      ['hide="length" hide-role', 'offset,bytes,value'], ['hide="bytes" only="bytes value"', 'value'], ['only="bytes role" hide-role', 'bytes'],
+      ['only="length length nowhere"', 'length'], ['hide="nowhere lengths"', names.join()], ['hide', names.join()],
+      ...['only', 'only=" "', 'only="nowhere"'].map(only => [only, names.join()]), ['only="" hide="value"', 'offset,length,bytes,role'], [`hide="${names.join(' ')}"`, '']]) {
+      const el = await put(`<${tag} data-cbor="8161610102" ${attrs}></${tag}>`)
+      assert.equal([...new Set($$(el, 'tr').map(tr => [...tr.cells].filter(z => z.offsetWidth).map(z => z.className.split(' ')[0]).join()))].join('|'), expected, attrs)
+      // without values, it is only as wide as what is in it
+      if (expected) assert.equal($(el, 'table').offsetWidth > stage.offsetWidth/2, expected.includes('value'), attrs)
+    }
+  },
   async 'bytes look as in cbor-hex'() {
     stage.innerHTML = '<cbor-hex data-cbor="831907176161f5"></cbor-hex><cbor-table data-cbor="831907176161f5"></cbor-table>'
     const [hex, el] = stage.children
@@ -1486,6 +1499,265 @@ export const updates = {
   },
 }
 
+const BOTH = ['cbor-hex', 'core-hex', 'cbor-diag', 'core-diag']
+const panel_of = el => $(el, '.panel')
+export const inline = {
+  async 'is part of a sentence, in the size of its text'() {
+    for (const tag of BOTH) {
+      const p = await put(`<p style="font: 30px/2 serif">In CBOR, <${tag} inline data-cbor="8201f5"></${tag}>, and so on.</p>`), el = p.firstElementChild
+      await settle()
+      assert.ok(p.offsetHeight < 75, `${tag} ${p.offsetHeight}`) // one line, of 60 or a little more by another font
+      assert.equal(getComputedStyle(panel_of(el)).fontSize, '30px')
+      assert.ok(/mono/.test(getComputedStyle(panel_of(el)).fontFamily))
+      for (const z of panel_of(el).querySelectorAll('b, span, div')) assert.equal(getComputedStyle(z).lineHeight, '60px', tag)
+      assert.equal(panel_of(el).innerText.replaceAll('\u200b', ''), tag.endsWith('hex') ? '8201f5' : '[1, true]')
+    }
+  },
+  async 'wraps with the text, after any byte but the last'() {
+    for (const tag of BOTH) {
+      const p = await put(`<p style="width: 300px; font: 16px serif">In CBOR, <${tag} inline></${tag}>, and so on.</p>`), el = p.firstElementChild
+      await set(el, { cbor: encode(Array(40).fill(7)) }); await settle()
+      assert.ok(panel_of(el).getClientRects().length > 3, tag)
+      assert.ok(p.scrollWidth <= p.clientWidth, tag)
+      if (!tag.endsWith('hex')) continue
+      for (const b of $$(el, 'b')) assert.equal(b.getClientRects().length, 1)
+      const range = document.createRange(), comma = el.nextSibling
+      range.setStart(comma, 0); range.setEnd(comma, 1)
+      for (let width = 100; width < 200; width++) { // the comma stays with the last byte
+        p.style.width = `${width}px`
+        assert.ok(Math.abs(range.getBoundingClientRect().bottom - $$(el, 'b').at(-1).getBoundingClientRect().bottom) < 10, `${tag} ${width}`)
+      }
+    }
+  },
+  async 'notation is on one line, without comments on where items end'() {
+    const el = await put('<core-diag inline width="5"></core-diag>')
+    for (const [hex, expected] of [['01820203a1616104', '1, [2, 3], {"a": 4}'], ['8118ff', '[255]'], ['d8184382f505', '/tag/ 24 (<< /embedded CBOR, 3 bytes/ [true, 5] >>)'],
+      ['8301820203', '[1, [2, 3], /error at byte 5: truncated: at least 1 more byte needed/'], ['011c', '1, /error at byte 1: ']]) {
+      await set(el, { cbor: hex })
+      assert.ok('011c' === hex ? text(el).startsWith(expected) : expected === text(el), text(el))
+    }
+    await set(el, { cbor: dense(9000) })
+    assert.ok(text(el).endsWith('…') && !$(el, 'button').hidden)
+    await set(el, { cbor: encode(Array(60).fill(1000)) })
+    assert.ok(!text(el).includes('\n'))
+    el.removeAttribute('inline'); await el.updateComplete
+    assert.equal(text(el), diag(encode(Array(60).fill(1000)), { width: 5 }))
+  },
+  async 'can be set and removed later'() {
+    for (const tag of BOTH) {
+      const el = await put(`<${tag} data-cbor="8201f5"></${tag}>`), look = () => [el, panel_of(el)].map(z => getComputedStyle(z).display).join() + $$(el, 'i').filter(i => i.offsetWidth).length + text_of(el)
+      const all = () => [...panel_of(el).attributes].map(z => `${z.name}=${z.value}`).sort().join() + panel_of(el).innerHTML
+      const before = look(), html = all()
+      el.setAttribute('inline', ''); await el.updateComplete
+      assert.ok(look().startsWith('inline,inline0'), look())
+      el.removeAttribute('inline'); await el.updateComplete
+      assert.equal(look(), before)
+      assert.equal(all(), html, tag)
+    }
+  },
+  async 'says in the sentence that there is nothing, or what is wrong'() {
+    for (const tag of BOTH) for (const [attr, expected] of [['', 'No CBOR yet'], ['data-cbor="8"', 'Not hex: odd number of digits']]) {
+      const p = await put(`<p style="font: 16px/2 serif">See <${tag} inline ${attr}></${tag}>.</p>`)
+      await settle()
+      assert.equal(`${p.offsetHeight} ${text_of(p.firstElementChild).slice(0, expected.length)}`, `32 ${expected}`) // one line
+      assert.ok(panel_of(p.firstElementChild).hidden)
+    }
+  },
+  async 'leaves its content to the name of a heading or link, by its role and without a label'() {
+    for (const tag of ['cbor-hex', 'cbor-diag']) {
+      const el = await put(`<${tag} inline data-cbor="8201f5"></${tag}>`), attrs = () => ['aria-label', 'aria-description'].map(name => /arrows select/.test(panel_of(el).getAttribute(name))).join()
+      assert.equal(attrs(), 'false,true', tag)
+      assert.ok(!panel_of(el).hasAttribute('aria-label') && 'code' === panel_of(el).role, 'Chrome takes nothing from inside a group')
+      el.removeAttribute('inline'); await el.updateComplete
+      assert.equal(attrs(), 'true,false', tag)
+    }
+  },
+  async 'is a tab stop only where it takes keys'() {
+    for (const tag of BOTH) for (const attr of ['', 'inline']) {
+      const panel = panel_of(await put(`<${tag} ${attr} data-cbor="8201f5"></${tag}>`)), is_text = attr && tag.startsWith('core')
+      assert.equal(`${panel.tabIndex} ${panel.getAttribute('role')} ${panel.hasAttribute('aria-label')}`, attr ? `${is_text ? -1 : 0} code false` : '0 group true', `${tag} ${attr}`)
+      panel.focus()
+      assert.equal(!!stage.firstElementChild.shadowRoot.activeElement, !is_text)
+    }
+  },
+  async 'selection, arrow keys, the tooltip and the outline still work'() {
+    const el = await put('<cbor-hex inline data-cbor="8201820203"></cbor-hex>'), at = name => $$(el, 'b').flatMap((b, i) => b.classList.contains(name) ? i : []).join()
+    $$(el, 'b')[1].click(); await el.updateComplete
+    key(panel_of(el), 'ArrowRight'); await el.updateComplete
+    assert.equal(classes(el, 'selected') + classes(el, 'within'), '820203')
+    over($$(el, 'b')[3]); await el.updateComplete
+    assert.equal(tip(el)[1], '2')
+    over($$(el, 'b')[2]); await el.updateComplete
+    assert.equal(['top', 'bottom', 'left', 'right'].map(at).join('|'), '2,3,4|2,3,4|2|4')
+  },
+}
+
+/** Clicks the button that saves, and gives what was downloaded, without a file: where there is no dialog, unless there is a `picker`. */
+async function saved_by(el, picker) {
+  const { createObjectURL, revokeObjectURL } = URL, { click } = HTMLAnchorElement.prototype, { setTimeout, showSaveFilePicker } = globalThis, log = []
+  let blob, later
+  try {
+    URL.createObjectURL = z => { blob = z; log.push('made'); return 'blob:mine' }
+    URL.revokeObjectURL = href => log.push(`revoked ${href}`)
+    HTMLAnchorElement.prototype.click = function () { log.push(`${this.download} ${this.href}`) }
+    globalThis.setTimeout = (fn, ms) => 6e4 === ms ? (later = fn, log.push('later')) : setTimeout(fn, ms)
+    globalThis.showSaveFilePicker = picker
+    $(el, '.save').click(); await tick(20)
+    later?.()
+  } finally {
+    Object.assign(URL, { createObjectURL, revokeObjectURL }); HTMLAnchorElement.prototype.click = click; Object.assign(globalThis, { setTimeout, showSaveFilePicker })
+  }
+  assert.equal(log.join(), 'made,data.cbor blob:mine,later,revoked blob:mine')
+  assert.equal(blob.type, 'application/cbor')
+  return new Uint8Array(await blob.arrayBuffer())
+}
+const has_save = el => !!$(el, '.save')?.checkVisibility()
+export const save = {
+  async 'saves all the bytes, also those not shown, and of malformed CBOR'() {
+    for (const tag of ['cbor-hex', 'cbor-table']) {
+      const el = await put(`<${tag}></${tag}>`)
+      for (const bytes of [hex_u8('8201f5'), hex_u8('82011c'), hex_u8('000105').subarray(1, 2), dense(9000)]) {
+        await set(el, { cbor: bytes })
+        assert.bytes(await saved_by(el), bytes.toHex(), tag)
+      }
+    }
+  },
+  async 'selects nothing, and fires nothing'() {
+    const box = await put('<div data-cbor="8201f5"><cbor-hex></cbor-hex><cbor-table></cbor-table></div>'), seen = []
+    for (const name of ['cbor-select', 'cbor-change', 'cbor-hover']) box.addEventListener(name, () => seen.push(name))
+    await settle()
+    for (const el of box.children) { await saved_by(el); await settle(); assert.equal(`${el.selection} ${seen}`, 'null ') }
+    box.firstElementChild.selection = { i0: 1 }
+    for (const el of box.children) { await saved_by(el); await settle(); assert.equal(`${el.selection.i0} ${seen}`, '1 ') }
+  },
+  async 'keys on a button select nothing'() {
+    for (const tag of ['cbor-hex', 'cbor-table']) {
+      const el = await put(`<${tag}></${tag}>`, { cbor: new Uint8Array(9000) }), buttons = $$(el, 'button')
+      el.addEventListener('cbor-select', () => assert.ok(false, tag))
+      for (const z of buttons) for (const name of ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']) assert.ok(key(z, name), 'the page may scroll')
+      await el.updateComplete
+      assert.equal(el.selection, null)
+      assert.ok(buttons.length > 1)
+    }
+  },
+  async 'asks where to save, if the browser can'() {
+    const { showSaveFilePicker } = globalThis, { createObjectURL } = URL, log = [], on_unhandled = ev => { ev.preventDefault(); log.push(`uncaught ${ev.reason.name}`) }
+    addEventListener('unhandledrejection', on_unhandled)
+    try {
+      URL.createObjectURL = () => { log.push('downloaded'); return '#' }
+      for (const tag of ['cbor-hex', 'cbor-table']) {
+        const el = await put(`<${tag}></${tag}>`)
+        let refuses, fails
+        const picker = async ({ suggestedName, startIn }) => {
+          assert.equal(startIn, 'downloads')
+          log.push(suggestedName)
+          await tick(1)
+          el.cbor = '05' // while the dialog is open
+          if (refuses) throw new DOMException('', refuses)
+          const write = async blob => { if (fails) throw new DOMException('', fails); log.push(new Uint8Array(await blob.arrayBuffer()).toHex()) }
+          return { createWritable: async () => ({ write, close: async () => { log.push('closed') } }) }
+        }
+        const click = async () => {
+          el.cbor = '8201f5'; log.length = 0
+          globalThis.showSaveFilePicker = picker
+          $(el, '.save').click()
+          assert.equal(log.join(), 'data.cbor', 'asked at once, as that needs the click')
+          await tick(30)
+          return log.join()
+        }
+        assert.equal(await click(), 'data.cbor,8201f5,closed')
+        fails = 'QuotaExceededError'
+        assert.equal(await click(), 'data.cbor,uncaught QuotaExceededError')
+        for (refuses of ['AbortError', 'NotAllowedError']) assert.equal(await click(), 'data.cbor', 'cancelled, or open already')
+        refuses = 'SecurityError'
+        el.cbor = '8201f5'
+        assert.bytes(await saved_by(el, picker), '8201f5', 'downloaded')
+      }
+    } finally { removeEventListener('unhandledrejection', on_unhandled); globalThis.showSaveFilePicker = showSaveFilePicker; URL.createObjectURL = createObjectURL }
+  },
+  async 'does not follow a link around it'() {
+    const a = await put('<a href="#nowhere"><cbor-hex inline show-save data-cbor="01"></cbor-hex></a>')
+    let ev
+    a.addEventListener('click', z => { ev = z })
+    await settle(); await saved_by(a.firstElementChild)
+    assert.ok(ev.defaultPrevented && '#nowhere' !== location.hash)
+  },
+  async 'saves what is in shared memory'() {
+    const bytes = new Uint8Array(new WebAssembly.Memory({ initial: 1, maximum: 1, shared: true }).buffer, 0, 3) // also in a page that is not isolated
+    bytes.set([0x82, 1, 0xf5])
+    assert.bytes(await saved_by(await put('<cbor-hex></cbor-hex>', { cbor: bytes })), '8201f5')
+  },
+  async 'is there by default, but not inline, nor without CBOR, and hide-save wins'() {
+    for (const tag of ['cbor-hex', 'cbor-table']) for (const [attrs, shown] of [['', true], ['hide-save', false], ['show-save', true], ['show-save hide-save', false]]) {
+      const el = await put(`<${tag} data-cbor="01" ${attrs}></${tag}>`)
+      assert.equal(has_save(el), shown, `${tag} ${attrs}`)
+      await set(el, { cbor: null })
+      assert.ok(!has_save(el), tag)
+    }
+    for (const [attrs, shown] of [['', false], ['show-save', true], ['show-save hide-save', false]])
+      assert.equal(has_save(await put(`<cbor-hex inline data-cbor="01" ${attrs}></cbor-hex>`)), shown, attrs)
+    for (const tag of Object.keys(CORES)) assert.ok(!$(await put(`<${tag} data-cbor="01"></${tag}>`), '.save'), tag)
+  },
+  async 'has a name, a title and a part, and is large enough to hit'() {
+    for (const html of ['<cbor-hex data-cbor="01"></cbor-hex>', '<cbor-table data-cbor="01"></cbor-table>', '<p style="font: 16px serif"><cbor-hex inline show-save data-cbor="01"></cbor-hex></p>']) {
+      const el = await put(html), z = $(el.shadowRoot ? el : el.firstElementChild, '.save') ?? (await settle(), $(el.firstElementChild, '.save')), { width, height } = z.getBoundingClientRect()
+      assert.ok(Math.min(width, height) >= 24, `${html} ${width} ${height}`)
+      assert.equal([z.localName, z.type, z.textContent, z.title, z.getAttribute('part')].join(), 'button,button,,Save the bytes as a file,save')
+    }
+  },
+  async 'in cbor-hex, covers no byte, does not scroll away, and takes no row'() {
+    const el = await put('<cbor-hex hide-save data-cbor="8201f5"></cbor-hex>'), low = panel_of(el).offsetHeight
+    el.removeAttribute('hide-save')
+    if (!matchMedia('(pointer: coarse)').matches) assert.equal(panel_of(el).offsetHeight, low)
+    for (const size of [5000, 0x10001]) for (const width of [0, 250, 300, 340, 400, 440, 470, 700]) {
+      el.style.width = `${width}px`
+      await set(el, { cbor: new Uint8Array(size) })
+      $$(el, 'button')[1].click(); await el.updateComplete // with a button before the bytes
+      const panel = panel_of(el), button = $(el, '.save'), box = panel.getBoundingClientRect(), icon = $(el, '.save span'), places = []
+      for (panel.scrollTop = 0; ; panel.scrollTop += 150) {
+        const at = button.getBoundingClientRect()
+        places.push(Math.round(at.top - box.top))
+        assert.ok(at.right <= box.left + panel.clientLeft + panel.clientWidth, `beside the scrollbar, ${width}`)
+        assert.ok($$(el, 'b').every(b => b.getBoundingClientRect().right <= icon.getBoundingClientRect().left), `${width}`)
+        if (places.length > 4) break
+      }
+      assert.equal(new Set(places).size, 1, places.join())
+      assert.ok(places[0] < 10)
+    }
+  },
+  async 'in cbor-table, is at the far right of the bar, whatever its width'() {
+    const el = await put('<cbor-table data-cbor="8201f5"></cbor-table>')
+    for (const width of [340, 600, 700, 1000]) {
+      el.style.width = `${width}px`
+      const at = $(el, '.save').getBoundingClientRect(), bar = $(el, '.bar').getBoundingClientRect()
+      assert.equal(`${at.right} ${at.top}`, `${bar.right} ${bar.top}`)
+      assert.ok([...$(el, '.bar').children].slice(0, 2).every(z => z.getBoundingClientRect().right <= at.left))
+    }
+  },
+  async 'inline, is right after the bytes, and no line is higher'() {
+    const p = await put('<p style="font: 16px/1.6 serif">See <cbor-hex inline data-cbor="8201f5"></cbor-hex>.</p>'), el = p.firstElementChild
+    await settle()
+    const high = p.offsetHeight
+    el.setAttribute('show-save', '')
+    const [at, last] = [$(el, '.save'), $$(el, 'b').at(-1)].map(z => z.getBoundingClientRect())
+    assert.ok(at.left >= last.right && at.left < last.right + 5 && at.top < last.bottom && at.bottom > last.top)
+    assert.ok(p.offsetHeight <= high + 1, `${p.offsetHeight} ${high}`)
+    for (let z = $(el, '.save'); z !== panel_of(el); z = z.parentElement) assert.equal(getComputedStyle(z).position, 'static') // it scrolls with the text
+    assert.bytes(await saved_by(el), '8201f5')
+  },
+  async 'cbor-scan has only that of the bytes, and takes hide-save'() {
+    const el = await put('<cbor-scan data-cbor="8201f5"></cbor-scan>'), both = () => ['cbor-hex', 'cbor-table'].map(tag => has_save($(el, tag))).join()
+    await settle()
+    assert.equal(both(), 'true,false')
+    el.setAttribute('hide-save', '')
+    assert.equal(both(), 'false,false')
+    el.removeAttribute('hide-save')
+    assert.equal(both(), 'true,false')
+    const hidden = await put('<cbor-scan data-cbor="01" hide-save></cbor-scan>'); await settle()
+    assert.ok(!has_save($(hidden, 'cbor-hex')))
+  },
+}
+
 const MINE = { 0: 'mine' }
 const my = elements_with({ Scan, Input, Hex, Details, Diag, HexCore }, { encode, decode, tags: MINE })
 const others = elements_with({ Scan, Hex, Table, DiagCore, InputCore }, { tags: null })
@@ -1617,8 +1889,30 @@ export const define_js = {
     const { seen, tags } = await in_frame('', '?hex&table=my-table', '?scan')
     assert.equal(`${seen} ${tags}`, 'ok,ok cbor-details,cbor-hex,cbor-input,cbor-scan,my-table')
   },
-  async 'throws for a wrong name, none, one twice, and a tag that is taken'() {
-    for (const query of ['?hx', '?hex&hx', '?toString', '', '?', '?hex=a-a&hex=b-b']) {
+  async 'without names, defines all, by their own tags'() {
+    const all = [...TAGS, 'cbor-link', ...['diag', 'hex', 'input', 'table'].map(name => `cbor-${name}-core`)]
+    for (const query of ['', '?']) {
+      const { page, seen } = await in_frame('<div data-cbor="8201f5"><cbor-hex></cbor-hex><cbor-scan></cbor-scan></div>', query)
+      assert.equal(`${seen} ${all.filter(tag => !page.customElements.get(tag))}`, 'ok ')
+      assert.equal(status(page.document.querySelector('cbor-scan')), '3 bytes, well-formed')
+    }
+  },
+  async 'without names, skips what is taken'() {
+    const taken = tag => `<script>customElements.define("${tag}", class extends HTMLElement {})</script>`
+    const missing = ({ page }) => [...TAGS, 'cbor-link', ...['diag', 'hex', 'input', 'table'].map(name => `cbor-${name}-core`)].filter(tag => !page.customElements.get(tag)).join()
+    let z = await in_frame(taken('cbor-diag') + '<cbor-scan data-cbor="8201f5"></cbor-scan>', '')
+    assert.equal(`${z.seen} ${missing(z)}`, 'ok ')
+    assert.equal(status(z.page.document.querySelector('cbor-scan')), '3 bytes, well-formed')
+    z = await in_frame(taken('cbor-hex'), '')
+    assert.equal(`${z.seen} ${missing(z)}`, 'ok cbor-scan', 'it needs a tag for Hex')
+    z = await in_frame('<cbor-scan data-cbor="8201f5"></cbor-scan>', '?hex=my-hex', '') // a class has only one tag
+    assert.equal(`${z.seen} ${missing(z)}`, 'ok,ok cbor-hex')
+    assert.equal(status(z.page.document.querySelector('cbor-scan')), '3 bytes, well-formed')
+    z = await in_frame('', '', '?')
+    assert.equal(`${z.seen} ${missing(z)}`, 'ok,ok ', 'loaded twice')
+  },
+  async 'throws for a wrong name, one twice, and a tag that is taken'() {
+    for (const query of ['?hx', '?hex&hx', '?toString', '?hex=a-a&hex=b-b']) {
       const { seen, tags, files } = await in_frame('', query)
       assert.equal(`${seen} ${tags}${files}`, 'TypeError ', query)
     }

@@ -52,7 +52,9 @@ export const base_css = `
   .none { color: var(--_dim); }
 `
 
-/** By the kinds of `scan`, and of iter_diag. */
+// Comments on CSS are outside of its text, which a bundle has as it is
+
+/** By the kinds of `scan`, and of iter_diag. `first` is for the first byte of a header. */
 export const kinds_css = `
   :host {
     --_text: var(--cbor-text, light-dark(#19672b, #7fd08f));
@@ -67,8 +69,32 @@ export const kinds_css = `
   .k-simple, .k-literal { color: var(--_simple); }
   .k-encoding, .k-comment { color: var(--_dim); }
   .k-error { color: var(--_error); font-weight: 600; }
-  .first { font-weight: bold; } /* byte of a header */
+  .first { font-weight: bold; }
 `
+
+/** For a panel in a sentence. It has the size of the text around it, and wraps with that. */
+export const inline_css = `
+  :host([inline]) {
+    display: inline; font: inherit;
+    .panel, .error, .none { display: inline; }
+    .panel { padding: .1em .3em; border: 0; font: var(--_mono); font-size: inherit; line-height: inherit; }
+  }
+`
+
+/** @param {Element} el */
+export const is_inline = el => el.hasAttribute('inline')
+
+/**
+ * What scrolls, or takes keys, needs the focus and a name. What is inline does not scroll, and only what is linked takes keys. Inline, it
+ * is code with a description, as the name of a heading or link around it has nothing of what is in a group.
+ * @type {(el: Core, panel: HTMLElement, label: string) => void}
+ */
+export function set_label(el, panel, label) {
+  let inline = is_inline(el), is_text = inline && !('_link' in el)
+  Object.assign(panel, {role: inline ? 'code' : 'group', ariaLabel: inline ? null : label, ariaDescription: inline && !is_text ? label : null})
+  if (is_text) panel.removeAttribute('tabindex')
+  else panel.tabIndex = 0
+}
 
 /** One for each text, which all elements share. @type {Map<string, CSSStyleSheet>} */
 const _sheets = /* @__PURE__ */ new Map
@@ -122,6 +148,7 @@ export class Core extends _HTMLElement {
 
   /** @type {(name: string, old: string | null, v: string | null) => void} */
   attributeChangedCallback(name, _old, v) {
+    if ('inline' === name) return this._redo()
     if ('data-cbor' !== name) return void (/** @type {any} */ (this)[name.replace('-', '_')] = this._option(name, v))
     this.cbor = /** @type {any} */ (v)
   }

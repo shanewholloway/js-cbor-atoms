@@ -23,8 +23,8 @@ export class Diag extends /* @__PURE__ */ linked(DiagCore) {
     this._range = new Map
     this._said = h('span', {id: 'said', role: 'status'})
     this._root.append(this._said)
+    this._label = 'CBOR in diagnostic notation. Left and right arrows select an entry.'
     Object.assign(this._pre, {
-      ariaLabel: 'CBOR in diagnostic notation. Left and right arrows select an entry.',
       onclick: (/** @type {MouseEvent} */ ev) => this._clicked(ev),
       onkeydown: (/** @type {KeyboardEvent} */ ev) => this._step(ev),
       onpointerover: (/** @type {PointerEvent} */ ev) => this._link.point(this._place(ev)),

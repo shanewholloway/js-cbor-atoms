@@ -1,7 +1,7 @@
 import { I } from '../codec_common.js'
 import { r_any_std, scan } from '../decoder_core.js'
 import { iter_diag } from '../decode_diag.js'
-import { Core, base_css, h, kinds_css } from './core.js'
+import { Core, base_css, h, inline_css, is_inline, kinds_css, set_label } from './core.js'
 
 /** @import { CBOR_TagTable } from '../decode_diag.js' */
 
@@ -54,22 +54,23 @@ function _cut(u8, max) {
  * CBOR in diagnostic notation, in colors. Only shows its own `data-cbor`: `Diag` of diag.js adds the rest.
  */
 export class DiagCore extends Core {
-  static observedAttributes = ['data-cbor', 'width', 'max-bytes']
+  static observedAttributes = ['data-cbor', 'width', 'max-bytes', 'inline']
   static styles = [base_css, kinds_css, `
     pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: var(--cbor-max-height, none); overflow: auto; }
     .k-tag, .k-embed { font-weight: 600; }
     button { margin-top: .5rem; }
-  `]
+  `, inline_css]
 
   constructor() {
     super()
+    this._label = 'CBOR in diagnostic notation'
     this._width = 80
     this._max_bytes = 64
     /** @type {CBOR_TagTable | null} */
     this._tags = null
     this._items = ITEMS
     this._stale = true // the notation is to be made again
-    this._pre = h('pre', {className: 'panel', part: 'notation', role: 'group', tabIndex: 0, ariaLabel: 'CBOR in diagnostic notation'})
+    this._pre = h('pre', {className: 'panel', part: 'notation'})
     this._button = h('button', {type: 'button', onclick: () => this._more()})
     this._root.append(this._pre, this._button)
   }
@@ -118,8 +119,12 @@ export class DiagCore extends Core {
   }
 
   _fill() {
-    let u8 = this._u8, to = _cut(u8, this._items), rest = u8.length - to, frag = new DocumentFragment
-    for (let [kind, text, i0] of iter_diag(u8.subarray(0, to), {tags: this.tags ?? undefined, width: this.width, max_bytes: this.max_bytes})) {
+    let u8 = this._u8, to = _cut(u8, this._items), rest = u8.length - to, frag = new DocumentFragment, one_line = is_inline(this)
+    for (let [kind, text, i0] of iter_diag(u8.subarray(0, to), {tags: this.tags ?? undefined, width: one_line ? Infinity : this.width, max_bytes: this.max_bytes})) {
+      if (one_line && undefined === i0) { // after an item: on the same line, without the comment that says where it ends
+        if ('punct' === kind) text = ', '
+        else if ('error' !== kind) continue
+      }
       // where it was cut inside an item, that reads as truncated
       if (rest && 'error' === kind) { kind = 'comment'; text = '…' }
       if (text.length > MAX_TEXT) text = `${text.slice(0, MAX_TEXT)}… /${text.length} characters/`
@@ -128,6 +133,7 @@ export class DiagCore extends Core {
       frag.append(span)
     }
     this._pre.replaceChildren(frag)
+    set_label(this, this._pre, this._label)
     this._pre.hidden = !u8.length
     this._button.hidden = !rest
     this._button.textContent = `Show more: ${rest} bytes are left`

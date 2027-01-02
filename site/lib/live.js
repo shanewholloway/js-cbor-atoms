@@ -77,5 +77,5 @@ function show() {
 }
 
 $('samples').append(...Object.entries(SAMPLES).map(([name, text]) => el('button', {type: 'button', onclick() { editor.code = text }}, name)))
-const editor = create_editor($('value'), {code: SAMPLES['As JSON'], label: 'JavaScript value', on_change: show, is_value: true})
+const editor = create_editor($('value'), {code: SAMPLES['As JSON'], label: 'JavaScript value', on_change: show, kind: 'value'})
 show()

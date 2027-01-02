@@ -1,0 +1,25 @@
+/* {{contents}}: links to the headings of the page. A bar that stays at the top, with a list to open; or, where there is room
+   for it, a list beside the page */
+main :is(h2, h3)[id] { scroll-margin-top: 4rem }
+.contents { display: block; position: sticky; top: 0; z-index: 10; margin: 1.5rem -1rem; padding-inline: 1rem; background: var(--wa-color-surface-default); border-bottom: 1px solid var(--cbor-line) }
+.contents details { position: static; border: 0; border-radius: 0; margin: 0; padding: 0; background: none }
+.contents details::details-content { padding: 0 }
+.contents summary { justify-content: start; margin: 0 !important; padding: .625rem 0; cursor: pointer; font-weight: 500; white-space: nowrap }
+.contents summary span { color: var(--cbor-dim); font-weight: 400; margin-inline: .75rem auto; overflow: hidden; text-overflow: ellipsis }
+.contents ul { list-style: none; margin: 0; padding: 0 }
+.contents li { margin: 0; max-width: none }
+.contents li ul { margin: 0 0 .375rem; padding-inline-start: 1rem }
+.contents a { display: block; padding: .25rem .5rem; border: 0; border-inline-start: 2px solid transparent }
+.contents a[aria-current] { background: var(--cbor-within); border-color: var(--cbor-text) }
+.contents details > ul { position: absolute; top: 100%; inset-inline: 0; box-sizing: border-box; max-width: 30rem; max-height: calc(100dvh - 5rem); overflow: auto; padding: .5rem;
+  background: var(--cbor-bg); border: 1px solid var(--cbor-line); border-radius: 0 0 var(--wa-border-radius-m) var(--wa-border-radius-m); box-shadow: 0 6px 16px #0003 }
+
+/* contents.js has the same width, and keeps it open there. Without scripts it stays a bar */
+@media (min-width: 98rem) and (scripting: enabled) {
+  main :is(h2, h3)[id] { scroll-margin-top: 1.5rem }
+  .contents { top: 1.5rem; height: 0; margin: 0; padding: 0; border: 0 }
+  .contents details[open] summary { display: none }
+  .contents details > ul { top: 0; inset-inline: calc(100% + 1.5rem) auto; width: calc((100vw - var(--page)) / 2 - 3rem); max-width: 16rem; max-height: calc(100vh - 3rem);
+    padding: 0; background: none; border: 0; border-radius: 0; box-shadow: none }
+}
+@media print { .contents { display: none } }

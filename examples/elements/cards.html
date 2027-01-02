@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<style>
+  :root { color-scheme: light dark; }
+  body { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); }
+  .card { display: grid; gap: 1rem; padding: .75rem; border: 1px solid gray; border-radius: 8px; }
+</style>
+<script type="module" src="../../src/elements/define.js?input&diag"></script>
+
+<section class="card">
+  <cbor-diag data-cbor="link:cbor-input"></cbor-diag>
+  <cbor-input data-cbor="8201f5"></cbor-input>
+  <button>Clear</button>
+</section>
+<section class="card">
+  <cbor-diag data-cbor="link:cbor-input"></cbor-diag>
+  <cbor-input data-cbor="a1616102"></cbor-input>
+  <button>Clear</button>
+</section>
+
+<script type="module">
+  import { find_near } from '../../src/elements/near.js'
+
+  for (let button of document.querySelectorAll('.card button'))
+    button.onclick = () => { find_near(button, 'cbor-input').cbor = null }
+</script>

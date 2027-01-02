@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<style>
+  :root {
+    color-scheme: light dark;
+    --cbor-panel: light-dark(#fdf6e9, #2b2118);
+    --cbor-line: light-dark(#e3cfa9, #5a4632);
+    --cbor-number: light-dark(#a03c00, #ffab70);
+    --cbor-text: light-dark(#00695f, #5fd4c4);
+    --cbor-selected: light-dark(#ffdf9e, #50340c);
+    --cbor-within: light-dark(#fdeccb, #3d2c17);
+    --cbor-radius: 12px;
+    --cbor-mono: 15px/1.6 ui-monospace, monospace;
+  }
+  main { display: grid; gap: 1rem; }
+  cbor-diag::part(notation) { border-width: 0 0 0 6px; }
+</style>
+<script type="module" src="../../src/elements/define.js?hex&diag"></script>
+
+<main data-cbor="a2646e616d65634164616673636f72657382182af93e00">
+  <cbor-hex></cbor-hex>
+  <cbor-diag></cbor-diag>
+</main>

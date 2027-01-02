@@ -8,23 +8,28 @@ import { ScanRows, describe } from './scan_rows.js'
 const BATCH = 2000 // entries shown at a time
 const COLUMNS = ['Offset', 'Length', 'Bytes', 'Role', 'Value']
 
+/** A column is hidden by `hide-length`, by `hide="length role"`, and by an `only` that names others, but not it. */
+const hide_css = () => {
+  let names = COLUMNS.map(name => name.toLowerCase()), any = `:is(${names.map(name => `[only~=${name}]`)})`
+  let hidden = (/** @type {string} */ name) => `:host(:is([hide-${name}], [hide~=${name}], ${any}:not([only~=${name}])))`
+  return names.map(name => `${hidden(name)} .${name} { display: none; }`).join('\n') + `${hidden('value')} table { width: auto; }`
+}
+
 /**
  * A table of every entry of CBOR: where it is, its bytes, its role and its value. Only shows its own `data-cbor`: `Table` of
  * table.js adds the rest.
  */
 export class TableCore extends Core {
   static observedAttributes = ['data-cbor', 'hide-ends']
+  // In its styles, `.value` takes what the other columns leave, as they are only as wide as what is in them
   static styles = [base_css, kinds_css, `
     #scroll { overflow-x: auto; }
     table { border-collapse: collapse; width: 100%; font: var(--_mono); }
     th { text-align: left; font: var(--_font); font-weight: 600; color: var(--_dim); }
     th, td { padding: .15rem .4rem; border-bottom: 1px solid var(--_line); white-space: pre; }
     .offset, .length { text-align: right; }
-    /* takes what the others leave, as they are only as wide as what is in them */
     .value { width: 100%; max-width: 30rem; overflow: hidden; text-overflow: ellipsis; }
-    :host([hide-offset]) .offset, :host([hide-length]) .length, :host([hide-bytes]) .bytes, :host([hide-role]) .role,
-    :host([hide-value]) .value { display: none; }
-    :host([hide-value]) table { width: auto; }
+    ${/* @__PURE__ */ hide_css()}
     tr.end, .dim { color: var(--_dim); }
     .hide_ends tr.end { display: none; }
   `]

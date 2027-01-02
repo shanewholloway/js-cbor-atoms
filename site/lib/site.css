@@ -120,6 +120,23 @@ button[aria-pressed=true], .button.first { color: var(--wa-color-surface-default
 .ways > div { margin-block-end: 1.5rem }
 .ways dd { margin: .25rem 0 0; padding: 0; color: var(--cbor-dim) }
 
+/* Web components: a page, and what it shows */
+.try { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); margin-block: 1rem; border: 1px solid var(--cbor-line); border-radius: var(--wa-border-radius-m); background: var(--cbor-bg); overflow: clip }
+/* about what it will have, so that less of the page moves */
+.try:has(> a) { min-height: 34rem }
+.try .bar { grid-column: 1 / -1; display: flex; align-items: center; gap: .5rem; padding: .25rem .625rem; border-bottom: 1px solid var(--cbor-line) }
+.try .bar a { margin-inline-end: auto; font: var(--cbor-mono) }
+.try button { padding: .25rem .625rem; font-size: .8125rem }
+.try .editor { font: var(--cbor-mono) } .try .cm-editor { height: 100% }
+.try .shown { border-inline-start: 1px solid var(--cbor-line); background: Canvas }
+/* as a page by itself would be; its script gives it a height, and what has no end to that stops here */
+.try iframe { display: block; margin: 0; width: 100%; min-height: 6rem; max-height: 60rem; border: 0 }
+.try .error { padding: .5rem .625rem; margin: 0; overflow-wrap: anywhere }
+@media (max-width: 60rem) {
+  .try { grid-template-columns: minmax(0, 1fr) }
+  .try .shown { border-inline-start: 0; border-top: 1px solid var(--cbor-line) }
+}
+
 /* Tests: a cell for each */
 .counts { font: 650 1.25rem var(--wa-font-family-code); font-stretch: 80%; min-height: 1.6em; margin-block-end: .5rem }
 .counts .pass { color: var(--cbor-text) } .counts .fail { color: var(--cbor-error) } .counts .skip { color: var(--cbor-dim) }

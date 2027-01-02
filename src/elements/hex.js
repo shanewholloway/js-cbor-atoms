@@ -1,6 +1,7 @@
 import { h } from './core.js'
 import { HexCore, WINDOW } from './hex_core.js'
 import { linked, linked_css } from './linked.js'
+import { save_button, save_css } from './save.js'
 import { describe, path_of } from './scan_rows.js'
 
 /** @import { ScanRow, ScanRows } from './scan_rows.js' */
@@ -16,17 +17,28 @@ const BATCH = 5000 // entries read at a time, before the page may do something e
  * `<cbor-hex data-cbor="8201f5">`: bytes in hex, colored by the kind of CBOR they are. Fires `cbor-select` and `cbor-hover`.
  */
 export class Hex extends /* @__PURE__ */ linked(HexCore) {
-  static styles = [...HexCore.styles, linked_css, `
+  // On its styles:
+  // - `#tip` is in the top layer, or what scrolls around it would cut it off
+  // - `.save` is in the padding, as rows then leave room for it, and stays there when they scroll. In a `.side` without width, as
+  //   Safari 18 adds the padding to what is wider than its place in the grid, and would scroll sideways
+  static styles = [...HexCore.styles, linked_css, save_css, `
     b { cursor: pointer; }
     .unread { cursor: default; }
     .hover { box-shadow: inset 0 var(--t, 0) var(--_line-on), inset 0 var(--b, 0) var(--_line-on), inset var(--l, 0) 0 var(--_line-on), inset var(--r, 0) 0 var(--_line-on);
       --_line-on: var(--_focus); }
     .hover:not(.selected) { background: var(--_within); }
     .top { --t: 1.5px; } .bottom { --b: -1.5px; } .left { --l: 1.5px; } .right { --r: -1.5px; }
-    /* in the top layer, or what scrolls around it would cut it off */
     #tip { position: fixed; inset: auto; margin: 0; padding: .4rem .6rem; max-width: min(30rem, 90vw); pointer-events: none;
       color: var(--_fg); background: var(--_panel); border: 1px solid var(--_line); border-radius: var(--_radius);
       box-shadow: 0 2px 10px #0004; font: var(--_font); overflow-wrap: anywhere; }
+    :host(:not([inline], [hide-save])) {
+      .panel { display: grid; grid-template-columns: minmax(0, 1fr) 0; padding-right: calc(var(--_save) + .75rem); }
+      .side { grid-area: 1 / 2 / span 3; position: sticky; top: -.25rem; margin: -.25rem 0; height: var(--_save); }
+      .save { position: absolute; left: .5rem; }
+    }
+    .panel > button { justify-self: start; }
+    :host([inline]) .save { width: 1.6em; height: 1.6em; margin: -.3em 0; font-size: 1em; vertical-align: middle; }
+    :host([inline]:not([show-save])) .save { display: none; }
     #tip div { font: var(--_mono); } #tip small { display: block; font-size: .85em; color: var(--_dim); }
   `]
 
@@ -41,12 +53,13 @@ export class Hex extends /* @__PURE__ */ linked(HexCore) {
     this._read_to = 0 // up to where the window has its colors
     this._tip = h('div', {id: 'tip', part: 'tip', popover: 'manual', ariaHidden: 'true'})
     this._said = h('span', {id: 'said', role: 'status'})
+    this._panel.append(h('span', {className: 'side'}, save_button(this)))
     this._root.append(this._tip, this._said)
     this._on_key = (/** @type {KeyboardEvent} */ ev) => { if ('Escape' === ev.key) this._hide_tip() }
+    this._label = 'Bytes, in hex. Left and right arrows select an entry.'
     Object.assign(this._panel, {
-      ariaLabel: 'Bytes, in hex. Left and right arrows select an entry.',
       onclick: (/** @type {MouseEvent} */ ev) => this._clicked(ev),
-      onkeydown: (/** @type {KeyboardEvent} */ ev) => this._step(ev),
+      onkeydown: (/** @type {KeyboardEvent} */ ev) => { if (ev.target === this._panel) this._step(ev) }, // not for a button in it
       onscroll: () => this._hide_tip(),
       onpointerover: (/** @type {PointerEvent} */ ev) => this._pointed(ev),
       onpointerleave: () => this._left(),
@@ -126,7 +139,7 @@ export class Hex extends /* @__PURE__ */ linked(HexCore) {
     this._outlined = []
     let found = this._link._row('hover'), row = found?.start ?? found, from = this._from // its break belongs to it
     if (!row) return
-    let {i0} = row, end = this._end_of(row), columns = Number(getComputedStyle(this._window).getPropertyValue('--columns'))
+    let {i0} = row, end = this._end_of(row), columns = Number(getComputedStyle(this._window).getPropertyValue('--columns')) || Infinity // none inline
     for (let i = Math.max(i0, from); i < Math.min(end, from + this._cells.length); i++) {
       let b = this._cells[i - from], column = (i - from) % columns
       b.classList.add('hover')

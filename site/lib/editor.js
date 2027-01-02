@@ -3,7 +3,7 @@
 import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete'
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
 import { javascript, javascriptLanguage } from '@codemirror/lang-javascript'
-import { HighlightStyle, bracketMatching, indentOnInput, syntaxHighlighting } from '@codemirror/language'
+import { HighlightStyle, LRLanguage, bracketMatching, indentOnInput, indentService, syntaxHighlighting } from '@codemirror/language'
 import { EditorView, keymap, lineNumbers } from '@codemirror/view'
 import { parseMixed } from '@lezer/common'
 import { highlightCode, tags } from '@lezer/highlight'
@@ -30,7 +30,7 @@ const look = EditorView.theme({
 })
 
 /**
- * An editor for JavaScript, at the end of `parent`, which may be in a shadow root.
+ * An editor for JavaScript or HTML, at the end of `parent`, which may be in a shadow root.
  * Tab indents; Escape, then Tab, leaves it.
  * @param {HTMLElement} parent
  * @param {object} options
@@ -38,15 +38,15 @@ const look = EditorView.theme({
  * @param {string} options.label   for screen readers
  * @param {(code: string) => void} options.on_change   also after `code` is set
  * @param {() => void} [options.on_run]   for Ctrl or ⌘ + Enter
- * @param {boolean} [options.is_value]   the code is one value, as `{a: 1}`, and not a module
+ * @param {'module' | 'value' | 'html'} [options.kind]   a value is only that, as `{a: 1}`; html is a whole page
  */
-export function create_editor(parent, { code, label, on_change, on_run, is_value }) {
+export function create_editor(parent, { code, label, on_change, on_run, kind='module' }) {
   let view = new EditorView({
     parent, root: parent.getRootNode(), doc: code,
     extensions: [
       keymap.of([...on_run ? [{ key: 'Mod-Enter', run() { on_run(); return true } }] : [],
         ...closeBracketsKeymap, ...defaultKeymap, ...historyKeymap, indentWithTab]),
-      is_value ? javascriptLanguage.configure({ top: 'SingleExpression' }) : [javascript(), lineNumbers()],
+      KINDS[kind],
       history(), indentOnInput(), bracketMatching(), closeBrackets(), syntaxHighlighting(colors), look,
       EditorView.contentAttributes.of({ 'aria-label': `${label}. Escape, then Tab, leaves it` }),
       EditorView.updateListener.of(ev => { if (ev.docChanged) on_change(ev.state.doc.toString()) }),
@@ -68,6 +68,13 @@ export function create_editor(parent, { code, label, on_change, on_run, is_value
 
 const js = javascriptLanguage.parser
 const PARSERS = { js, html: html.configure({ wrap: parseMixed(node => 'ScriptText' === node.name ? { parser: js } : null) }) }
+
+const KINDS = {
+  module: [javascript(), lineNumbers()],
+  value: javascriptLanguage.configure({ top: 'SingleExpression' }),
+  // the parser knows nothing of indentation, so a new line starts as the one before it
+  html: [LRLanguage.define({ name: 'html', parser: PARSERS.html }), indentService.of(() => null), lineNumbers(), EditorView.lineWrapping],
+}
 
 /** Colors the text in each `el`, whose `data-lang` is `js` or `html`. */
 export function color_code(elements) {

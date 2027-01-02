@@ -22,15 +22,23 @@ A page is `site/<name>.html`: only what goes in `<main>`, after an optional `<ti
 import map and the footer, and fills in each `{{part}}`, as listed under `PARTS`. A new page also goes in `NAV`.
 
 - URLs are relative, as the site is below `/js-cbor-atoms/`.
-- Each `h1` and `h2` gets an `id`, unless it has one, and its text as CBOR, in hex, above it, hidden from screen readers.
+- Each `h1` and `h2` gets an `id`, unless it has one, and its text as CBOR, in hex, above it, hidden from screen readers. With `{{contents}}`, each
+  `h3` gets an `id` too.
+- `{{contents}}`, below the `h1`, becomes links to each `h2` and `h3` of the page, made from them by the build: a list beside the page, or a bar that stays at the
+  top in a window narrower than 98rem. Its style and script, `lib/contents.css` and `.js`, are only on pages that use it.
 - The import map has `cbor-atoms`, `lit`, `@rollup/browser`, `terser` and `es-module-lexer/minimal`. Load the last three only
   when asked to, as the first two of them are large: `await import('terser')`.
 - To use a component of Web Awesome, write its tag, in a page or a module of `lib/`. The build finds it, and adds it to
   `vendor/webawesome.js`. The icons that need its CDN won't load: only the built-in ones do.
-- The editors, and the colors of code, are by CodeMirror, from the CDN [esm.sh](https://esm.sh): see `lib/editor.js`. Without it, the examples
-  and the box on the home page don't work. Nothing else comes from a CDN. Its packages must share one copy of each other, so the import map
+- The editors, and the colors of code, are by CodeMirror, from the CDN [esm.sh](https://esm.sh): see `lib/editor.js`. Without it, the examples,
+  the web components and the box on the home page don't work. Nothing else comes from a CDN. Its packages must share one copy of each other, so the import map
   has all of them, with their versions: to update, change those together.
 - In the console, `await cbor_atoms` is the library.
+
+`components.html` has the web components. Each of its examples is a whole page in `examples/elements/`, linked in a `.try`: `lib/elements.js`
+makes that an editor, and runs the page in an iframe. In the files, the address of the library is `../../src/`, so that each also works by
+itself, here and on the site. The editor shows that of jsDelivr instead, with the version, and changes it back to run it. So `site:check` tests
+all of them, and nothing is asked of jsDelivr.
 
 `lib/site.css` has the look. The `--cbor-*` variables are those of the elements, set from the theme of Web Awesome; the
 `-fill` ones are only for the site.
@@ -91,18 +99,19 @@ mise x -- gh workflow run pages.yml --ref site/0.0.5
 
 ## For each release
 
-Made by the build, so nothing to do: the version in the footer and in the recipe with the CDN, the sizes on the home page and of the
-examples, the tests, and the bytes above the headings.
+Made by the build, so nothing to do: the version in the footer, in the recipe with the CDN and in the web components, the sizes on the
+home page and of the examples, the tests, and the bytes above the headings.
 
 First, by hand, and committed:
 
 - [ ] **Notes**, the text of the release on GitHub. For 0.0.x, these are the subjects of the commits since the last tag, so there is nothing to
       write. From 0.1.0, write them in `CHANGELOG.md`, below a line `## 0.1.0`, with what breaks first.
-- [ ] **Text of `examples.html`, `setup.html` and `index.html`**, if the API changed. `test:all` runs the examples in `examples/snippets/`, but
+- [ ] **Text of `examples.html`, `components.html`, `setup.html` and `index.html`**, if the API changed. `test:all` runs the examples in `examples/snippets/`, but
       nothing checks what the pages say about them, nor the `main.js` of the recipes.
 - [ ] **Oldest browsers and runtimes**, if they changed. They are written in the README, `setup.html`, `lib/site.js` and `lib/tests.js`:
       `git grep -n "Chrome 140"`.
-- [ ] **A new element or page**: docs/elements.md; `NAV` in `build.mjs`. A new example: `examples.html`, and `test/suites/snippets.js`.
+- [ ] **A new element or page**: docs/elements.md; `NAV` in `build.mjs`. A new example: `examples.html`, and `test/suites/snippets.js`; or `components.html`, for a
+      page in `examples/elements/`.
 
 Then get it ready, which commits to `main` on this machine, and makes nothing public:
 
@@ -127,8 +136,8 @@ In this order, it:
 
 1. Pushes `main`, and waits for its tests on GitHub, as a version on npm can't be replaced. The links to the docs go to `main` too.
 2. Pushes the tag. That deploys the site, and `.github/workflows/publish.yml` tests, packs and stages the package on npm.
-3. Asks you to approve the version on npmjs.com, with 2FA, and waits until it is public. Until then, the recipe with the CDN fails, as
-   it loads that version. All else on the site uses its own copy of the library.
+3. Asks you to approve the version on npmjs.com, with 2FA, and waits until it is public. Until then, the recipe with the CDN fails, and
+   so do copies of the web components, as they load that version. All else on the site uses its own copy of the library.
 4. Waits until the footer of the site has the new version.
 5. Makes the release on GitHub, with the package attached, so that it can be installed by its URL too.
 

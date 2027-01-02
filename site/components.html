@@ -1,0 +1,70 @@
+<title>Web Components · cbor-atoms</title>
+<meta name="description" content="Elements that show CBOR in your page, or take it as input, each in a whole page to edit here and to copy.">
+<h1>Web Components</h1>
+{{contents}}
+<p class="lead">Elements that show CBOR in your page, or take it as input: as hex, as diagnostic notation, in a table, or one entry at a time.</p>
+<p>Each example is a whole page. Edit it, and what it shows changes soon after. Copy it to a file, and it works as it is: it loads
+the library from <code id="cdn">https://cdn.jsdelivr.net/npm/cbor-atoms@{{version}}/src/</code>. Only here, it uses the copy on this site.</p>
+<p>For a debugger that is ready to use, take <code>&lt;cbor-scan&gt;</code>: the <a href="./scan.html">Scan</a> page shows it. All of the
+elements, with their properties, events and styles, are in <a href="{{repo}}/blob/main/docs/elements.md">the documentation</a>. With a
+bundler, <a href="./setup.html#elements">import the classes</a> instead.</p>
+
+<h2>Type some CBOR</h2>
+<p><code>define.js</code> defines the tags of all the elements. The other examples name only those that they use, as
+<code>define.js?hex&amp;diag</code>, to load less. <code>data-cbor</code> marks a group: all in it show the same
+CBOR. Type something else, and all show that. Click on a byte, and the notation shows what it belongs to. The button beside the
+bytes saves them as a file.</p>
+<div class="try"><a href="./examples/elements/type.html">type.html</a></div>
+
+<h2>Just show bytes</h2>
+<p>To show some bytes and no more, take the <code>-core</code> elements. With <code>inline</code> they are part of a sentence, as
+<code>&lt;code&gt;</code> is, and wrap with it. They have the same colors as the others, but no selection, and are not linked, so each has a
+<code>data-cbor</code> of its own. In a bundle, these two are {{core-size}}.</p>
+<div class="try"><a href="./examples/elements/show.html">show.html</a></div>
+
+<h2>Bytes in a sentence</h2>
+<p>The full elements can be <code>inline</code> too, and are still linked with all in their group. Point at a byte, at the notation or at
+a row of the table, and each shows the same entry. Click to select it. The <code>-core</code> ones can't do this.</p>
+<div class="try"><a href="./examples/elements/sentence.html">sentence.html</a></div>
+
+<h2>An inspector of your own</h2>
+<p>Put the elements where you like: the group can be any element around them, such as a grid. Select an entry in the table, or by
+its bytes, and <code>&lt;cbor-details&gt;</code> says all about it. <code>hide</code> names the
+columns of the table to leave out: remove <code>bytes</code> there to see that one again.</p>
+<div class="try"><a href="./examples/elements/inspector.html">inspector.html</a></div>
+
+<h2>Samples and files</h2>
+<p><code>&lt;cbor-input&gt;</code> takes hex and base64, and files: choose one, or drop it on the box. To offer samples, put a
+<code>&lt;select&gt;</code> inside. The value of an option is hex, base64, or the address of a file.</p>
+<div class="try"><a href="./examples/elements/samples.html">samples.html</a></div>
+
+<h2>Cards that repeat</h2>
+<p><code>link:</code> and a CSS selector show what another element shows. Where many match, as here, it takes the nearest: it looks
+inside the element around it, then inside the one around that, and so on outward, and stops at the first match. Each
+<code>&lt;cbor-diag&gt;</code> looks in its own card first, and finds the input there, so it never gets to the other card. That needs no
+<code>id</code>, and the cards can all have the same HTML.</p>
+<p>For a script of yours, <code>find_near(el, selector)</code> of <code>near.js</code> finds the same element: here, each button clears
+the input of its own card.</p>
+<div class="try"><a href="./examples/elements/cards.html">cards.html</a></div>
+
+<h2>Your colors</h2>
+<p>Set the <code>--cbor-*</code> variables on the elements, or on anything around them. With <code>light-dark()</code>, each has a
+value for both. For all else there is <code>::part()</code>.</p>
+<div class="try"><a href="./examples/elements/colors.html">colors.html</a></div>
+
+<h2>An element of your own</h2>
+<p>With a <code>Linker</code>, an element of yours joins the group too. It has the bytes, and what is selected, and calls your
+function after each change.</p>
+<div class="try"><a href="./examples/elements/own.html">own.html</a></div>
+
+<h2>Values from your script</h2>
+<p><code>elements_with</code> gives the elements a <code>value</code>, by the encoder and the decoder that you choose: set it to
+show it, and read it back. Here it also gives tag 1234 a name.</p>
+<div class="try"><a href="./examples/elements/values.html">values.html</a></div>
+
+<h2>React to a selection</h2>
+<p><code>cbor-select</code> says which entry someone selected, and <code>cbor-change</code> that there is other CBOR. Both bubble, so
+one listener on the group is enough.</p>
+<div class="try"><a href="./examples/elements/events.html">events.html</a></div>
+
+<script type="module" src="./lib/elements.js"></script>

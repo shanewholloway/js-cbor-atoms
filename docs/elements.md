@@ -4,7 +4,7 @@ Web components that show CBOR in a page, and take it as input. This is a whole p
 
 ```html
 <!DOCTYPE html>
-<script type="module" src="https://cdn.jsdelivr.net/npm/cbor-atoms@VERSION/src/elements/define.js?input&hex&diag"></script>
+<script type="module" src="https://cdn.jsdelivr.net/npm/cbor-atoms@VERSION/src/elements/define.js"></script>
 
 <main data-cbor="82a1616101f5">
   <cbor-input></cbor-input>
@@ -37,7 +37,11 @@ import { Diag } from 'cbor-atoms/elements/diag.js'
 customElements.define('cbor-diag', Diag)
 ```
 
-Without one, `define.js` defines those that its own address names, and loads only these elements:
+That is the way for anything serious: a bundle has only the classes that you import, and what they need.
+
+Without a bundler, `define.js` defines them all, by the tags in the table above, and `cbor-diag-core`, `cbor-hex-core`, `cbor-table-core` and
+`cbor-input-core`. It loads every module of them. To load less, name those that the page needs, in the address. Then it
+defines and loads only these:
 
 ```html
 <script type="module" src="./cbor-atoms/elements/define.js?hex&diag=my-diag"></script>
@@ -49,13 +53,16 @@ Without one, `define.js` defines those that its own address names, and loads onl
 - The names are `diag`, `hex`, `details`, `table`, `input`, `scan`, `link`, and `diag-core`, `hex-core`, `table-core` and `input-core`. A tag is
   `cbor-` and that name, unless you give another.
 - `scan` also defines the four that it is made of, unless they have a tag already.
-- It throws for any other name, for none at all, and, as `customElements.define` does, for a tag that is taken. So name all that a page
-  needs in one address.
+- It throws for any other name, for one that is there twice, and, as `customElements.define` does, for a tag that is taken. So load it once
+  in a page, with all that it needs in one address.
+- Without names, it skips a tag that is taken, and a class that has a tag already, and defines the rest. But if that leaves a part of
+  `cbor-scan` without a tag, it skips that too.
 - The tags are there once the modules have loaded, which may be after the page has: wait for `customElements.whenDefined('cbor-hex')`
   before you use one by a script.
 
 The address can be that of a CDN that serves the files as they are, as jsDelivr does above, or the same path on `unpkg.com`, or after
-`https://raw.esm.sh/`. By `https://esm.sh/` it throws, as that serves another module, which imports this one without the names.
+`https://raw.esm.sh/`. But `https://esm.sh/` serves another module, which imports this one without the names. So by that, all are defined, by
+their own tags: a name such as `diag=my-diag` is ignored, without an error. Use another CDN for names.
 
 ## Core or full
 
@@ -63,14 +70,14 @@ Four have a smaller class, which shows the same, without what takes most of the 
 
 | | full | core | import from `cbor-atoms/elements/` | core leaves out |
 |---|---|---|---|---|
-| `Diag` | 28.1 / 10.6 kB | 13.7 / 5.8 kB | `DiagCore` of `diag_core.js` | |
-| `Hex` | 28.3 / 10.6 kB | 10.4 / 4.4 kB | `HexCore` of `hex_core.js` | the tooltip, and the outline |
-| `Table` | 26.2 / 9.8 kB | 13.4 / 5.5 kB | `TableCore` of `table_core.js` | the box for `hide_ends` |
-| `Input` | 23.5 / 8.9 kB | 6.6 / 2.5 kB | `InputCore` of `input_core.js` | samples |
+| `Diag` | 28.6 / 10.8 kB | 14.3 / 6.0 kB | `DiagCore` of `diag_core.js` | |
+| `Hex` | 30.8 / 11.3 kB | 11.1 / 4.6 kB | `HexCore` of `hex_core.js` | the tooltip, the outline, and the button to save |
+| `Table` | 27.5 / 10.2 kB | 13.4 / 5.5 kB | `TableCore` of `table_core.js` | the box for `hide_ends`, and the button to save |
+| `Input` | 23.6 / 8.9 kB | 6.6 / 2.5 kB | `InputCore` of `input_core.js` | samples |
 | `Details` | 22.7 / 8.8 kB | | | |
-| `Scan` | 42.6 / 14.4 kB | | | |
-| `Link` | 20.0 / 7.9 kB | | | |
-| `Hex` and `Diag` | 35.8 / 12.9 kB | 16.6 / 6.7 kB | | |
+| `Scan` | 45.3 / 15.2 kB | | | |
+| `Link` | 20.0 / 7.8 kB | | | |
+| `Hex` and `Diag` | 38.4 / 13.7 kB | 17.4 / 6.9 kB | | |
 
 Each is of that alone, with all it needs, minified and after brotli. Two share most of it, as the last row shows.
 
@@ -136,6 +143,34 @@ others that are made by another call. All of them can be linked.
 - `my.define` defines the tags that you name, and throws as `customElements.define` does.
 - `Scan` is made of those in the same call, where there are any, and else of the original ones.
 
+### In a sentence
+
+`<cbor-hex>`, `<cbor-diag>` and their core ones take `inline`, to be part of a paragraph or a heading:
+
+```html
+<p>In CBOR, <cbor-hex inline data-cbor="8201f5"></cbor-hex> is <cbor-diag inline data-cbor="8201f5"></cbor-diag>.</p>
+```
+
+- They have the size of the text around them, on the background of a panel, and wrap with it. So does what is there instead: an error, or that
+  there is no CBOR yet.
+- Hex has no offsets. Diagnostic notation is on one line, whatever its `width`, and does not say where each item ends.
+- Selection, arrow keys and the tooltip work as always. The core ones have none of these, so there they are only text, and no tab stop.
+- It is only an attribute. Set or remove it at any time.
+
+### Save as a file
+
+`<cbor-hex>` and `<cbor-table>` have a small button at the right, that saves the bytes as `data.cbor`. It saves all of them, also those that are not
+shown, and also when the CBOR is malformed. It selects nothing, and fires no event.
+Where the browser has `showSaveFilePicker`, it asks where to save them, beginning in Downloads, and else it downloads them. If the file can't be written, that is
+reported as an error that nobody caught.
+
+| attribute | |
+|---|---|
+| `hide-save` | leaves it out |
+| `show-save` | with [`inline`](#in-a-sentence), shows it after the bytes, as it is not there by default. With both, `hide-save` wins |
+
+`<cbor-scan>` only has that of its `<cbor-hex>`, and takes `hide-save` for it. The core elements don't have it.
+
 ### cbor-diag
 
 | property | attribute | default | |
@@ -176,11 +211,17 @@ Where an error comes before `at`, it says so. It leaves out the end of an entry 
 |---|---|---|---|
 | `hide_ends` | `hide-ends` | `false` | leaves out the rows that show where arrays, maps, tags and strings in chunks end. The box above the table sets it too |
 
-Each column can be left out, by an attribute: `hide-offset`, `hide-length`, `hide-bytes`, `hide-role` and `hide-value`.
+The columns are `offset`, `length`, `bytes`, `role` and `value`. Attributes say which to leave out, in three ways, here to the same effect:
 
 ```html
 <cbor-table data-cbor="8201f5" hide-length hide-role></cbor-table>
+<cbor-table data-cbor="8201f5" hide="length role"></cbor-table>
+<cbor-table data-cbor="8201f5" only="offset bytes value"></cbor-table>
 ```
+
+- `only` names those to show. They are always in the order of above, whatever the order of the names.
+- With several of these attributes, a column is hidden if any of them leaves it out.
+- Other names are ignored, and an `only` without any of the five does nothing.
 
 The bytes have the same colors as in `<cbor-hex>`, with the first in bold, and are cut after 8.
 
@@ -388,9 +429,9 @@ For anything else there is `::part()`:
 | element | parts |
 |---|---|
 | `<cbor-diag>` | `notation`, `error` |
-| `<cbor-hex>` | `bytes`, `tip`, `error` |
+| `<cbor-hex>` | `bytes`, `save`, `tip`, `error` |
 | `<cbor-details>` | `list`, `error` |
-| `<cbor-table>` | `bar`, `error` |
+| `<cbor-table>` | `bar`, `save`, `error` |
 | all but `<cbor-input>`, `<cbor-scan>` and `<cbor-link>` | `none`, while there is nothing |
 | `<cbor-input>` | `text`, `bar`, `error` |
 | `<cbor-scan>` | `input`, `hex`, `details`, `table` |

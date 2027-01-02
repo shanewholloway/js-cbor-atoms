@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<style>
+  :root { color-scheme: light dark; }
+  main { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); }
+  cbor-table { grid-column: 1 / -1; }
+</style>
+<script type="module" src="../../src/elements/define.js?hex&details&table"></script>
+
+<main data-cbor="a3646e616d6563416461626174c100626f6b82182af5">
+  <cbor-hex></cbor-hex>
+  <cbor-details></cbor-details>
+  <cbor-table hide-ends hide="length bytes"></cbor-table>
+</main>

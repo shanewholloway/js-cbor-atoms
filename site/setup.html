@@ -77,12 +77,13 @@ bun build main.js --minify --outdir=dist
 <div class="code"><pre><code id="elements-js" data-lang="js">import { Hex } from 'cbor-atoms/elements/hex.js'
 customElements.define('cbor-hex', Hex)
 </code></pre><wa-copy-button from="elements-js"></wa-copy-button></div>
-<p>Without one, <code>define.js</code> defines those that its address names, and loads only them. This is a whole page:</p>
+<p>Without one, <code>define.js</code> defines all of them. To load less, name those that you use in its address, as
+<code>define.js?hex&amp;diag</code>. This is a whole page:</p>
 <div class="code"><pre><code id="elements-html" data-lang="html">&lt;!DOCTYPE html&gt;
 &lt;body data-cbor="82a1616101f5"&gt;
 &lt;cbor-hex&gt;&lt;/cbor-hex&gt;
 &lt;cbor-diag&gt;&lt;/cbor-diag&gt;
-&lt;script type="module" src="https://cdn.jsdelivr.net/npm/cbor-atoms@{{version}}/src/elements/define.js?hex&amp;diag"&gt;&lt;/script&gt;
+&lt;script type="module" src="https://cdn.jsdelivr.net/npm/cbor-atoms@{{version}}/src/elements/define.js"&gt;&lt;/script&gt;
 </code></pre><wa-copy-button from="elements-html"></wa-copy-button></div>
 
 <h2>Then what?</h2>

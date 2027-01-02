@@ -1,5 +1,6 @@
 import { h } from './core.js'
 import { linked, linked_css } from './linked.js'
+import { save_button, save_css } from './save.js'
 import { TableCore } from './table_core.js'
 
 /** @import { ScanRow } from './scan_rows.js' */
@@ -11,8 +12,9 @@ const MAX_ROWS = 20000 // to show one that is selected elsewhere
  * `cbor-select` and `cbor-hover`.
  */
 export class Table extends /* @__PURE__ */ linked(TableCore) {
-  static styles = [...TableCore.styles, linked_css, `
-    .bar { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; }
+  static styles = [...TableCore.styles, linked_css, save_css, `
+    .bar { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; position: relative; min-height: var(--_save); padding-right: calc(var(--_save) + .25rem); }
+    .save { position: absolute; top: 0; right: 0; }
     tbody tr { cursor: pointer; }
     tbody tr:focus-visible { outline-offset: -2px; }
     tr[aria-selected=true] { background: var(--_selected); }
@@ -29,7 +31,7 @@ export class Table extends /* @__PURE__ */ linked(TableCore) {
     this._focus = false // whether the selected row gets the focus
     this._check = h('input', {type: 'checkbox', onchange: () => { this.hide_ends = !this._check.checked }})
     this._bar = h('div', {className: 'bar', part: 'bar'}, h('label', null, this._check, ' Show where arrays, maps, tags and strings in chunks end'),
-      h('span', {id: 'keys'}, 'Keys: ↑ ↓ to step, ← to the container'))
+      h('span', {id: 'keys'}, 'Keys: ↑ ↓ to step, ← to the container'), save_button(this))
     this._scroll.before(this._bar)
     this._table.role = 'treegrid'
     this._table.setAttribute('aria-describedby', 'keys')
