@@ -35,3 +35,12 @@ jobs:
       - uses: actions/checkout@v7
       - uses: jdx/mise-action@v5
       - run: mise run ${{ matrix.task }}
+
+  browser:
+    name: Elements (Chromium, Firefox, WebKit)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15 # it builds the image with the browsers
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+      - run: mise run test:browser --box=default

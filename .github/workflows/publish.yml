@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 jobs:
-  # All that runs code of ours, or of what we install, is in this job, which can't publish
+  # All that runs code of ours, or of what we install, is in this job and the next, which can't publish
   pack:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -37,8 +37,18 @@ jobs:
           path: cbor-atoms-*.tgz
           if-no-files-found: error
 
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15 # it builds the image with the browsers
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@v5
+      - run: mise run test:browser --box=default
+
   npm:
-    needs: pack
+    needs: [pack, browser]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

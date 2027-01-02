@@ -109,6 +109,25 @@ export const reading = {
     assert.equal([0, 1, 2, 3, 4, 5, 6].map(i => describe(model.at_byte(i), 9)).join(), 'array(_),1,"a","a",array(_),end of array, 0 items,end of item 1: array, 3 items')
     for (const i of [-1, 7, NaN]) assert.equal(model.at_byte(i), undefined)
   },
+  async 'an error at the very end has no byte, but is found there'() {
+    for (const [hex, at] of [['8201', 2], ['81', 1], ['bf01', 2], ['5f4101', 3], ['c1', 1], ['d818', 2]]) {
+      const model = rows_of(hex), row = model.at_byte(at)
+      assert.equal(`${row?.kind} ${row?.i0} ${row?.i1}`, `error ${at} ${at}`, hex)
+      assert.ok(row === model.rows.at(-1), hex)
+      assert.ok(model.at_byte(at - 1)?.kind !== 'error' && !model.at_byte(at + 1), hex)
+    }
+    assert.equal(rows_of('8101').at_byte(2), undefined) // the end of what is complete is no error
+  },
+  async 'every row is found from its own place'() {
+    for (const hex of ['8201f5', '82a1616101f5', '9f01a1616102c100ff5f4101ff8380a040', 'bf6161c101ff', '7f61616162ff', '01815f4101ff', '9f9fffff', 'd8184382f505',
+      '8201', '830119', '83011c', '5f01ff', '19', 'ff', '01ff', '9f01', 'c0c0c0']) {
+      const { rows } = rows_of(hex), model = rows_of(hex)
+      for (const { at, i0, start } of rows) { // as a CBOR_Place: where a container ends is by its start
+        const row = model.at_byte(i0)
+        assert.ok((start ? row?.end : row) === model.rows[at], `${hex}, row ${at}`)
+      }
+    }
+  },
   async 'the status, in one line'() {
     assert.equal(status_of(rows_of('')).text, '')
     assert.equal(status_of(rows_of('01')).text, '1 byte, well-formed')

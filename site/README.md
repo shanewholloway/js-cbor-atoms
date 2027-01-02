@@ -140,7 +140,7 @@ gh auth login                    # unless you are logged in
 mise run release:prep 0.0.6
 ```
 
-That sets the version, writes `docs/compressed.md` again, and runs `test:all`, `test:pack`, `test:browser` and `site:check`. If `src/` has changed since the
+That sets the version, writes `docs/compressed.md` again, and runs `test:all`, `test:pack`, `test:browser`, on a box if one is free, and `site:check`. If `src/` has changed since the
 benchmarks on the site, it runs them again, in some 35 minutes, with `hsvr-1` left alone; `--no-bench` is for a change that can't matter to
 them. For a new major version, it removes the notes of earlier ones from `CHANGELOG.md`.
 

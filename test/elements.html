@@ -29,6 +29,6 @@
   document.getElementById('status').textContent = `${res.pass} passed, ${res.fail} failed, ${res.skip} skipped`
   window.__results = res
   // to scripts/test-browser.mjs
-  if (params.has('report')) await fetch('/results', { method: 'POST', body: JSON.stringify({ ...res, log: out.innerText }) })
+  if (params.has('report')) await fetch(`/results/${params.get('report')}`, { method: 'POST', body: JSON.stringify({ ...res, log: out.innerText }) })
 </script>
 </html>

@@ -28,7 +28,7 @@
 <tr><th scope="row"><code>test:docs</code></th><td><b>The docs.</b> Runs the examples in them on Node.js, and compares the results with those written there. Each page of the <a href="./docs/">docs</a> here does the same, in your browser.</td></tr>
 <tr><th scope="row"><code>test:types</code></th><td><b>Types.</b> The JSDoc is checked as TypeScript, and so are the declarations that are made from it.</td></tr>
 <tr><th scope="row"><code>test:pack</code></th><td><b>The package.</b> Packs the library as npm gets it, installs that in an empty project, and imports every entry on all three runtimes, with its types.</td></tr>
-<tr><th scope="row"><code>test:browser</code></th><td><b>The elements.</b> The web components, such as <code>&lt;cbor-scan&gt;</code>, in Chrome and Firefox.</td></tr>
+<tr><th scope="row"><code>test:browser</code></th><td><b>The elements.</b> The web components, such as <code>&lt;cbor-scan&gt;</code>, in Chrome, Firefox and WebKit.</td></tr>
 <tr><th scope="row"><code>site:check</code></th><td><b>This site.</b> Opens each page in Chrome, runs these tests and all examples, also those of the docs, compares the sizes that the examples show with a build outside the browser, and looks for errors and dead links. It also runs before each deployment.</td></tr>
 </table>
 <p><code>mise run test:all</code> runs the first five rows. The size of each module is kept in <a href="./docs/compressed.html">Module size</a>, and speed is measured apart from the tests, in the <a href="./benchmarks.html">benchmarks</a>. To run any of this yourself, see <a href="{{repo}}/blob/main/test/README.md">test/README.md</a>.</p>

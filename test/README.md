@@ -15,7 +15,7 @@ mise run test:props   # property-based tests (fast-check) on node, deno, bun
 mise run test:shake   # tree-shaking: contents and size of pointed imports, on bun
 mise run test:docs    # the examples in README.md and docs/*.md, and the results in their comments, on node
 mise run test:pack    # the package: installs it in an empty project, and tries every entry on node, deno, bun
-mise run test:browser # the elements, in Chrome and Firefox; not part of test:all, as it needs those installed
+mise run test:browser # the elements, in Chrome, Firefox and WebKit; not part of test:all, as it needs those browsers
 mise run test:all     # plain, node:test, deno, bun, properties, tree-shaking, docs, type check
 ```
 
@@ -38,6 +38,7 @@ Browser: serve the repo root over HTTP and open `/test/browser.html`
 | `all_props.js` | composite suite of the property-based suites |
 | `all_shake.js` | tree-shaking tests; needs bun as the bundler |
 | `elements.js`, `elements.html` | tests of `src/elements`, and the page that runs them; they need a browser |
+| `Dockerfile` | the browsers for `test:browser` |
 | `../scripts/test-*.mjs` | short runners binding the suite to each runtime |
 | `../scripts/test-node/*.mjs` | one file per group for node:test, so that runtimes run them in parallel |
 | `vectors/` | downloaded by `scripts/fetch-test-vectors.mjs` (`mise run vectors`); do not edit |
@@ -123,7 +124,28 @@ The kind of quotes does not matter, nor does spacing outside of them. Text must 
 
 ## Browser tests
 
-`test:browser` runs `elements.html` in Chrome or Chromium, and then in Firefox, headless. To see the tests run, or for
-another browser, serve the repository root over HTTP and open `/test/elements.html` (`?filter=text` narrows the run).
+`test:browser` runs `elements.html` in Chrome or Chromium, Firefox and WebKitGTK, side by side. No window opens: WebKitGTK has no
+headless mode, so it gets a display in memory, by Xvfb. Logic that needs no page is tested in `suites/` instead, as in `scan_rows.js`, on
+every runtime.
+
+It prints where it runs, and the version of each browser. A browser that is missing is a failure.
+
+| command | where |
+|---|---|
+| `mise run test:browser` | on the first of the boxes of `bench:docker` that is free, and else as with `--local` |
+| `mise run test:browser --local` | here, in the browsers that are installed: for WebKit, `apt install libwebkit2gtk-4.1-0 xvfb` |
+| `mise run test:browser --box=default` | here, in Docker, as on GitHub |
+| `mise run test:browser --box=hsvr-2` | on that box, a context of Docker, or not at all |
+
+A word after these runs only the tests with that in their name. In Docker, the browsers are those of Debian, in an image by `Dockerfile`,
+which is built again once a month, or when it or the version of node changes. That takes a few minutes, and a run takes about three, most of it in WebKit. The
+image has nothing of this repository: the files of the tests, also those that aren't committed, go into the container as it starts. It has
+no network, and removes itself. What stays on a box is the image, `cbor-atoms-browser`, and `busybox`, which measures how busy the box is. The
+image that a new one replaces stays too, without a name, until someone runs `docker image prune` there.
+
+A box is free if it answers within 5 seconds, has no benchmark, and uses at most 10% of its CPUs. A benchmark that finds tests on a box
+waits until they are done. Two runs of the tests don't disturb each other.
+
+To see the tests run, or for another browser, serve the repository root over HTTP and open `/test/elements.html` (`?filter=text` narrows the run).
 For a browser that can't be watched, `node scripts/test-browser.mjs --serve` prints an address to open there, on all
 network interfaces, and then the result that the page sends back.

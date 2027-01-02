@@ -66,6 +66,7 @@ It packs the library, and on each box builds an image with it, and with the vers
 package in an empty project, tries every entry of it on each runtime, and checks the types. If that fails,
 nothing is timed. As with npm, untracked files in `src/` and `docs/` are packed too, and so sent to the boxes.
 
+If `mise run test:browser` runs on a box, this waits until that is done, for 5 minutes at most. Tests don't begin on a box with a benchmark.
 A box is left out if it can't be reached, has such a run already, or uses more than 10% of its CPUs for
 something else. The output says so, and the others go on. Results of an earlier run stay in its folder: `bench:compare`
 shows when each run was. Two runs that begin on a box at the same moment may both stop.
@@ -190,7 +191,7 @@ in a process of its own, never two at once. Results are kept in a global, so tha
 | `bench.js` | times one library |
 | `size.js` | sizes of bundles, by Bun, for each direction and for both; the rest runs without it |
 | `run.js` | runs all of these, and writes the results |
-| `docker.js`, `Dockerfile` | runs it on other machines, which get only the files that `../.dockerignore` lists |
+| `docker.js`, `Dockerfile` | runs it on other machines, which get only the files that `../.dockerignore` lists; by `../scripts/docker.mjs`, as `test:browser` is too |
 | `report.js` | the graphs, as HTML |
 | `compare.js` | what changed between two runs |
 | `profile.js` | the profiler, for node |
