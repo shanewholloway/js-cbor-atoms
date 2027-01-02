@@ -187,6 +187,7 @@ ul { padding-left: 20px; margin: 8px 0 } section ul, section > p, details, .meta
 section { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 16px; margin-block: 16px }
 /* As wide as the window, though the text is not. The same on both sides, also beside a scrollbar, which 100vw includes */
 section, .bar { margin-inline: calc(50% - 50vw + clamp(16px, 3vw, 48px)) }
+section ul { columns: 30em; column-gap: 48px } section li { break-inside: avoid }
 li { overflow-wrap: anywhere } summary { cursor: pointer }
 a { color: inherit; text-decoration-color: var(--axis); text-underline-offset: 3px } a:hover { text-decoration-color: currentColor }
 .bar { position: sticky; top: 0; z-index: 5; background: var(--bar-fill); border: 1px solid var(--axis); border-radius: 8px; box-shadow: 0 2px 8px #0003; padding: 6px 8px; margin-block: 24px 16px; font-size: 13px }
