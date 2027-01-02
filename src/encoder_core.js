@@ -317,9 +317,10 @@ function w_text(c, v) {
   v = ''+v // .toString()
   let n = v.length, i0, k = 0, b
   if (n < 64) { // short, so likely ASCII: faster than by TextEncoder
-    c.i = i0 = c.adv(n+2) // room for all of it, so that `i0` stays in this buffer
-    w_head(c, 3, n)
-    let i = c.adv(n), {u8} = c
+    let i = i0 = c.adv(n+2), {u8} = c // room for all of it, at once
+    if (n < 24) u8[i++] = 0x60 | n
+    else { u8[i++] = 0x78; u8[i++] = n }
+    c.i = i + n
     while (k < n && (b = v.charCodeAt(k)) < 128) u8[i + k++] = b
     if (k === n) return
     c.i = i0 // is not: write it again
@@ -437,17 +438,25 @@ const w_array_list = (c, list, fn) => w_array(c, [...list].flatMap(z => [...z]),
  *   `kfn` or `vfn` writes nothing
  */
 const w_map = (c, z, kfn, vfn=/** @type {any} */ (kfn)) => {
-  let pairs = Symbol.iterator in z // throws TypeError for null, and anything but an object
-  let /** @type {any} */ list = !pairs ? Object.keys(z) : z instanceof Map ? z : [.../** @type {any} */ (z)] // a Map as it is, for speed
-  let n = list.size ?? list.length
-  wh_map(c, n)
-  for (let e of list) {
-    if (!n--) _type_error() // added to the Map meanwhile
-    let [k, v] = pairs ? e : [e, /** @type {any} */ (z)[e]] // throws TypeError for what is no pair
-    _item(c, kfn, k)
-    _item(c, vfn, v)
+  if (!(Symbol.iterator in z)) { // throws TypeError for null, and anything but an object
+    let /** @type {any[]} */ keys = Object.keys(z)
+    wh_map(c, keys.length)
+    for (let k of keys) { // without pairs, for speed
+      let v = z[k] // before `kfn`, which may change or refuse something
+      _item(c, kfn, k)
+      _item(c, vfn, v)
+    }
+  } else {
+    let /** @type {any} */ list = z instanceof Map ? z : [.../** @type {any} */ (z)] // a Map as it is, for speed
+    let n = list.size ?? list.length
+    wh_map(c, n)
+    for (let [k, v] of list) { // throws TypeError for what is no pair
+      if (!n--) _type_error() // added to the Map meanwhile
+      _item(c, kfn, k)
+      _item(c, vfn, v)
+    }
+    if (n) _type_error() // removed from it
   }
-  if (n) _type_error() // removed from it
 }
 
 /**
@@ -607,10 +616,14 @@ function w_obj(c, o, fn) {
  *   handler is another that does not fall back to it, such as `w_array`, they have no effect.
  */
 
+/** For a boxed primitive. @type {CBOR_ObjEncoder} */
+const _unbox = (c, v, fn) => fn(c, v.valueOf())
+
 /**
  * Encoders by class, for `w_obj`. Extend by `encode.with([[URL, tag_uri]])`, or for `wtr_with` with
  * a copy: `[...obj_types, [URL, tag_uri]]`.
  * Plain objects need no entry: `w_obj` writes a map with text keys, unless there is one for Object.
+ * Boxed primitives, such as `new Number(1)`, do: a list of your own without theirs doesn't support them.
  * @type {CBOR_ObjTypePairs}
  */
 const obj_types = [
@@ -622,6 +635,10 @@ const obj_types = [
   [AB, w_bytes],
   [DataView, w_bytes],
   [Set, w_array],
+  [Number, _unbox],
+  [String, _unbox],
+  [Boolean, _unbox],
+  [BigInt, _unbox],
 ];
 
 /**
@@ -651,8 +668,9 @@ const by_typenames = /** @type {any} */ ({ // cast: TS reads `__proto__: null` a
  * `encode_rope_with` of encoder_streams.js, for chunks. It has no default, which every bundle would keep.
  *
  * `proto` is the only source of encoders, so that bundles have just the ones
- * it names. Any other kind throws TypeError; null is always supported. Boxed primitives are
- * unwrapped first.
+ * it names. Any other kind throws TypeError, once it is written; null is always supported. Boxed primitives
+ * are objects, which `w_obj` unwraps by their entries in `obj_types`: without these it throws TypeError, and an
+ * `object` handler in its place is given them as they are.
  *
  *     let encode = wtr_with(encode_with, {number: w_int, object: w_array})
  *     encode([1, 2])   // 82 01 02
@@ -669,8 +687,9 @@ const by_typenames = /** @type {any} */ ({ // cast: TS reads `__proto__: null` a
  * An encoder must write exactly one item. Writing nothing throws TypeError; more than one, or only a
  * header, is not noticed.
  *
- * `obj_types` is read once, here; later changes to it have no effect. Calls may be nested, and nothing
- * is left over when one throws. An object that is being encoded is a cycle in a nested call too.
+ * `proto` and `obj_types` are read once, here, also for `with`; later changes to them have no effect. Calls may
+ * be nested, and nothing is left over when one throws. An object that is being encoded is a cycle in a nested
+ * call too.
  * @template R
  * @param {(w_fn: CBOR_Writer, v: unknown) => R} encode_with
  * @param {CBOR_Proto} proto encoders by `typeof` kind, and by class
@@ -678,11 +697,13 @@ const by_typenames = /** @type {any} */ ({ // cast: TS reads `__proto__: null` a
  * @returns {CBOR_Encoder<R>}
  */
 function wtr_with(encode_with, proto, obj_types=proto.obj_types) {
+  const {boolean, number, bigint, string, object, function: func, symbol, undefined: undef} = /** @type {any} */ (proto)
   const encode = /** @type {CBOR_Encoder<R>} */ (v => encode_with(enc, v))
   encode.enc = enc
   encode.with = more_types =>
     null == more_types ? encode
-    : wtr_with(encode_with, proto, [...enc.obj_type_map, ...more_types])
+    : wtr_with(encode_with, {boolean, number, bigint, string, object, function: func, symbol, undefined: undef},
+      [...enc.obj_type_map, ...more_types])
 
   enc.active = /** @type {object[]} */ ([])
   enc.obj_type_map = /** @type {CBOR_ObjTypeMap} */ (new Map(obj_types))
@@ -693,12 +714,18 @@ function wtr_with(encode_with, proto, obj_types=proto.obj_types) {
    * @param {any} v
    */
   function enc(c, v) {
-    if ('object' === typeof v) { // first, as most values are not
-      if (null === v) return w_null(c)
-      if (v instanceof Number || v instanceof String || v instanceof Boolean || v instanceof BigInt)
-        v = v.valueOf()
+    let {i, u8} = c
+    switch (typeof v) { // a kind missing from `proto` throws TypeError
+      case 'string': string(c, v, enc); break
+      case 'number': number(c, v, enc); break
+      case 'object': null === v ? w_null(c) : object(c, v, enc); break
+      case 'boolean': boolean(c, v, enc); break
+      case 'bigint': bigint(c, v, enc); break
+      case 'function': func(c, v, enc); break
+      case 'symbol': symbol(c, v, enc); break
+      default: undef(c, v, enc)
     }
-    _item(c, /** @type {any} */ (proto[typeof v]), v, enc) // a kind missing from `proto` throws TypeError
+    if (i === c.i && u8 === c.u8) _type_error() // wrote nothing
   }
 }
 

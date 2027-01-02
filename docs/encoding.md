@@ -251,7 +251,8 @@ const encode = wtr_with(encode_with, { __proto__: by_typenames, bigint: w_bigint
 encode([1n, new Date(0)])   // 82 01 c0 78 18 31 39 37 30 ...
 ```
 
-Use `super`, e.g. `super.object(c, o, fn)`, for the values you don't handle.
+Use `super`, e.g. `super.object(c, o, fn)`, for the values you don't handle. The handlers are read once, by
+`wtr_with`: later changes to them have no effect.
 
 The first argument runs the encoder: `encode_with` gives a Uint8Array, and `encode_rope_with` a list of
 chunks. The classes are in `obj_types` of the second, or are given as the third. `encode.with` keeps all
@@ -282,6 +283,7 @@ encode(['a', 1])   // 82 61 61 01
 ```
 
 Classes, in `obj_types` or added by `with`, are looked up by `w_obj`, the `object` handler of `by_typenames`. Here
-`w_array` takes its place, so they would have no effect.
+`w_array` takes its place, so they would have no effect. Boxed primitives, such as `new Number(1)`, are such classes too: an `object`
+handler of your own gets them as they are, and `obj_types` of your own needs entries for them, or they throw `TypeError`.
 
  [RFC 8746]: https://www.rfc-editor.org/info/rfc8746/

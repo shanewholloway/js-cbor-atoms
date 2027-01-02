@@ -1,7 +1,7 @@
 // encode_with (what a writer writes -> Uint8Array), the buffer of each call, cursors, and as_bytes.
 import * as assert from '../assert.js'
 import {
-  U8, encode_with, WCursor, encode, wtr_with, by_typenames, obj_types, as_bytes,
+  U8, encode_with, WCursor, encode, wtr_with, by_typenames, obj_types, as_bytes, Tag,
   w_int, w_bigint, w_text, w_bytes, w_raw, w_byte, w_float, w_f16, w_f32, w_f64, w_tag, w_array, w_map, wh_arr,
 } from '../../src/encoder_core.js'
 import { tag_self_describe } from '../../src/tags.js'
@@ -37,7 +37,7 @@ export const forgotten_items = {
     assert.throws(() => encode_with(none), TypeError)
     assert.throws(() => encode_with(c => w_array(c, [1], none)), TypeError)
     assert.throws(() => encode_with(c => w_map(c, { a: 1 }, w_text, none)), TypeError)
-    assert.throws(() => encode_with(c => w_map(c, [[1, 1]], none, some)), TypeError)
+    for (const z of [[[1, 1]], new Map([[1, 1]]), { a: 1 }]) assert.throws(() => encode_with(c => w_map(c, z, none, some)), TypeError)
     assert.throws(() => encode_with(c => w_array(c, [1, 0], (c, v) => { if (v) w_int(c, v) })), TypeError)
   },
   'and so does the one of tag_self_describe'() {
@@ -47,7 +47,7 @@ export const forgotten_items = {
     class Point {}
     for (const more of [{ number: () => {} }, { obj_types: [...obj_types, [Point, () => {}]] }]) {
       const encode = wtr_with(encode_with, { __proto__: by_typenames, ...more }), v = more.number ? 1 : new Point()
-      for (const x of [v, [v], { a: v }]) assert.throws(() => encode(x), TypeError)
+      for (const x of [v, [v], { a: v }, new Map([[v, 1]]), new Set([v]), new Tag(1, v)]) assert.throws(() => encode(x), TypeError)
       assert.throws(() => encode_with(c => { w_tag(c, 1); encode.enc(c, v) }), TypeError)
     }
   },

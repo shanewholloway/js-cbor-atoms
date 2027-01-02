@@ -103,7 +103,35 @@ export const boxed_primitives = table([
   ["new String('a')", () => new String('a'), '6161'],
   ['new Boolean(true)', () => new Boolean(true), 'f5'],
   ['new Boolean(false) (an object, but false)', () => new Boolean(false), 'f4'],
+  ['Object(-(2n ** 64n)), as large as fits 64 bits', () => Object(-(2n ** 64n)), '3bffffffffffffffff'],
+  ['inside others, also twice', () => { const n = new Number(1); return [n, { a: n }, new Map([[new String('b'), n]]), new Set([n])] },
+    '8401a1616101a1616201d901028101'],
+  ['instance of a subclass', () => new (class extends Number {})(2), '02'],
 ])
+// They are classes in `obj_types`, so an encoder can have others for them, or none
+const boxed = [new Number(1), new String('a'), new Boolean(true), Object(1n)]
+export const boxed_primitives_overrides = {
+  'an entry replaces that of one of them, and 0 removes it': both(encode => {
+    const no_strings = encode.with([[String, 0]])
+    for (const v of [new String('a'), [new String('a')]]) assert.throws(() => no_strings(v), TypeError)
+    assert.bytes(no_strings(['a', new Number(1), new Boolean(true), Object(1n)]), '84616101f501')
+    const enc = encode.with([[Number, (c, v, fn) => { atoms.w_tag(c, 6); fn(c, v.valueOf()) }]])
+    assert.bytes(enc([1, new Number(1), { a: new Number(1.5) }, new String('a')]), '8401c601a16161c6fa3fc000006161')
+  }),
+  'obj_types without entries for them throws TypeError'() {
+    for (const obj_types of [[], [[Array, atoms.w_array]]]) for (const v of boxed)
+      assert.throws(() => encode_by({ v }, { __proto__: by_typenames, obj_types }), TypeError)
+  },
+  'an object handler in place of w_obj gets them as they are'() {
+    const got = [], enc = wtr_with(encode_with, { object(c, o) { got.push(o); atoms.w_null(c) } })
+    for (const v of boxed) assert.bytes(enc(v), 'f6')
+    assert.ok(boxed.every((v, i) => v === got[i]))
+  },
+  'are unwrapped by the handler of their kind'() {
+    const enc = wtr_with(encode_with, { __proto__: by_typenames, number: atoms.w_null, string: atoms.w_undefined })
+    assert.bytes(enc(boxed), '84f6f7f501')
+  },
+}
 
 export const byte_strings = table([
   ['Uint8Array []', () => new Uint8Array(0), '40'],
@@ -252,6 +280,42 @@ export const cycles = {
     const err = assert.throws(() => encode(o), TypeError)
     assert.ok(!(err instanceof RangeError), 'expected TypeError')
   },
+  // It is not looked for at every depth: so try all of these, before the cycle and around it
+  'at any depth, and of any length': both(encode => {
+    class Box { constructor(v) { this.v = v } }
+    const nested = encode.with([[Box, (c, o) => atoms.w_bytes(c, nested(o.v))]])
+    const wraps = [v => [v], v => ({ v }), v => new Map([[v, 1]]), v => new Set([v]), v => [[], v, 1], v => new Box(v)]
+    for (let before = 0; before < 20; before++) for (let length = 1; length < 20; length++) {
+      const first = []
+      let v = first
+      for (let i = 1; i < length; i++) v = wraps[i % wraps.length](v)
+      for (const more of [[], [1, 2]]) {
+        first.splice(0, 9, v, ...more)
+        let all = first
+        for (let i = 0; i < before; i++) all = wraps[(i + length) % wraps.length](all)
+        assert.throws(() => nested(all), TypeError)
+        assert.equal(nested.enc.active.length, 0)
+      }
+      first.length = 0
+      nested(v) // no cycle any more
+    }
+  }),
+  'through objects that an encoder makes anew each time': both(encode => {
+    class Node {}
+    const encoders = [(c, o, fn) => fn(c, { ...o }), (c, o, fn) => fn(c, [[o.v]]), (c, o, fn) => fn(c, [{ a: [o.v] }])]
+    for (const w_node of encoders) for (let before = 0; before < 20; before++) {
+      const enc = encode.with([[Node, w_node]]), node = new Node()
+      let v = node.v = node
+      for (let i = 0; i < before; i++) v = [v]
+      assert.throws(() => enc(v), TypeError)
+    }
+  }),
+  'the same object is no cycle beside another, at any depth': both(encode => {
+    const same = [1]
+    let v = same, hex = '8101'
+    for (let i = 0; i < 70; i++) { v = [v, same]; hex = '82' + hex + '8101' }
+    assert.bytes(encode(v), hex)
+  }),
 }
 
 const s = { x: 1 } //  a1 6178 01
@@ -376,6 +440,31 @@ export const proto_overrides = {
     assert.bytes(encode_by([1, null], proto), '8201f6')
     assert.throws(() => encode_by([1, 'a'], proto), TypeError)
   },
+  'a kind that is missing, or is no function, throws TypeError only when it is written'() {
+    const values = { boolean: true, number: 1, bigint: 1n, string: 'a', object: [], function: () => {}, symbol: Symbol(), undefined: undefined }
+    for (const [kind, v] of Object.entries(values)) for (const none of [undefined, null, 1]) {
+      const enc = wtr_with(encode_with, { __proto__: by_typenames, [kind]: none })
+      for (const [k, v] of Object.entries(values)) if (k !== kind) enc(v)
+      assert.throws(() => enc(v), TypeError)
+      assert.bytes(enc(null), 'f6')
+    }
+    for (const v of Object.values(values)) assert.throws(() => encode_by(v, {}), TypeError)
+  },
+  'the handlers are read once, also for `with`'() {
+    const reads = [], base = { __proto__: by_typenames, number: atoms.w_null }
+    const proto = { __proto__: base, get string() { reads.push('string'); return atoms.w_text } }
+    const enc = wtr_with(encode_with, proto)
+    base.number = atoms.w_undefined
+    Object.defineProperty(proto, 'string', { value: atoms.w_undefined })
+    proto.boolean = atoms.w_undefined
+    for (const one of [enc, enc.with([[Point, point]])]) assert.bytes(one([1, 'a', true]), '83f66161f5')
+    assert.equal(reads.length, 1)
+  },
+  'the handlers may be those of a class, as its methods'() {
+    class Handlers { number(c) { atoms.w_null(c) } object(c, o, fn) { w_obj(c, o, fn) } }
+    class More extends Handlers { object(c, o, fn) { o instanceof Point ? point(c, o, fn) : super.object(c, o, fn) } }
+    assert.bytes(encode_by({ a: new Point(1) }, new More()), 'a16161d866f6')
+  },
   'without obj_types, obj supports only plain objects, without a tag'() {
     const proto = { object: w_obj, number: atoms.w_int }
     assert.bytes(encode_by({ a: { b: 1 } }, proto), 'a16161a1616201')
@@ -439,9 +528,10 @@ export const proto_overrides = {
     for (const [v, hex] of [
       [new Map([[1, 'a']]), 'a1016161'], [new Map([[[], {}]]), 'a1c680c6a0'], [{ a: [1] }, 'a16161c68101'], [Object.create(null), 'a0'],
       [[1, Uint8Array.of(2)], '8201c64102'], [Uint8Array.of(1), '4101'], [[new Map()], '81c6a0'],
-      [1, '01'], ['a', '6161'], [null, 'f6'], [undefined, 'f7'], [Object(1), '01'],
+      [1, '01'], ['a', '6161'], [null, 'f6'], [undefined, 'f7'],
     ]) assert.bytes(w(atoms.w_untagged, v, enc), hex)
     for (const v of [new Set(), new Plain(), new Date(0)]) assert.throws(() => w(atoms.w_untagged, v, enc), TypeError)
+    assert.bytes(w(atoms.w_untagged, Object(1), encode.enc), '01')
     const calls = []
     w(atoms.w_untagged, [1, 2], (c, v, more) => { calls.push([v, more]); atoms.w_int(c, 0) })
     assert.expect(calls, [[1, undefined], [2, undefined]])

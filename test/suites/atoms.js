@@ -5,7 +5,7 @@ import * as encoder from '../../src/encoder_core.js'
 import { tag_map, tag_text_map } from '../../src/tags.js'
 const {
   encode, w_byte, w_head, w_bighead, w_int, w_bigint, w_float, w_f16, w_f32, w_f64, w_number, w_simple, w_bytes, w_text, w_ind_bytes, w_ind_text,
-  w_array, w_array_list, w_map, w_map_list, U8,
+  w_array, w_array_list, w_map, w_map_list, U8, WCursor,
 } = encoder
 
 const MAJORS = [0, 1, 2, 3, 4, 5, 6, 7]
@@ -207,6 +207,22 @@ export const text_encoding = {
     assert.bytes(w(w_text, '\ud800\udd51'), '64f0908591'),
   'U+FFFD itself is allowed': () => assert.bytes(w(w_text, '\ufffd'), '63efbfbd'),
   'NUL is allowed': () => assert.bytes(w(w_text, '\0'), '6100'),
+  'U+007F is the last character of one byte, and U+0080 the first of two'() {
+    assert.bytes(w(w_text, 'a\x7f'), '62617f')
+    assert.bytes(w(w_text, 'a\x80'), '6361c280')
+    assert.bytes(w(w_text, '\x80'.repeat(40)), '7850' + 'c280'.repeat(40))
+  },
+  'text of any length, where the buffer ends before, in, or right after it'() {
+    for (let n = 0; n < 70; n++) {
+      const size = n + (n < 24 ? 1 : 2), want = '05' + (n < 24 ? h2(0x60 + n) : '78' + h2(n)) + '61'.repeat(n)
+      for (let room = 0; room <= size + 1; room++) {
+        const c = new WCursor(new U8(1 + room)) // of its own, as the spare one may be larger
+        w_int(c, 5); w_text(c, 'a'.repeat(n))
+        assert.equal(c.i, 1 + size)
+        assert.bytes(c.fin(), want)
+      }
+    }
+  },
 }
 
 export const text_rejects = Object.fromEntries([
@@ -231,6 +247,12 @@ export const collections = {
     const o = Object.create({ inherited: 1 }, { hidden: { value: 1 } })
     o.a = 1; o[Symbol('s')] = 1
     assert.bytes(w(w_map, o, w_text, w_int), 'a1616101')
+  },
+  'map of an object reads each value right before it writes the key'() {
+    const o = { a: 1, b: 2 }
+    assert.bytes(w(w_map, o, (c, k) => { o[k] = 9; w_text(c, k) }, w_int), 'a2616101616202')
+    // so an error of the value comes before that of the key
+    assert.throws(() => encode({ get ['\ud800']() { throw new RangeError() } }), RangeError)
   },
   'all parts are in one array or map, in order'() {
     assert.bytes(w(w_array_list, [[1, 2], new Set([3]), []], w_int), '83010203')

@@ -6,7 +6,7 @@ Of each module on its own, without what it imports.
 
 | module                     |   brotli |     zstd |     gzip | minified |   source |
 |:---------------------------|---------:|---------:|---------:|---------:|---------:|
-| `encoder_core`             |   1958 B |   2076 B |   2098 B |   4557 B |  30064 B |
+| `encoder_core`             |   2092 B |   2213 B |   2237 B |   4992 B |  31198 B |
 | `encoder`                  |    265 B |    290 B |    293 B |    556 B |   3562 B |
 | `encoder_streams`          |    413 B |    477 B |    469 B |    947 B |   4217 B |
 | `decoder_core`             |   2587 B |   2722 B |   2739 B |   5674 B |  33434 B |

@@ -84,10 +84,10 @@ const ENCODER = {
   WCursor: 505, encode_with: 660, w_byte: 60, w_raw: 240, w_bool: 90, w_null: 85, w_undefined: 85, w_simple: 285,
   w_head: 230, w_bighead: 370, w_int: 275, w_bigint: 410, w_tag: 275, wh_arr: 255, wh_map: 255,
   w_f16: 205, w_f32: 205, w_f64: 200, w_float: 310, w_number: 635,
-  w_text: 545, w_bytes: 480, w_ind_bytes: 620, w_ind_text: 690,
-  w_array: 465, w_array_list: 510, w_map: 565, w_map_list: 660, w_untagged: 1375,
-  Tag: 285, Simple: 60, tag_any: 1630, w_obj: 1175, obj_types: 2085, by_typenames: 3015, wtr_with: 570, encode: 3830,
-  default: 3830,
+  w_text: 580, w_bytes: 480, w_ind_bytes: 620, w_ind_text: 730,
+  w_array: 465, w_array_list: 510, w_map: 630, w_map_list: 725, w_untagged: 1480,
+  Tag: 285, Simple: 60, tag_any: 1735, w_obj: 1280, obj_types: 2270, by_typenames: 3215, wtr_with: 780, encode: 4445,
+  default: 4445,
 }
 const DECODER = {
   cbor_cursor: 170, r_end: 80, r_peek: 50,
@@ -100,9 +100,9 @@ const DECODER = {
 }
 // the common tags are exported by encoder.js and decoder.js too
 const TAG_ENCODER = {
-  tag_self_describe: 375, tag_uri: 580, tag_cbor: 515, tag_dt_str: 670, tag_date_str: 755, tag_date_epoch: 450,
-  tag_cbor_seq: 515, tag_set: 500, tag_map: 610, tag_text_map: 885, tag_uuid: 685, tag_base64url: 515, tag_base64: 515,
-  tag_base16: 515, tag_base64url_text: 575, tag_base64_text: 575, tag_dt_epoch: 770, tag_typed_array: 880, tag_bignum: 815,
+  tag_self_describe: 375, tag_uri: 615, tag_cbor: 515, tag_dt_str: 710, tag_date_str: 795, tag_date_epoch: 450,
+  tag_cbor_seq: 515, tag_set: 500, tag_map: 670, tag_text_map: 985, tag_uuid: 685, tag_base64url: 515, tag_base64: 515,
+  tag_base16: 515, tag_base64url_text: 610, tag_base64_text: 610, tag_dt_epoch: 770, tag_typed_array: 880, tag_bignum: 815,
 }
 const TAG_DECODER = {
   Tag: 285, by_tag: 210, by_tag_common: 1730, rtag_dt_str: 360, rtag_dt_epoch: 255, rtag_bignum: 230, rtag_cbor: 3530,
@@ -120,21 +120,21 @@ const BUDGETS = {
   encoder: {
     ...ENCODER,
     ...COMMON_ENCODER,
-    obj_types: 2770, by_typenames: 3900,
-    encode: 4715, default: 4715,
+    obj_types: 2960, by_typenames: 4105,
+    encode: 5340, default: 5340,
   },
   decoder_core: DECODER,
-  encoder_streams: { WRopeCursor: 975, aiter_encode_items: 1175, encode_rope_with: 1155, encode_rope: 5305, default: 5305 },
+  encoder_streams: { WRopeCursor: 975, aiter_encode_items: 1175, encode_rope_with: 1155, encode_rope: 5845, default: 5845 },
   decoder_streams: { iter_atoms: 1035, iter_docs: 1115 },
   decoder: { ...DECODER, 
     decode_with: 315, iter_decode_with: 270, r_any: 5565, decode: 5875, iter_decode: 5835, default: 5875,
     ...COMMON_DECODER },
   tags: TAGS,
-  tag_16_COSE_Encrypt0: { tag_cose_encrypt0: 2220, rtag_cose_encrypt0: 1415, cose_encrypt0: 3280, cose_decrypt0: 6675 },
-  tag_17_COSE_Mac0: { tag_cose_mac0: 2225, rtag_cose_mac0: 1420, cose_mac0: 2870, cose_verify_mac0: 6365 },
-  tag_18_COSE_Sign1: { tag_cose_sign1: 2235, rtag_cose_sign1: 1425, cose_sign1: 2875, cose_verify1: 6370 },
-  tag_61_CWT: { cwt_payload: 3145, cwt_claims: 4945, tag_cwt: 480, untag_cwt: 760 },
-  cose_key: { jwk_from_cose_key: 3130, jwks_from_cose_key_set: 3330, cose_key_from_jwk: 4285 },
+  tag_16_COSE_Encrypt0: { tag_cose_encrypt0: 2345, rtag_cose_encrypt0: 1415, cose_encrypt0: 3415, cose_decrypt0: 6770 },
+  tag_17_COSE_Mac0: { tag_cose_mac0: 2355, rtag_cose_mac0: 1420, cose_mac0: 3000, cose_verify_mac0: 6460 },
+  tag_18_COSE_Sign1: { tag_cose_sign1: 2360, rtag_cose_sign1: 1425, cose_sign1: 3005, cose_verify1: 6465 },
+  tag_61_CWT: { cwt_payload: 3310, cwt_claims: 4945, tag_cwt: 480, untag_cwt: 760 },
+  cose_key: { jwk_from_cose_key: 3130, jwks_from_cose_key_set: 3330, cose_key_from_jwk: 4430 },
   decode_diag: { iter_diag: 8005, diag: 8075, diag_ansi: 8235, diag_console: 8465, diag_log: 8905, diag_tags: 1580 },
 }
 const CONSTANT_BUDGET = 35 // h_brk...
@@ -172,7 +172,7 @@ const FEATURES = {
   'dates without a time': ['Temporal', []],
   'bignums': ['fromHex', ['tag_bignum', ...ENCODES]],
   'half floats': ['setFloat16', ['w_f16']],
-  'encoding by typeof': ['symbol:', ENCODES],
+  'encoding by typeof': ['obj_types:', ENCODES],
   'object traversal': ['Object.keys', ['w_map', 'w_map_list', 'tag_map', 'tag_text_map', 'w_untagged', 'tag_any', 'w_obj', 'obj_types', ...ENCODES]],
 }
 // the same, for tags.js: encoders, then decoders, which are never in one another; but
