@@ -349,26 +349,27 @@ const element_bundle = (...names) => bundle(names.map(name =>
   `import { ${name} } from './src/elements/${MODULE_OF[name]}.js'; customElements.define('my-${name.toLowerCase()}', ${name})`).join('\n'))
 const MODULE_OF = {
   HexCore: 'hex_core', DiagCore: 'diag_core', TableCore: 'table_core', InputCore: 'input_core',
-  Hex: 'hex', Diag: 'diag', Table: 'table', Input: 'input', Details: 'details', Scan: 'scan',
+  Hex: 'hex', Diag: 'diag', Table: 'table', Edit: 'edit', Input: 'input', Details: 'details', Scan: 'scan',
   Link: 'link', Linker: 'linker', find_near: 'near', elements_with: 'with',
 }
 const ELEMENTS = {
   HexCore: 11600, DiagCore: 14900, TableCore: 14200, InputCore: 7150,
-  Hex: 31900, Diag: 30000, Table: 28500, Input: 24300, Details: 23300, Scan: 46900,
-  Link: 20600, Linker: 15800, find_near: 260, elements_with: 645,
+  Hex: 31900, Diag: 30000, Table: 28500, Edit: 50000, Input: 24300, Details: 23500, Scan: 46900,
+  Link: 20600, Linker: 16100, find_near: 260, elements_with: 645,
 }
 const CORES = Object.keys(ELEMENTS).filter(name => name.endsWith('Core'))
 // feature -> [text in the bundle, the only elements with it]
 const ELEMENT_FEATURES = {
-  'links': ['cbor-select', ['Hex', 'Diag', 'Table', 'Input', 'Details', 'Scan', 'Link', 'Linker']],
-  'names of tags': ['COSE_', ['Hex', 'Diag', 'Table', 'Input', 'Details', 'Scan', 'Link', 'Linker']],
-  'loading URLs': ['fetch(', ['Hex', 'Diag', 'Table', 'Input', 'Details', 'Scan', 'Link', 'Linker']],
-  'arrow keys': ['Arrow', ['Hex', 'Diag', 'Table', 'Input', 'Details', 'Scan', 'Link']],
-  'a tooltip': ['showPopover', ['Hex', 'Scan']],
-  'saving a file': ['createObjectURL', ['Hex', 'Table', 'Scan']],
+  'links': ['cbor-select', ['Hex', 'Diag', 'Table', 'Edit', 'Input', 'Details', 'Scan', 'Link', 'Linker']],
+  'names of tags': ['COSE_', ['Hex', 'Diag', 'Table', 'Edit', 'Input', 'Details', 'Scan', 'Link', 'Linker']],
+  'loading URLs': ['fetch(', ['Hex', 'Diag', 'Table', 'Edit', 'Input', 'Details', 'Scan', 'Link', 'Linker']],
+  'arrow keys': ['Arrow', ['Hex', 'Diag', 'Table', 'Edit', 'Input', 'Details', 'Scan', 'Link']],
+  'a tooltip': ['showPopover', ['Hex', 'Edit', 'Scan']],
+  'saving a file': ['createObjectURL', ['Hex', 'Table', 'Edit', 'Scan']],
   'samples': ['"samples"', ['Input', 'Scan']],
-  'following link:': ['.querySelectorAll(', ['Hex', 'Diag', 'Table', 'Input', 'Details', 'Scan', 'Link', 'Linker', 'find_near']],
-  'encoding': ['TextEncoder', []],
+  'following link:': ['.querySelectorAll(', ['Hex', 'Diag', 'Table', 'Edit', 'Input', 'Details', 'Scan', 'Link', 'Linker', 'find_near']],
+  'encoding': ['TextEncoder', ['Edit']],
+  'reading values': ['surrogate', ['Edit']],
   'defining tags': ['customElements.define(', ['elements_with']],
 }
 export const elements = {
@@ -392,7 +393,7 @@ export const elements = {
   },
   async 'every module is exported, and only define.js has side effects'() {
     const { exports, sideEffects, dependencies, peerDependencies } = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'))
-    const inner = ['bytes_text', 'core', 'linked', 'save', 'scan_rows'], names = files.filter(f => f.startsWith('elements/'))
+    const inner = ['bytes_text', 'core', 'edit_ops', 'linked', 'save', 'scan_rows'], names = files.filter(f => f.startsWith('elements/'))
     assert.equal(names.join(), [...Object.values(MODULE_OF), 'define', ...inner].map(name => `elements/${name}.js`).sort().join())
     for (const name of names) assert.equal(exports[`./${name}`]?.default, inner.includes(name.slice(9, -3)) ? undefined : `./src/${name}`)
     assert.equal(sideEffects.join(), './src/elements/define.js')

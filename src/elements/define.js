@@ -17,6 +17,7 @@ const ELEMENTS = {
   diag: async () => (await import('./diag.js')).Diag,
   hex: async () => (await import('./hex.js')).Hex,
   table: async () => (await import('./table.js')).Table,
+  edit: async () => (await import('./edit.js')).Edit,
   input: async () => (await import('./input.js')).Input,
   details: async () => (await import('./details.js')).Details,
   scan: async () => (await import('./scan.js')).Scan,

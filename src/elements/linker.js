@@ -62,8 +62,8 @@ class Group {
     this.failed = undefined
     /** @type {AbortController | undefined} */
     this._loading = undefined
-    /** The address of the page that it was read from, if it was. @type {string | undefined} */
-    this._address = undefined
+    /** What the address of the page gave last, if it was read from that. @type {string | undefined} */
+    this._from = undefined
   }
 
   /** @type {(what: CBOR_Change, but?: Linker) => void} */
@@ -73,17 +73,23 @@ class Group {
    * Shows this in all, and then says so by `cbor-change`, but not while it loads.
    * @param {CBOR_Value} value
    * @param {Element | null} [by]   where someone gave it
+   * @param {CBOR_Place | null} [place]   what is selected next
    */
-  set({u8, error='', text, busy=false, spec}, by) {
+  set({u8, error='', text, busy=false, spec}, by, place = null) {
     this._loading?.abort()
     if (by) _times.set(this.el, ++_clock)
     if (!u8?.length) u8 = undefined // no bytes are no CBOR: there is nothing yet
-    let old = this.value
+    let old = this.value, link = place && by && _by_element.get(by) || null
     this.value = {u8, error, text, busy, spec}
-    if (u8 === old.u8 && error === (old.error ?? '') && text === old.text && busy === !!old.busy) return
+    if (u8 === old.u8 && error === (old.error ?? '') && text === old.text && busy === !!old.busy) {
+      if (place) this.point('selection', place, link)
+      return
+    }
     this.rows = new ScanRows(u8 ?? new Uint8Array(0))
-    this.at = {selection: null, hover: null}
-    this.by = this.over = null
+    if (place) this.read_to(place.i0)
+    this.at = {selection: place, hover: null}
+    this.by = link
+    this.over = null
     this.tell('bytes')
     if (this.links.size && !busy) this.fire('cbor-change', {cbor: u8, error}, by)
   }
@@ -126,12 +132,9 @@ class Group {
     let from = spec = spec.trim(), from_address = is_address && ('#' === spec || '?' === spec[0])
     if (from_address) {
       _watch_address()
-      this._address = location.href
-      if ('#' === spec) {
-        from = location.hash.slice(1)
-        if (from && document.getElementById(from)) return // a place on the page
-        try { from = decodeURIComponent(from) } catch {} // then it is bad text, and shown as such
-      } else from = new URLSearchParams(location.search).get(spec.slice(1))?.replaceAll(' ', '+') ?? '' // as base64 has +
+      let text = _in_address(spec)
+      if (undefined === text) return
+      from = this._from = text
     }
 
     if (/^(url|data|blob):/i.test(from)) {
@@ -287,17 +290,26 @@ function _find_later() {
   })
 }
 
-/** @param {Element} el */
-const _is_address = el => /^\s*(#\s*$|\?)/.test(el.getAttribute('data-cbor') ?? '')
+/** What `#` or `?name` stands for now, or undefined if that is a place on the page. @type {(spec: string) => string | undefined} */
+function _in_address(spec) {
+  if ('#' !== spec) return new URLSearchParams(location.search).get(spec.slice(1))?.replaceAll(' ', '+') ?? '' // as base64 has +
+  let text = location.hash.slice(1)
+  if (text && document.getElementById(text)) return
+  try { return decodeURIComponent(text) }
+  catch { return text } // bad text, and shown as such
+}
+
+/** Reads the address again if it gives other text than last time: else what was done to the CBOR since then stays. @param {Group} group */
+function _reload(group) {
+  let spec = group.el.getAttribute('data-cbor')?.trim() ?? ''
+  if (/^(#$|\?)/.test(spec) && _in_address(spec) !== group._from) group.load()
+}
 
 let _watches_address = false
 function _watch_address() {
   if (_watches_address) return
   _watches_address = true
-  let reload = () => {
-    for (let group of new Set([..._links].map(link => link._group))) if (_is_address(group.el)) group.load()
-  }
-  addEventListener('popstate', reload) // also when only what is after the # changes
+  addEventListener('popstate', () => new Set([..._links].map(link => link._group)).forEach(_reload)) // also when only what is after the # changes
 }
 
 
@@ -373,7 +385,7 @@ export class Linker {
       let old = this._joined
       this._joined = group
       old?.leave(this)
-      if (!group.links.size && _is_address(group.el) && group._address !== location.href) group.load() // that changed while nobody was here
+      if (!group.links.size) _reload(group) // that changed while nobody was here
       group.links.add(this)
       is_new = true
     }
@@ -422,8 +434,13 @@ export class Linker {
   /** Whether it is loading. */
   get busy() { return !!this._group.value.busy }
 
-  /** Changes the CBOR for all that show it, as someone did here. @param {CBOR_Value} value */
-  give(value) { this._group.set(value, this.el) }
+  /**
+   * Changes the CBOR for all that show it, as someone did here. Then nothing is selected, or what is at `place`, which fires no
+   * `cbor-select`.
+   * @param {CBOR_Value} value
+   * @param {CBOR_Place | null} [place]
+   */
+  give(value, place) { this._group.set(value, this.el, place) }
 
   /** @type {(what: 'selection' | 'hover') => CBOR_Entry | null} */
   _entry(what) {

@@ -2,7 +2,7 @@
 // and texts about it. Needs no browser.
 import { _safe, I } from '../codec_common.js'
 import { scan, cbor_explain, r_any_std } from '../decoder_core.js'
-import { hex_of, hex2, offset, plural } from './bytes_text.js'
+import { bytes_of_text, hex_of, hex2, offset, plural } from './bytes_text.js'
 
 /** @import { CBOR_ScanEvent, CBOR_Error } from '../decoder_core.js' */
 /** @import { CBOR_TagTable } from '../decode_diag.js' */
@@ -161,6 +161,56 @@ function _show({kind, v}, max) {
   return Object.is(v, -0) ? '-0' : String(v)
 }
 
+/** A message to show, as this is what someone typed. @type {(why: string) => never} */
+const _bad_text = why => { throw new SyntaxError(why) }
+
+/**
+ * The same as text that `read_value` reads back as the same kind: a float keeps its `.0`.
+ * @param {ScanRow} row   with a value, so not one with others inside
+ */
+export function write_value(row) {
+  let s = _show(row, Infinity)
+  return 'float' === row.kind && /^-?\d+$/.test(s) ? s + '.0' : s
+}
+
+/**
+ * A value as `_show` writes it, or an empty array or map.
+ * @param {string} text
+ * @returns {{kind: string, v?: any}}
+ * @throws {SyntaxError} with a message to show
+ */
+export function read_value(text) {
+  if (/^-?\d+$/.test(text) && '-0' !== text) {
+    let v = BigInt(text)
+    if (v >= 2n**64n || v < -(2n**64n)) _bad_text('An integer has 64 bits at most')
+    return {kind: v < 0n ? 'nint' : 'uint', v}
+  }
+  if (/^-?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$|^NaN$|^-?Infinity$/.test(text)) {
+    let v = Number(text)
+    if (/\d/.test(text) && !Number.isFinite(v) || !v && /^[^eE]*[1-9]/.test(text)) _bad_text('Too large or too small for a float')
+    return {kind: 'float', v}
+  }
+  if (/^\[\s*\]$/.test(text)) return {kind: 'array'}
+  if (/^\{\s*\}$/.test(text)) return {kind: 'map'}
+  let at = ['false', 'true', 'null', 'undefined'].indexOf(text)
+  if (at >= 0) return {kind: 'literal', v: [false, true, null, undefined][at]}
+  let [, simple, hex] = /^(?:simple\((\d+)\)|h'([^']*)')$/.exec(text) ?? []
+  if (simple) {
+    let n = Number(simple)
+    if (n > 255 || n > 23 && n < 32) _bad_text('A simple value is 0 to 23, or 32 to 255')
+    return {kind: 'simple', v: {simple: n}}
+  }
+  if (undefined !== hex) return {kind: 'bytes', v: bytes_of_text(hex, 'hex')}
+  if ('"' === text[0]) {
+    let v
+    try { v = JSON.parse(text) }
+    catch { _bad_text('Not text in "quotes", with \\ before any " or \\ in it') }
+    if (!v.isWellFormed()) _bad_text('Half of a surrogate pair is no character')
+    return {kind: 'text', v}
+  }
+  return _bad_text('Not a value, such as 12, 2.0, "text", h\'01ff\', true, null, [] or {}')
+}
+
 /** As iter_diag does. @type {(tags: any, n: number | bigint) => string | undefined} */
 const _about = (tags, n) => 'function' === typeof tags?.get ? tags.get(n) : tags?.[`${n}`]
 
@@ -173,7 +223,7 @@ const _about = (tags, n) => 'function' === typeof tags?.get ? tags.get(n) : tags
 export function describe(row, max, tags) {
   let {kind, z, n, start} = row
   if (row.why) return row.why
-  if (start) return `end of ${kind}${'tag' === kind ? '' : `, ${_items_in(start)}`}${_is_string(row) ? `: ${_show(row, max)}` : ''}`
+  if (start) return `end of ${start.parent ? '' : `${start.role || 'item 1'}: `}${kind}${'tag' === kind ? '' : `, ${_items_in(start)}`}${_is_string(row) ? `: ${_show(row, max)}` : ''}`
   if (!z) return _show(row, max)
   if ('tag' !== kind) return `${kind}(${n ?? '_'})`
   let about = _about(tags, /** @type {number | bigint} */ (n))

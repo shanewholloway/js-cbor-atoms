@@ -6,6 +6,7 @@ import { diag, diag_tags } from '../src/decode_diag.js'
 import { Details } from '../src/elements/details.js'
 import { Diag } from '../src/elements/diag.js'
 import { DiagCore } from '../src/elements/diag_core.js'
+import { Edit } from '../src/elements/edit.js'
 import { Hex } from '../src/elements/hex.js'
 import { HexCore } from '../src/elements/hex_core.js'
 import { Input } from '../src/elements/input.js'
@@ -18,13 +19,13 @@ import { Table } from '../src/elements/table.js'
 import { TableCore } from '../src/elements/table_core.js'
 import { elements_with } from '../src/elements/with.js'
 
-const defined_by_import = Object.entries({ Details, Diag, DiagCore, Hex, HexCore, Input, InputCore, Link, Scan, Table, TableCore }).flatMap(([name, cls]) => customElements.getName(cls) ? name : [])
-for (const [tag, cls] of Object.entries({ 'cbor-details': Details, 'cbor-diag': Diag, 'cbor-hex': Hex, 'cbor-input': Input, 'cbor-link': Link, 'cbor-table': Table, 'cbor-scan': Scan }))
+const defined_by_import = Object.entries({ Details, Diag, DiagCore, Edit, Hex, HexCore, Input, InputCore, Link, Scan, Table, TableCore }).flatMap(([name, cls]) => customElements.getName(cls) ? name : [])
+for (const [tag, cls] of Object.entries({ 'cbor-details': Details, 'cbor-diag': Diag, 'cbor-edit': Edit, 'cbor-hex': Hex, 'cbor-input': Input, 'cbor-link': Link, 'cbor-table': Table, 'cbor-scan': Scan }))
   customElements.define(tag, cls)
 const CORES = { 'core-diag': DiagCore, 'core-hex': HexCore, 'core-input': InputCore, 'core-table': TableCore }
 for (const [tag, cls] of Object.entries(CORES)) customElements.define(tag, cls)
 
-const TAGS = ['cbor-details', 'cbor-diag', 'cbor-hex', 'cbor-input', 'cbor-scan', 'cbor-table']
+const TAGS = ['cbor-details', 'cbor-diag', 'cbor-edit', 'cbor-hex', 'cbor-input', 'cbor-scan', 'cbor-table']
 const VIEWS = TAGS.filter(tag => 'cbor-input' !== tag)
 const stage = document.getElementById('stage')
 const tick = ms => new Promise(ok => setTimeout(ok, ms))
@@ -340,7 +341,7 @@ export const cbor_details = {
   },
   async 'shows what a break ends, and an error'() {
     const el = await put('<cbor-details data-cbor="9f01ff" at="2"></cbor-details>')
-    assert.ok(details(el).endsWith('end of array, 1 item'), details(el))
+    assert.ok(details(el).endsWith('end of item 1: array, 1 item'), details(el))
     await set(el, { cbor: '821c05', at: 1 })
     assert.ok(/Error.*$/.test(details(el)), details(el))
     await set(el, { at: 2 })
@@ -508,8 +509,8 @@ export const cbor_table = {
     el.addEventListener('cbor-select', ({ detail: { entry: { i0, i1, i_end, end, text } } }) => seen.push([i0, i1, i_end, end, text].join()))
     $$(el, 'tbody tr')[2].click(); await el.updateComplete
     $$(el, 'tbody tr').at(-1).click(); await el.updateComplete
-    assert.equal(seen.join(' '), '2,3,5,,map(1) 0,6,,true,end of array, 2 items')
-    assert.ok(/end of array/.test(selected(el).textContent))
+    assert.equal(seen.join(' '), '2,3,5,,map(1) 0,6,,true,end of item 1: array, 2 items')
+    assert.ok(/end of item 1: array/.test(selected(el).textContent))
   },
   async 'selects the error where CBOR is cut off, which has no byte'() {
     stage.innerHTML = '<div data-cbor="8201"><cbor-table></cbor-table><cbor-hex></cbor-hex><cbor-diag></cbor-diag><cbor-details></cbor-details></div>'
@@ -594,11 +595,548 @@ export const cbor_table = {
     assert.ok(/array\(1\)/.test(selected(el).textContent))
   },
 }
+
+/** `<cbor-edit>` in a group with `<cbor-hex>`, and what it fires. */
+async function editor(hex, attrs = '') {
+  await put(`<div data-cbor="${hex}"><cbor-hex></cbor-hex><cbor-edit ${attrs}></cbor-edit></div>`)
+  await settle()
+  const el = find('cbor-edit'), seen = []
+  for (const name of ['cbor-change', 'cbor-select']) stage.firstElementChild.addEventListener(name, ({ detail: { by, cbor, entry } }) => seen.push(`${name.slice(5)} ${cbor?.toHex() ?? entry?.text ?? ''} ${by?.localName}`))
+  const field = () => $(el, '.field')
+  return { el, seen, field, status: () => $(el, '[role=status]').textContent, note: () => $(el, 'tr .note')?.textContent, far: () => $(el, '#far').textContent,
+    /** The focus goes to `to`. A browser whose window has no focus says nothing of that. */
+    async leave(to) {
+      const z = field()
+      to.focus()
+      if (!document.hasFocus()) z.dispatchEvent(new FocusEvent('blur', { relatedTarget: to }))
+      await settle()
+    },
+    /** The index of the selected row. */
+    at: () => $$(el, 'tbody tr').indexOf(selected(el)),
+    has_focus: () => !!selected(el) && el.shadowRoot.activeElement === selected(el),
+    async select(n) { $$(el, 'tbody tr')[n].click(); await settle(); seen.length = 0 },
+    async key(name, more) { (el.shadowRoot.activeElement ?? selected(el)).dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true, composed: true, ...more })); await settle() },
+    async type(text) { field().value = text; field().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); await settle() },
+    async press(name) { [...$$(el, 'button')].find(z => name === z.ariaLabel).click(); await settle() } }
+}
+export const cbor_edit = {
+  async 'Enter, F2 and a double click open a field with the value, and Enter changes it for all'() {
+    const { el, seen, field, at, select, key, type, has_focus, status } = await editor('82187b616105'.slice(0, 10))
+    await select(1)
+    for (const open of [() => key('Enter'), () => key('F2'), async () => { selected(el).dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); await settle() }]) {
+      await open()
+      assert.equal(`${field().value} ${el.shadowRoot.activeElement === field()} ${field().selectionEnd}`, '123 true 3')
+      await key('Escape')
+      assert.ok(!field() && has_focus())
+    }
+    await key('Enter'); await type('"b"')
+    assert.equal(hex_of(el) + hex_of(find('cbor-hex')), '8261626161'.repeat(2))
+    assert.equal(seen.join(), 'change 8261626161 cbor-edit', 'and no cbor-select')
+    assert.ok(!field() && has_focus() && 1 === at())
+    assert.equal(find('cbor-hex').selection.text, '"b"')
+    assert.equal(status(), 'Changed $[0]')
+  },
+  async 'text that is not changed leaves the bytes, and fires nothing'() {
+    const { el, seen, field, select, key, type, has_focus } = await editor('831805fb40000000000000006100')
+    for (const [n, text] of [[1, '5'], [2, '2.0'], [3, '"\\u0000"'], [0, 'hex: 83 18 05 fb 40 00 00 00 00 00 00 00 61 00']]) {
+      await select(n); await key('Enter')
+      assert.equal(field().value, text)
+      await type(text)
+      assert.ok(!field() && has_focus())
+    }
+    assert.equal(`${hex_of(el)} ${seen}`, '831805fb40000000000000006100 ')
+  },
+  async 'bad text says why, and Escape gives it up'() {
+    const { el, seen, field, select, key, type } = await editor('8101')
+    await select(1); await key('Enter'); await type('abc')
+    const why = $(el, '#why')
+    assert.equal(`${field().ariaInvalid} ${field().getAttribute('aria-describedby')} ${why.role}`, 'true why alert')
+    assert.ok(/^Not a value/.test(why.textContent) && el.shadowRoot.activeElement === field())
+    assert.equal(field().ariaLabel, 'Value of $[0]')
+    await key('Escape')
+    assert.equal(`${field()} ${hex_of(el)} ${seen}`, 'null 8101 ')
+  },
+  async 'leaving the field makes the change, and keeps what was clicked'() {
+    const { el, seen, field, at, select, key, has_focus, leave } = await editor('8301820203' + '04')
+    await select(1); await key('Enter')
+    field().value = '"abc"'
+    const tr = $$(el, 'tbody tr')[6]
+    tr.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); await leave(tr) // the click itself is lost
+    assert.equal(hex_of(el), '8363616263820203' + '04')
+    assert.ok(6 === at() && has_focus(), `${at()}`)
+    assert.equal(seen.join(), 'change 836361626382020304 cbor-edit,select 4 cbor-edit')
+    await select(6); await key('Enter'); field().value = 'zz'
+    await leave($(el, '#edit button'))
+    assert.ok(/^Not a value/.test($(el, '#why').textContent) && 'zz' === field().value)
+    await select(1)
+    assert.ok(field() && $(el, '.tools').checkVisibility(), 'it waits, as another row is selected')
+    await key('Enter')
+    assert.equal(field().value, '"abc"')
+  },
+  async 'keys in the field are not for the table'() {
+    const { el, field, at, select, key } = await editor('820102')
+    await select(1); await key('Enter')
+    for (const name of ['ArrowDown', 'ArrowLeft', 'Delete', 'Backspace', 'Insert', 'F2']) await key(name)
+    await key('z', { ctrlKey: true })
+    const ev = new KeyboardEvent('keydown', { key: 'Delete', bubbles: true, cancelable: true })
+    field().dispatchEvent(ev)
+    assert.ok(!ev.defaultPrevented)
+    field().click(); await settle()
+    assert.ok(el.shadowRoot.activeElement === field())
+    assert.equal(`${at()} ${hex_of(el)}`, '1 820102')
+  },
+  async 'Insert adds and opens the field, and Delete and Backspace delete'() {
+    const { el, field, at, select, key, type, has_focus, seen } = await editor('82a1616101f5')
+    await select(1); await key('Insert')
+    assert.equal(`${hex_of(el)} ${field().value} ${field().ariaLabel}`, '82a260f6616101f5 "" Key of $[0].key(0)')
+    await type('"a"')
+    assert.equal(`${hex_of(el)} ${$(el, '.note').textContent}`, '82a26161f6616101f5 same key as at 0005')
+    await key('Delete')
+    assert.equal(hex_of(el), '82a1616101f5')
+    assert.ok(has_focus() && 2 === at())
+    assert.equal(seen.length, 3)
+    await select(5); await key('Insert'); await key('Escape')
+    assert.equal(hex_of(el), '83a1616101f5f6')
+    await key('Backspace')
+    assert.equal(hex_of(el), '82a1616101f5')
+  },
+  async 'undo and redo, by keys, buttons and methods, and what is selected with them'() {
+    const { el, at, select, key, type, press, has_focus, seen } = await editor('820102'), off = () => $$(el, '#edit button').slice(0, 2).map(z => z.ariaDisabled).join()
+    assert.equal(off(), 'true,true')
+    el.undo(); el.redo()
+    assert.equal(hex_of(el), '820102')
+    await select(1); await key('Enter'); await type('7'); await key('ArrowDown'); await key('Delete')
+    assert.equal(`${hex_of(el)} ${off()}`, '8107 ,true')
+    await key('z', { ctrlKey: true })
+    assert.equal(`${hex_of(el)} ${at()} ${has_focus()} ${off()}`, '820702 2 true ,')
+    await key('Z', { metaKey: true })
+    assert.equal(`${hex_of(el)} ${at()} ${has_focus()}`, '820102 1 true')
+    await key('y', { ctrlKey: true }); await key('Z', { ctrlKey: true, shiftKey: true })
+    assert.equal(hex_of(el), '8107')
+    await press('Undo'); el.undo()
+    assert.equal(hex_of(el), '820102')
+    seen.length = 0
+    el.redo()
+    assert.equal(seen.join(), 'change 820702 cbor-edit')
+    await settle(); await select(2); await key('Enter'); await type('8')
+    assert.equal(off(), ',true', 'another change, so no redo')
+  },
+  async 'CBOR from elsewhere clears that, and a move in the page does not'() {
+    const { el, select, key, type } = await editor('820102')
+    await select(1); await key('Enter'); await type('7')
+    stage.firstElementChild.append(el); await settle()
+    el.undo()
+    assert.equal(hex_of(el), '820102')
+    el.redo(); find('cbor-hex').cbor = '8203' + '04'; el.undo()
+    assert.equal(hex_of(el), '820304')
+    await settle(); await select(1); await key('Enter'); await type('7')
+    stage.firstElementChild.addEventListener('cbor-change', () => { el.cbor = '05' }, { once: true })
+    await key('Delete'); el.undo()
+    assert.equal(hex_of(el), '05', 'set by who hears of the change')
+  },
+  async 'two share the CBOR, and each has its own history'() {
+    const box = await put('<div data-cbor="8101"><cbor-edit></cbor-edit><cbor-edit></cbor-edit></div>'), [a, b] = box.children
+    await settle()
+    for (const [el, text] of [[a, '2'], [b, '3']]) { el.selection = { i0: 1 }; await settle(); key(selected(el), 'Enter'); await settle(); $(el, '.field').value = text; key($(el, '.field'), 'Enter'); await settle() }
+    a.undo()
+    assert.equal(hex_of(a), '8103')
+    b.undo()
+    assert.equal(hex_of(a), '8102')
+  },
+  async 'a row stands for an empty document, and adds the first item'() {
+    for (const attrs of ['', 'hide-ends', 'only="value"', 'hide-value']) {
+      const { el, field, key, type, press, has_focus, seen } = await editor('', attrs)
+      const row = () => $(el, '#empty'), is_focused = () => !!row() && el.shadowRoot.activeElement === row()
+      assert.ok(row().checkVisibility() && /empty document/.test(row().textContent) && !$(el, '[part=bar]').checkVisibility() && $(el, 'thead').checkVisibility() && !$(el, '[part=none]').checkVisibility())
+      row().focus()
+      for (const name of ['Enter', 'F2', 'Delete', 'Backspace', 'ArrowDown', 'ArrowUp', 'ArrowLeft']) await key(name)
+      row().click(); row().dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); await settle()
+      assert.ok(is_focused() && !field() && !el.selection && !seen.length)
+      await key('Insert')
+      assert.equal(`${hex_of(el)} ${field().value} ${row()}`, 'f6 null null')
+      await type('{}'); await key('Delete')
+      assert.ok(undefined === el.cbor && is_focused())
+      await key('z', { ctrlKey: true })
+      assert.ok('a0' === hex_of(el) && has_focus() && !row())
+      el.undo(); el.undo(); await settle(); await press('Add')
+      assert.equal(`${hex_of(el)} ${field().value}`, 'f6 null')
+    }
+  },
+  async 'what is loading or can\'t be read is no empty document'() {
+    const { el } = await editor('zz')
+    assert.ok(!$(el, '#empty') && $(el, '.error').checkVisibility())
+    el.cbor = 'data:,%01'; await el.updateComplete
+    assert.ok(!$(el, '#empty') && 'Loading…' === $(el, '[part=none]').textContent)
+    await loaded(el); await settle()
+    assert.ok(!$(el, '#empty') && '01' === hex_of(el))
+    el.cbor = null; await settle()
+    assert.ok($(el, '#empty'))
+    el.tags = null; await settle()
+    assert.equal($$(el, '#empty').length, 1)
+    assert.ok(!$(await put('<cbor-table></cbor-table>'), 'thead').checkVisibility(), 'only here')
+  },
+  async 'undo, redo and help are in the header, with names, also where the value is hidden'() {
+    for (const attrs of ['', 'hide="value"', 'style="width: 300px"']) {
+      const { el } = await editor('82' + '0102', attrs), box = $(el, 'thead').getBoundingClientRect(), all = $$(el, '#edit button')
+      assert.equal(all.map(z => `${z.textContent} ${z.ariaLabel} ${z.title}`).join(), '↶ Undo Undo: Ctrl+Z,↷ Redo Redo: Ctrl+Shift+Z,? Help ')
+      for (const z of all) { const at = z.getBoundingClientRect(); assert.ok(at.top >= box.top && at.bottom <= box.bottom && at.right <= el.getBoundingClientRect().right) }
+      assert.ok(!$(el, '#keys').checkVisibility() && /Insert: add below/.test($(el, '#keys').textContent))
+      assert.equal($(el, 'table').getAttribute('aria-describedby'), 'keys')
+    }
+  },
+  async 'tag(1) puts an array in a tag, and an empty field takes that away'() {
+    const { el, field, select, key, type, at, has_focus } = await editor('82820102' + '03')
+    await select(1); await key('Enter'); await type('tag(1)')
+    assert.equal(hex_of(el), '82c182010203')
+    await key('Enter')
+    assert.equal(field().value, 'tag(1)')
+    await type('')
+    assert.ok('8282010203' === hex_of(el) && 1 === at() && has_focus())
+    el.undo(); el.undo()
+    assert.equal(hex_of(el), '8282010203')
+    await settle(); await select(2); await key('Enter'); await type('')
+    assert.ok(/^Not a value/.test($(el, '#why').textContent))
+  },
+  async 'a reason is beside the value, and goes with the selection, or is below where that is hidden'() {
+    for (const attrs of ['', 'hide-value']) {
+      const { el, select, key, note, far, status } = await editor('82c10102', attrs), why = 'A tag can\'t be without content: delete the tag'
+      await select(2); await key('Delete')
+      assert.equal([attrs ? far() : note(), attrs ? note() : far(), status()].join('|'), [why, '', why].join('|'))
+      await key('F2')
+      assert.equal(far(), '', 'nor with a field')
+      await key('Escape'); await key('Delete'); await key('ArrowDown')
+      assert.equal(note() + far(), '')
+      assert.ok(!$(el, '[role=status]').checkVisibility({ visibilityProperty: true }) || $(el, '[role=status]').offsetWidth <= 1)
+    }
+    const { el, key, note } = await editor('1c')
+    $$(el, 'tbody tr')[0].focus(); await key('Delete')
+    assert.ok(/^Only raw:/.test(note()), 'also where the row was not selected yet')
+  },
+  async 'the selected row has buttons, which are off where nothing can be done'() {
+    const { el, field, select, press, seen } = await editor('82c10142'), off = () => [...$(el, '.tools').children].map(z => 'true' === z.ariaDisabled ? 1 : 0).join('')
+    for (const [n, expected] of [[0, '011'], [1, '011'], [2, '011'], [3, '111'], [4, '011']]) { await select(n); assert.equal(off(), expected, `${n}`) }
+    assert.equal($$(el, '.tools').length, 1)
+    await press('Add')
+    assert.ok(/after an error/.test($(el, '.note').textContent))
+    await press('Edit')
+    assert.equal(field().value, 'raw: 42')
+    assert.equal(seen.length, 0)
+    el.cbor = '8101'; await settle(); await select(1); await press('Add')
+    assert.equal(`${hex_of(el)} ${field().value}`, '8201f6 null')
+    await select(1); await press('Delete')
+    assert.equal(hex_of(el), '81f6')
+  },
+  async 'raw: repairs what is cut off, and breaks what is not'() {
+    const { el, field, key, type, select } = await editor('8201')
+    await select(2); await key('Enter')
+    assert.equal(field().value, 'raw: ')
+    await type('raw: 02')
+    assert.equal(hex_of(el), '820102')
+    await select(0); await key('Enter'); await type('raw: 83')
+    assert.ok(/truncated/.test($$(el, 'tbody tr').at(-1).textContent))
+    el.cbor = '01'; await settle(); await select(0); await key('Enter'); await type('raw:')
+    assert.equal(el.cbor, undefined)
+  },
+  async 'works with any column hidden, and where ends are'() {
+    const { el, field, key, select, type } = await editor('81820102', 'only="offset" hide-ends')
+    await select(1); await key('Insert')
+    assert.ok(field().checkVisibility() && field().offsetWidth > 50)
+    await type('5')
+    assert.equal(hex_of(el), '8183050102')
+  },
+  async 'reads on to find the end, and keeps the rows that are shown'() {
+    const { el, key, select, field, far, has_focus, type } = await editor('')
+    el.cbor = dense(5000); await settle()
+    $$(el, 'button').at(-1).click(); await settle()
+    assert.equal($$(el, 'tbody tr').length, 4000)
+    await select(3499); await key('Enter')
+    await type('[]')
+    assert.ok(4000 === $$(el, 'tbody tr').length && has_focus())
+    await key('Delete')
+    assert.equal(el.cbor.subarray(0, 5).toHex(), '9a00001387')
+    await select(0); await key('Insert')
+    assert.ok('null' === field().value && 0xf6 === el.cbor[5], 'at the beginning')
+    const u8 = new Uint8Array(20006)
+    u8.set([0xc1, ...dense(20000).subarray(0, 5)])
+    el.cbor = u8; await settle(); await select(0); await key('Insert')
+    assert.ok(!field() && /further down/.test(far()))
+    assert.equal(el.cbor.at(-1), 0xf6)
+    await select(2)
+    assert.equal(far(), '')
+  },
+  async 'its buttons are seen also where the table is wider than the page'() {
+    const { el, select } = await editor('81781e' + '61'.repeat(30))
+    el.style.width = '320px'; await select(1)
+    const at = $(el, '.tools').getBoundingClientRect(), box = el.getBoundingClientRect(), tr = selected(el).getBoundingClientRect()
+    assert.ok(at.right <= box.right && at.left > box.left && at.top >= tr.top - 2 && at.bottom <= tr.bottom + 2, `${at.left} ${at.right} ${at.top} ${tr.top} ${at.bottom} ${tr.bottom}`)
+  },
+}
+export const cbor_edit_late = {
+  async 'undo and redo do nothing to CBOR that came just before, or of another group'() {
+    const ready = async () => { const z = await editor('820102'); await z.select(1); await z.key('Enter'); await z.type('7'); return z }
+    for (const act of ['undo', 'redo']) for (const come of [
+      (el, hex) => stage.firstElementChild.setAttribute('data-cbor', hex),
+      (el, hex) => { find('cbor-hex').cbor = hex },
+      (el, hex) => { el.remove(); find('cbor-hex').cbor = hex },
+      (el, hex) => { const box = document.createElement('div'); box.dataset.cbor = hex; el.remove(); box.append(el) },
+    ]) {
+      const { el, seen } = await ready()
+      if ('redo' === act) { el.undo(); await settle() }
+      seen.length = 0
+      come(el, '8568656c6c6f01020304')
+      el[act](); await settle()
+      assert.equal(hex_of(el), el.parentElement ? '8568656c6c6f01020304' : '', `${act} ${come}`) // alone, it has nothing
+      assert.ok(!seen.join().includes('cbor-edit'))
+      el[act](); stage.append(el.parentElement ?? el); await settle(); el[act]()
+      assert.ok(!hex_of(el).startsWith('8501'))
+    }
+  },
+  async 'a field is not for CBOR that came just before'() {
+    for (const come of [el => { el.cbor = '846568656c6c6f0a0b0c' }, el => { el.cbor = '846568656c6c6f0a0b0c'; el.selection = { i0: 8 } },
+      () => { stage.firstElementChild.dataset.cbor = '846568656c6c6f0a0b0c' }]) for (const by of ['leaving', 'Enter', 'Escape']) {
+      const { el, field, select, key } = await editor('820102'), errors = [], on_error = ev => errors.push(ev.message)
+      addEventListener('error', on_error)
+      await select(2); await key('Enter')
+      const input = field()
+      input.value = '77'
+      come(el)
+      if ('leaving' === by) { const to = $(el, '#edit button'); to.focus(); input.dispatchEvent(new FocusEvent('blur', { relatedTarget: to })) }
+      else input.dispatchEvent(new KeyboardEvent('keydown', { key: by, bubbles: true }))
+      await settle()
+      removeEventListener('error', on_error)
+      assert.equal(`${hex_of(el)} ${field()} ${errors}`, '846568656c6c6f0a0b0c null ', by)
+    }
+  },
+  async 'a field goes with its element, or what is around that, without a change'() {
+    for (const remove of [el => el.remove(), el => el.parentElement.remove(), () => { stage.innerHTML = '' }]) {
+      const { el, field, seen, select, key, type } = await editor('8201'), box = el.parentElement, hex = find('cbor-hex')
+      await select(2); await key('Enter'); await type('raw: 02'); await select(1); await key('Enter')
+      const input = field()
+      input.value = '77'
+      remove(el)
+      if (!document.hasFocus()) input.dispatchEvent(new FocusEvent('blur'))
+      await settle()
+      assert.equal(`${hex_of(hex)} ${seen} ${field()}`, '820102  null')
+      box.append(el); stage.append(box); await settle()
+      assert.equal(`${hex_of(el)} ${field()} ${$$(el, 'tbody tr').length} ${$$(el, '.editing').length}`, '820102 null 4 0')
+      el.undo()
+      assert.equal(hex_of(el), '8201', 'the history is still there')
+    }
+    const { el, field, select, key } = await editor('820102')
+    await select(1); await key('Enter')
+    field().value = '77'
+    stage.firstElementChild.prepend(el); await settle()
+    assert.equal(`${hex_of(el)} ${field()}`, '820102 null', 'also when it only moves')
+  },
+  async 'Shift+Tab out of a field leaves the focus on a row'() {
+    const { el, seen, field, at, select, key, leave, has_focus } = await editor('83010203')
+    await select(2); await key('Enter')
+    field().value = '77'
+    await leave(selected(el))
+    assert.equal(`${hex_of(el)} ${at()} ${has_focus()} ${seen}`, '8301184d03 2 true change 8301184d03 cbor-edit')
+    await key('Enter'); field().value = 'zz'; await leave($(el, '#edit button')); await select(3); field().focus(); field().value = '5' // with another one selected
+    await leave(selected(el))
+    assert.equal(`${hex_of(el)} ${at()} ${has_focus()} ${seen}`, '83010503 3 true change 83010503 cbor-edit')
+  },
+  async 'the focus also stays if it was not there yet, as when a person moves it'() {
+    const { el, field, at, select, key, has_focus } = await editor('83010203')
+    await select(2); await key('Enter')
+    const input = field(), leave = input.onblur
+    input.value = '77'; input.onblur = null; input.blur()
+    leave.call(input, new FocusEvent('blur', { relatedTarget: selected(el) })); await settle()
+    assert.equal(`${hex_of(el)} ${at()} ${has_focus()}`, '8301184d03 2 true')
+  },
+  async 'keys work from a button that refused'() {
+    const { el, at, select, key, type, has_focus, field } = await editor('82c10102')
+    const refused = async () => { await select(2); const z = $(el, '.tools').children[2]; z.focus(); z.click(); await settle(); assert.ok(/without content/.test($(el, '.note').textContent)); return z }
+    await select(4); await key('Enter'); await type('7')
+    await refused(); await key('z', { ctrlKey: true })
+    assert.equal(hex_of(el), '82c10102')
+    await refused(); await key('ArrowUp')
+    assert.ok(1 === at() && has_focus())
+    await refused(); await key('Enter')
+    assert.ok(!field(), 'Enter is for the button')
+    await key('F2')
+    assert.ok(field())
+  },
+  async 'the status is that of the CBOR that is there'() {
+    const { el, field, select, key, status } = await editor('820102')
+    stage.firstElementChild.addEventListener('cbor-change', () => { el.cbor = '8105' }, { once: true })
+    await select(1); await key('Insert')
+    assert.equal(`${hex_of(el)} ${status()} ${field()}`, '8105  null')
+  },
+  async 'keys act on the first row, which has the focus while none is selected'() {
+    for (const [name, hex, value] of [['Enter', '820102', 'hex: 82 01 02'], ['Insert', '83f60102', 'null']]) {
+      const { el, field, key, at } = await editor('820102')
+      $$(el, 'tbody tr')[0].focus(); await key(name)
+      assert.equal(`${hex_of(el)} ${field()?.value}`, `${hex} ${value}`)
+    }
+  },
+  async 'other tags wait for the field to close'() {
+    const { el, field, select, key, has_focus } = await editor('82c10102')
+    await select(2); await key('Enter')
+    field().value = '77'
+    el.tags = { 1: 'mine' }; await settle()
+    assert.ok('77' === field()?.value && el.shadowRoot.activeElement === field())
+    await key('Escape')
+    assert.ok(/tag\(1\) mine/.test($$(el, 'tbody tr')[1].textContent) && has_focus())
+  },
+  async 'a click on another row selects that, also where other tags waited'() {
+    const { el, field, at, select, key, leave, has_focus } = await editor('82c10102')
+    await select(2); await key('Enter')
+    el.tags = { 1: 'mine' }; await settle()
+    const tr = $$(el, 'tbody tr')[4]
+    tr.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); await leave(tr)
+    assert.ok(!field() && 4 === at() && has_focus() && /mine/.test($$(el, 'tbody tr')[1].textContent))
+  },
+  async 'the focus stays when other CBOR comes'() {
+    for (const [cbor, selector] of [['8105', 'tbody tr'], [null, '#empty']]) for (const with_field of [false, true]) {
+      const { el, select, key } = await editor('820102')
+      await select(1)
+      if (with_field) await key('Enter')
+      el.cbor = cbor; await settle()
+      assert.ok(el.shadowRoot.activeElement === $(el, selector), `${cbor} ${with_field}`)
+    }
+    const { el, select } = await editor('820102')
+    await select(1); el.selection = null; await settle()
+    assert.ok(el.shadowRoot.activeElement === $$(el, 'tbody tr')[1], 'and where it is, if only the selection goes')
+    el.shadowRoot.activeElement.blur(); el.cbor = '05'; await settle()
+    assert.equal(el.shadowRoot.activeElement, null)
+  },
+  async 'Enter that ends the input of a character, as for Japanese, is not for the field'() {
+    const { el, field, select, key } = await editor('8101')
+    await select(1); await key('Enter')
+    field().value = '"か"'
+    await key('Enter', { isComposing: true })
+    assert.ok(field() && '8101' === hex_of(el))
+    await key('Enter')
+    assert.equal(hex_of(el), '8163e3818b')
+  },
+  async 'a field stays when only the window loses the focus'() {
+    const { el, field, select, key } = await editor('8101')
+    await select(1); await key('Enter')
+    field().value = '77'
+    field().dispatchEvent(new FocusEvent('blur')); await settle() // it still has it, in its document
+    assert.ok('77' === field()?.value && '8101' === hex_of(el))
+  },
+  async 'Ctrl+Z in the field undoes only what was typed'() {
+    const { el, field, select, key, type } = await editor('820102')
+    await select(1); await key('Enter'); await type('7'); await select(2); await key('Enter')
+    field().value = '99'
+    for (const more of [{ ctrlKey: true }, { metaKey: true }]) {
+      const ev = new KeyboardEvent('keydown', { key: 'z', bubbles: true, cancelable: true, composed: true, ...more })
+      field().dispatchEvent(ev); await settle()
+      assert.ok(!ev.defaultPrevented && field() && '820702' === hex_of(el))
+    }
+  },
+  async 'a field opens on the row that was just selected, once that is shown'() {
+    const { el, field, select } = await editor('820102')
+    await select(1)
+    const tr = $$(el, 'tbody tr')[2]
+    tr.click(); tr.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); await settle()
+    assert.ok('2' === field()?.value && el.shadowRoot.activeElement === field())
+  },
+  async 'give selects a place at once, also far away, and for the same CBOR'() {
+    const box = await put('<div data-cbor=""><cbor-hex></cbor-hex><cbor-edit></cbor-edit></div>'), [hex, el] = box.children, seen = []
+    for (const name of ['cbor-select', 'cbor-change']) box.addEventListener(name, () => seen.push(name))
+    await settle()
+    const u8 = dense(3000)
+    let first
+    box.addEventListener('cbor-change', () => { first = el.selection?.i0 }, { once: true })
+    hex._link.give({ u8 }, { i0: 5006 })
+    assert.equal(`${first} ${el.selection?.i0}`, '5006 5006')
+    hex._link.give({ u8 }, { i0: 6 })
+    assert.equal(`${el.selection?.i0} ${seen}`, '6 cbor-change')
+  },
+  async 'to select a key reads no more'() {
+    const n = 30000, u8 = new Uint8Array(5 + 6*n), { el, select } = await editor('')
+    u8.set([0xba, n >>> 24, n >> 16, n >> 8, n])
+    for (let i = 0; i < n; i++) u8.set([0x1a, i >>> 24, i >> 16, i >> 8, i, 0], 5 + 6*i)
+    el.cbor = u8; await settle()
+    await select(1)
+    assert.ok(el._rows.rows.length < 20000, `${el._rows.rows.length}`)
+  },
+}
+/** The help of `<cbor-edit>`. What needs a pointer that moves is imitated. */
+export const cbor_edit_help = {
+  async 'a click keeps it open, until Escape or a pointer elsewhere'() {
+    const { el, key } = await editor('820102'), button = $(el, '#edit .help'), help = $(el, '#help'), is_open = () => help.matches(':popover-open')
+    assert.ok(!is_open())
+    for (const close of [
+      async () => { const ev = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true, composed: true }); document.body.dispatchEvent(ev); assert.ok(ev.defaultPrevented) },
+      async () => document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, composed: true })),
+      async () => $$(el, 'tbody tr')[1].dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, composed: true })),
+      async () => el.remove(),
+    ]) {
+      button.click(); button.click()
+      button.dispatchEvent(new PointerEvent('pointerleave')); help.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, composed: true }))
+      await tick(350)
+      assert.ok(is_open())
+      await close()
+      assert.ok(!is_open(), `${close}`)
+    }
+    const ev = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true, composed: true })
+    document.body.dispatchEvent(ev)
+    assert.ok(!ev.defaultPrevented, 'not its key any more')
+  },
+  async 'it shows while pointed at, also on itself'() {
+    const { el } = await editor('820102'), button = $(el, '#edit .help'), help = $(el, '#help'), is_open = () => help.matches(':popover-open')
+    const point = (z, type, more) => z.dispatchEvent(new PointerEvent(type, { pointerType: 'mouse', ...more }))
+    point(button, 'pointermove', { pointerType: 'touch' }); point(button, 'pointerenter'); await tick(250)
+    assert.ok(!is_open())
+    point(button, 'pointermove'); await tick(250)
+    assert.ok(is_open())
+    point(button, 'pointerleave'); point(help, 'pointerenter'); await tick(400)
+    assert.ok(is_open())
+    point(help, 'pointerleave'); await tick(400)
+    assert.ok(!is_open())
+    point(button, 'pointermove'); point(button, 'pointerleave'); await tick(400)
+    assert.ok(!is_open(), 'not when only passed')
+  },
+  async 'from a field, which stays as it is, and keeps the focus'() {
+    const { el, field, select, key, seen } = await editor('820102'), help = $(el, '#help'), is_open = () => help.matches(':popover-open')
+    await select(1); await key('Enter')
+    const input = field(), button = $(el, '.entry .help')
+    input.value = '77'
+    const down = new MouseEvent('mousedown', { bubbles: true, cancelable: true })
+    button.dispatchEvent(down); button.click(); await settle()
+    assert.ok(down.defaultPrevented && is_open() && el.shadowRoot.activeElement === input)
+    button.focus(); input.dispatchEvent(new FocusEvent('blur', { relatedTarget: button })); await settle()
+    for (const name of ['Delete', 'Insert', 'ArrowDown']) await key(name)
+    assert.ok(field() === input && '77' === input.value && '820102' === hex_of(el), 'keys there are not for the table')
+    await key('Escape')
+    assert.ok(!is_open() && field() === input && el.shadowRoot.activeElement === input)
+    button.click(); await key('Enter')
+    assert.ok(!is_open() && '82184d02' === hex_of(el), 'it goes with the field')
+    seen.length = 0
+    await key('Enter'); $(el, '.entry .help').click(); el.cbor = '8105'; await settle()
+    assert.ok(!is_open() && !field())
+  },
+  async 'what to type has the color that it has in the table'() {
+    const { el } = await editor('8701f94000616141' + '01f580c101'), color = z => getComputedStyle(z).color
+    const seen = $$(el, 'tbody tr:not(.end) .value').slice(1, 8).map(color), help = [...$$(el, '#help dt')].slice(0, 7).map(color)
+    assert.equal(help.join(), seen.join())
+    assert.equal(new Set(help).size, 5, 'numbers are alike, and so are arrays and tags')
+  },
+  async 'it is all in the window, and not over its button'() {
+    for (const style of ['', 'position: absolute; bottom: 0', 'width: 200px', 'position: absolute; right: 0; width: 60px; overflow: hidden; height: 60px']) {
+      const { el } = await editor('01')
+      stage.firstElementChild.style.cssText = style
+      const button = $(el, '#edit .help'); button.scrollIntoView(); button.click()
+      const at = $(el, '#help').getBoundingClientRect(), by = button.getBoundingClientRect(), { clientWidth, clientHeight } = document.documentElement
+      assert.ok(at.left >= 0 && at.right <= clientWidth + 1 && at.top >= 0 && at.bottom <= clientHeight + 1, `${style}: ${JSON.stringify(at)} ${clientWidth} ${clientHeight}`)
+      assert.ok(at.top >= by.bottom || at.bottom <= by.top, style)
+      assert.ok(at.width > Math.min(500, clientWidth - 30) && at.height > 60, `${style}: as wide as it can be, not ${at.width}`)
+      assert.equal(new Set($$(el, '#help dd').map(z => Math.round(z.getBoundingClientRect().left))).size, 1, `both lists are aligned, ${style}: ${$$(el, '#help dd').map(z => z.getBoundingClientRect().left)}`)
+      document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, composed: true }))
+    }
+  },
+}
 export const cbor_scan = {
   async 'shows each element, and where containers end'() {
     const el = await put('<cbor-scan data-cbor="82a1616101f5"></cbor-scan>')
     assert.expect(rows(el), ['0000 1 82  array(2)', '0001 1 a1 [0] map(1)', '0002 2 61 61 key "a"', '0004 1 01 value 1',
-      '0001 4   end of map, 1 pair', '0005 1 f5 [1] true', '0000 6   end of array, 2 items'])
+      '0001 4   end of map, 1 pair', '0005 1 f5 [1] true', '0000 6   end of item 1: array, 2 items'])
     assert.equal(status(el), '6 bytes, well-formed')
   },
   async 'links the table, the bytes and the details'() {
@@ -1185,6 +1723,24 @@ export const order = {
       assert.equal(hex_of(el), '03')
       el.cbor = '04'; box.remove(); stage.append(box); await settle() // the same address
       assert.equal(hex_of(el), '04')
+    } finally { history.replaceState(null, '', at) }
+  },
+  async 'the address is read again only if it gives other text'() {
+    const at = location.href, pop = url => { history.replaceState(null, '', url); dispatchEvent(new PopStateEvent('popstate')) }
+    try {
+      history.replaceState(null, '', '?c=01#02')
+      const box = await put('<div><cbor-hex data-cbor="?c"></cbor-hex><cbor-hex data-cbor=" # "></cbor-hex></div>'), [query, hash] = box.children
+      query.cbor = '0a'; hash.cbor = '0b'
+      const both = () => `${hex_of(query)} ${hex_of(hash)}`
+      pop('?c=01#02'); assert.equal(both(), '0a 0b')
+      pop('?c=01#stage'); assert.equal(both(), '0a 0b', 'a place on the page')
+      pop('?c=01&d=5#%302'); assert.equal(both(), '0a 0b', 'the same, written otherwise')
+      pop('?c=03#02'); assert.equal(both(), '03 0b')
+      pop('?c=01#04'); assert.equal(both(), '01 04')
+      query.cbor = '0a'; query.dataset.cbor = '?c'; await settle()
+      assert.equal(both(), '01 04', 'to set data-cbor always reads it')
+      query.cbor = '0a'; box.remove(); pop('?c=01#05'); stage.append(box); await settle()
+      assert.equal(both(), '0a 05', 'and after it was away')
     } finally { history.replaceState(null, '', at) }
   },
   async 'taking data-cbor away is no change of the CBOR of those that leave'() {
@@ -1886,7 +2442,7 @@ async function in_frame(html, ...queries) {
   for (let i = 0; i < 300 && !page.done; i++) await tick(10)
   const tags = [...TAGS, ...queries.flatMap(query => [...new URLSearchParams(query).values()])].filter(tag => tag && page.customElements.get(tag))
   return { page, seen: page.seen.join(), tags: [...new Set(tags)].sort().join(),
-    files: page.performance.getEntriesByType('resource').map(({ name }) => name.split('/').at(-1)).filter(name => /^(details|diag|hex|input|scan|table|with)(_core)?\.js$/.test(name)).sort().join() }
+    files: page.performance.getEntriesByType('resource').map(({ name }) => name.split('/').at(-1)).filter(name => /^(details|diag|edit|hex|input|scan|table|with)(_core)?\.js$/.test(name)).sort().join() }
 }
 export const define_js = {
   async 'defines only the elements that are named, and loads no others'() {

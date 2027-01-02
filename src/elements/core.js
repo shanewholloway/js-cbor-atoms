@@ -52,6 +52,11 @@ export const base_css = `
   .none { color: var(--_dim); }
 `
 
+/** A row of controls. */
+export const bar_css = `
+  .bar { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; }
+`
+
 // Comments on CSS are outside of its text, which a bundle has as it is
 
 /** By the kinds of `scan`, and of iter_diag. `first` is for the first byte of a header. */

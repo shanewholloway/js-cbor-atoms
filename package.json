@@ -100,6 +100,10 @@
       "types": "./types/elements/table.d.ts",
       "default": "./src/elements/table.js"
     },
+    "./elements/edit.js": {
+      "types": "./types/elements/edit.d.ts",
+      "default": "./src/elements/edit.js"
+    },
     "./elements/table_core.js": {
       "types": "./types/elements/table_core.d.ts",
       "default": "./src/elements/table_core.js"

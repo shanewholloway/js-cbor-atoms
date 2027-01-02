@@ -22,8 +22,9 @@ entry in one, or point at it, and all show it. An entry is one piece of CBOR: an
 | [`<cbor-hex>`](#cbor-hex) | `Hex` | `hex.js` | the bytes, colored by the kind of CBOR they are |
 | [`<cbor-details>`](#cbor-details) | `Details` | `details.js` | all about one entry: its path, bytes and value |
 | [`<cbor-table>`](#cbor-table) | `Table` | `table.js` | every entry, in a table: where it is, its role and its value |
+| [`<cbor-edit>`](#cbor-edit) | `Edit` | `edit.js` | that table, to change what is in it |
 | [`<cbor-input>`](#cbor-input) | `Input` | `input.js` | takes hex, base64 or a file |
-| [`<cbor-scan>`](#cbor-scan) | `Scan` | `scan.js` | a debugger: the four before this, linked |
+| [`<cbor-scan>`](#cbor-scan) | `Scan` | `scan.js` | a debugger: an input, the bytes, details and a table, linked |
 | [`<cbor-link>`](#cbor-link) | `Link` | `link.js` | shows nothing: holds CBOR for others |
 
 They need nothing else to be installed.
@@ -50,7 +51,7 @@ defines and loads only these:
 <my-diag data-cbor="8201f5"></my-diag>
 ```
 
-- The names are `diag`, `hex`, `details`, `table`, `input`, `scan`, `link`, and `diag-core`, `hex-core`, `table-core` and `input-core`. A tag is
+- The names are `diag`, `hex`, `details`, `table`, `edit`, `input`, `scan`, `link`, and `diag-core`, `hex-core`, `table-core` and `input-core`. A tag is
   `cbor-` and that name, unless you give another.
 - `scan` also defines the four that it is made of, unless they have a tag already.
 - It throws for any other name, for one that is there twice, and, as `customElements.define` does, for a tag that is taken. So load it once
@@ -70,14 +71,15 @@ Four have a smaller class, which shows the same, without what takes most of the 
 
 | | full | core | import from `cbor-atoms/elements/` | core leaves out |
 |---|---|---|---|---|
-| `Diag` | 28.6 / 10.8 kB | 14.3 / 6.0 kB | `DiagCore` of `diag_core.js` | |
-| `Hex` | 30.8 / 11.3 kB | 11.1 / 4.6 kB | `HexCore` of `hex_core.js` | the tooltip, the outline, and the button to save |
-| `Table` | 27.5 / 10.2 kB | 13.4 / 5.5 kB | `TableCore` of `table_core.js` | the box for `hide_ends`, and the button to save |
-| `Input` | 23.6 / 8.9 kB | 6.6 / 2.5 kB | `InputCore` of `input_core.js` | samples |
-| `Details` | 22.7 / 8.8 kB | | | |
-| `Scan` | 45.3 / 15.2 kB | | | |
-| `Link` | 20.0 / 7.8 kB | | | |
-| `Hex` and `Diag` | 38.4 / 13.7 kB | 17.4 / 6.9 kB | | |
+| `Diag` | 28.8 / 10.8 kB | 14.3 / 6.0 kB | `DiagCore` of `diag_core.js` | |
+| `Hex` | 31.0 / 11.4 kB | 11.1 / 4.5 kB | `HexCore` of `hex_core.js` | the tooltip, the outline, and the button to save |
+| `Table` | 27.7 / 10.3 kB | 13.4 / 5.5 kB | `TableCore` of `table_core.js` | the box for `hide_ends`, and the button to save |
+| `Input` | 23.7 / 8.9 kB | 6.6 / 2.5 kB | `InputCore` of `input_core.js` | samples |
+| `Edit` | 48.3 / 16.8 kB | | | |
+| `Details` | 22.9 / 8.8 kB | | | |
+| `Scan` | 45.3 / 15.3 kB | | | |
+| `Link` | 20.2 / 7.9 kB | | | |
+| `Hex` and `Diag` | 38.5 / 13.8 kB | 17.4 / 6.9 kB | | |
 
 Each is of that alone, with all it needs, minified and after brotli. Two share most of it, as the last row shows.
 
@@ -159,7 +161,7 @@ others that are made by another call. All of them can be linked.
 
 ### Save as a file
 
-`<cbor-hex>` and `<cbor-table>` have a small button at the right, that saves the bytes as `data.cbor`. It saves all of them, also those that are not
+`<cbor-hex>`, `<cbor-table>` and `<cbor-edit>` have a small button at the right, that saves the bytes as `data.cbor`. It saves all of them, also those that are not
 shown, and also when the CBOR is malformed. It selects nothing, and fires no event.
 Where the browser has `showSaveFilePicker`, it asks where to save them, beginning in Downloads, and else it downloads them. If the file can't be written, that is
 reported as an error that nobody caught.
@@ -225,8 +227,73 @@ The columns are `offset`, `length`, `bytes`, `role` and `value`. Attributes say 
 
 The bytes have the same colors as in `<cbor-hex>`, with the first in bold, and are cut after 8.
 
+Where an item at the top ends, the row has its number, as "end of item 1: map, 6 pairs", since there may be more: a CBOR sequence.
+
 A click on a row selects it, the up and down arrow keys step through the entries, and left goes to the container. It shows
 2000 entries at a time, with a button for more.
+
+### cbor-edit
+
+A [`<cbor-table>`](#cbor-table), with all that it has, whose entries can be changed, for all that are linked:
+
+```html
+<main data-cbor="82a1616101f5">
+  <cbor-edit></cbor-edit>
+  <cbor-diag></cbor-diag>
+</main>
+```
+
+| to | key | |
+|---|---|---|
+| change a value, a key or the number of a tag | Enter, F2 or a double click | opens a field. Enter or leaving it makes the change, and Escape gives it up |
+| add | Insert, or `+` | right below the row, and opens the field of what is new: `null`, or in a map `"": null` |
+| delete | Delete, Backspace, or `×` | an entry with all in it. In a map, always a pair |
+| undo, redo | Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y; Cmd too; or `↶` and `↷` | |
+
+The selected row has buttons for the first three, and the header of the table for undo and redo. Beside those, and at the end of an open field, `?` shows what to
+type, and the keys: while you point at it, or it has the focus by Tab, and after a click until Escape or a click elsewhere. Where something can't be done, the row says why.
+
+Right below an array, map or string in chunks is its beginning. Below any other row, also the end of one of those, is after it. So to append, add below the last item.
+A tag holds only one item, so below the tag, or a number or text in it, is after the whole tag.
+
+After the end of an item at the top is another item, which makes a CBOR sequence, that `decode` rejects. While there is no CBOR, one row says "empty document", and
+takes the first item. That row is no entry: nothing that is linked shows it.
+
+A change replaces only the bytes of its entry, and the counts in the headers around it. All else stays as it was written: integers that are longer
+than needed, indefinite lengths, the order of keys, and keys that are there twice. It says so beside a selected key that is, as that is
+allowed: it looks among the first 10000 keys of the map, as far as they were read.
+
+What you type decides the type:
+
+| text | |
+|---|---|
+| `12`, `-5` | an integer, of 64 bits at most |
+| `2.0`, `1e3`, `NaN`, `-Infinity` | a float. So a float without a fraction begins as `2.0`, though the table shows `2` |
+| `"text"` | text, with escapes as in JSON |
+| `h'01ff'` | bytes |
+| `true`, `false`, `null`, `undefined`, `simple(99)` | |
+| `[]`, `{}` | an empty array or map |
+| `tag(1)` | puts the value or key in a tag, with all that is in it. On a tag, changes its number |
+| nothing | on a tag, removes the tag, and not its content. To delete removes both |
+| `hex: 82 01 02` | any one well-formed item |
+| `raw: 82 01` | any bytes, unchecked |
+
+- A value is written in the shortest form that is exact: `1.5` as a 16-bit float, and `1.1` as one of 64 bits. Text that you leave as it is changes no byte.
+- An array, map or string in chunks begins as `hex:`, with all that is in it. All but `tag(1)` and `raw:` replaces all of it, and so does any other value for a tag.
+- A chunk of a string can't be in a tag.
+- `raw:` replaces only the bytes that the row shows: of an array, map or tag the header, and on the end of one of indefinite length the break. No count changes. So it
+  makes malformed CBOR, for tests, and repairs it: an error can only be changed by `raw:`. With nothing after it, the bytes go.
+- Text that is not UTF-8 begins as `raw:` too, as it would be written otherwise.
+- In malformed CBOR, what comes before the error can be changed, but nothing can be added to or deleted from what has no end.
+- Entries of more than 65536 bytes begin with an empty field. Leave that empty to change nothing.
+
+An open field is dropped, with what was typed, when other CBOR comes, or the element leaves the page. Other `tags` are shown once it is closed.
+
+The methods `undo()` and `redo()` do what the keys do. Each `<cbor-edit>` has its own history, which CBOR from elsewhere clears, also from another
+`<cbor-edit>`. Every change fires [`cbor-change`](#events), with the element as `by`, also for these methods.
+
+After a change all is read again, as far as it is shown. To add to or delete from a container, it is read up to its end, which may take seconds
+for one of many megabytes.
 
 ### cbor-input
 
@@ -319,7 +386,7 @@ all, and leaves the attribute as it is.
 | `url:` and a URL, as `url:https://example.com/a.cbor` or `url:data/a.cbor` | what is there, loaded with `fetch`. It may be relative, as in a link: to the address of the page, or to its `<base>` |
 | `data:` or `blob:` and the rest of a URL | the same, for these no `url:` is needed |
 | `link:` and a CSS selector | the CBOR of another element, [as below](#link) |
-| `#` | what is after the `#` in the address of the page, in any form above but `url:`, `blob:` and `link:` |
+| `#` | what is after the `#` in the address of the page, in any form above but `url:`, `blob:` and `link:`. Read again when that changes |
 | `?name` | the same, of `name` in the query of the address |
 | empty | nothing yet |
 
@@ -433,6 +500,7 @@ For anything else there is `::part()`:
 | `<cbor-hex>` | `bytes`, `save`, `tip`, `error` |
 | `<cbor-details>` | `list`, `error` |
 | `<cbor-table>` | `bar`, `save`, `error` |
+| `<cbor-edit>` | those, and `edit`, for undo, redo and `?`; `help`; `tools`, the buttons of a row; and `field`. Its `error` may also be beside a field |
 | all but `<cbor-input>`, `<cbor-scan>` and `<cbor-link>` | `none`, while there is nothing |
 | `<cbor-input>` | `text`, `bar`, `error` |
 | `<cbor-scan>` | `input`, `hex`, `details`, `table` |
@@ -459,7 +527,7 @@ customElements.define('my-path', MyPath)
 | `cbor`, `error`, `cbor_link`, `selection`, `hover`, `tags` | as [above](#the-elements); `tags` are for the `text` of an entry |
 | `busy` | whether it is loading |
 | `select(place)`, `point(place)` | for what someone does in your element: set `selection` or `hover`, and fire `cbor-select` or `cbor-hover` |
-| `give({u8})` | for other CBOR from someone, for all that show this |
+| `give({u8}, place)` | for other CBOR from someone, for all that show this. What is at `place` is selected then, without a `cbor-select`, or nothing if you leave it out. Given the same array again, it only selects |
 
 The function is called after each change, with `'bytes'`, `'selection'`, `'hover'`, or `'read'` when more was read.
 

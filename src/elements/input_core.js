@@ -1,5 +1,5 @@
 import { bytes_of_text, hex_of, plural } from './bytes_text.js'
-import { Core, base_css, h, set_text } from './core.js'
+import { Core, bar_css, base_css, h, set_text } from './core.js'
 
 /** @import { BytesFormat } from './bytes_text.js' */
 
@@ -9,13 +9,13 @@ const MAX_SHOWN = 0x10000 // a textarea is slow with megabytes of text
  * Takes CBOR as hex, base64 or a file, and fires `cbor-change` for what someone gives it. Only for itself: `Input` of input.js adds the rest.
  */
 export class InputCore extends Core {
-  static styles = [base_css, `
+  static styles = [base_css, bar_css, `
     textarea.panel {
       display: block; width: 100%; height: 6.5rem; resize: vertical; color: inherit; border-color: var(--_dim);
     }
     textarea::placeholder { color: var(--_dim); opacity: 1; }
     .dropping { outline: 2px dashed var(--_focus); }
-    .bar { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; margin: .75rem 0 0; }
+    .bar { margin: .75rem 0 0; }
     .error { margin-top: .5rem; }
     input { max-width: 15rem; }
   `]

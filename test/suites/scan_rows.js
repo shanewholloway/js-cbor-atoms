@@ -2,7 +2,7 @@
 import * as assert from '../assert.js'
 import { diag_tags } from '../../src/decode_diag.js'
 import { bytes_of_text, format_of } from '../../src/elements/bytes_text.js'
-import { ScanRows, describe, details_of, path_of, status_of } from '../../src/elements/scan_rows.js'
+import { ScanRows, describe, details_of, path_of, read_value, status_of, write_value } from '../../src/elements/scan_rows.js'
 
 function rows_of(hex, max = Infinity) {
   const model = new ScanRows(Uint8Array.fromHex(hex))
@@ -36,6 +36,19 @@ export const text = {
   },
 }
 
+export const values = {
+  async 'the text of a value, and what reads it, are each the reverse of the other'() {
+    for (const hex of ['00', '17', '1903e8', '1bffffffffffffffff', '20', '3bffffffffffffffff', '1b0020000000000001', 'f90000', 'f98000', 'f94000', 'f93e00', 'fb3ff199999999999a', 'fb444b1ae4d6e2ef50',
+      'fb3e112e0be826d695', 'f97e00', 'f97c00', 'f9fc00', '60', '63610a22', '64e280ae1b', '64f09f9880', '40', '4201ff', 'e0', 'f820', 'f8ff', 'f4', 'f5', 'f6', 'f7']) {
+      const { rows: [row] } = rows_of(hex), text = write_value(row), { kind, v } = read_value(text)
+      assert.equal(kind, row.kind, text)
+      assert.expect('bigint' === typeof v ? v : v?.simple ?? v, 'bigint' === typeof v ? BigInt(row.v) : row.v?.simple ?? row.v, text)
+      assert.equal(write_value({ kind, v }), text)
+      if ('float' !== kind) assert.equal(text, describe(row, 80)) // as the elements show it
+      else assert.ok(read_value(describe(row, 80)).v == row.v || Number.isNaN(row.v)) // 2 would be an integer
+    }
+  },
+}
 export const rows = {
   async 'the names of tags are those that are given'() {
     const names = tags => shown('c101db002000000000000102', row => describe(row, 80, tags)).filter(s => s.startsWith('tag')).join()
@@ -44,11 +57,12 @@ export const rows = {
     assert.equal(names(new Map([[1, 'mine'], [2n ** 53n + 1n, 'big']])), 'tag(1) mine,tag(9007199254740993) big')
   },
   async 'each element, and where containers end'() {
-    assert.expect(shown('83016161a1f543010203'), ['array(3)', '1', '"a"', 'map(1)', 'true', `h'010203'`, 'end of map, 1 pair', 'end of array, 3 items'])
-    assert.expect(shown('bf6161c101ff'), ['map(_)', '"a"', 'tag(1) epoch time', '1', 'end of tag', 'end of map, 1 pair'])
-    assert.expect(shown('7f61616162ff'), ['text(_)', '"a"', '"b"', 'end of text, 2 chunks: "ab"'])
+    assert.expect(shown('83016161a1f543010203'), ['array(3)', '1', '"a"', 'map(1)', 'true', `h'010203'`, 'end of map, 1 pair', 'end of item 1: array, 3 items'])
+    assert.expect(shown('bf6161c101ff'), ['map(_)', '"a"', 'tag(1) epoch time', '1', 'end of tag', 'end of item 1: map, 1 pair'])
+    assert.expect(shown('7f61616162ff'), ['text(_)', '"a"', '"b"', 'end of item 1: text, 2 chunks: "ab"'])
     assert.expect(shown('f98000f8ff1bffffffffffffffff'), ['-0', 'simple(255)', '18446744073709551615'])
-    assert.expect(shown('80a0'), ['array(0)', 'end of array, 0 items', 'map(0)', 'end of map, 0 pairs'])
+    assert.expect(shown('80a0'), ['array(0)', 'end of item 1: array, 0 items', 'map(0)', 'end of item 2: map, 0 pairs'])
+    assert.expect(shown('01c101'), ['1', 'tag(1) epoch time', '1', 'end of item 2: tag'])
   },
   async 'control and bidirectional characters are escaped'() {
     assert.expect(shown('64e280ae1b'), ['"\\u202e\\u001b"'])
@@ -92,7 +106,7 @@ export const reading = {
     model.read(2)
     assert.equal(model.at_byte(2), undefined)
     model.read(Infinity)
-    assert.equal([0, 1, 2, 3, 4, 5, 6].map(i => describe(model.at_byte(i), 9)).join(), 'array(_),1,"a","a",array(_),end of array, 0 items,end of array, 3 items')
+    assert.equal([0, 1, 2, 3, 4, 5, 6].map(i => describe(model.at_byte(i), 9)).join(), 'array(_),1,"a","a",array(_),end of array, 0 items,end of item 1: array, 3 items')
     for (const i of [-1, 7, NaN]) assert.equal(model.at_byte(i), undefined)
   },
   async 'the status, in one line'() {

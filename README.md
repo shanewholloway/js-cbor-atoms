@@ -57,7 +57,7 @@ encode_with(w_point, {x: 1, y: 2})   // a2 61 78 01 61 79 02
 | `cbor-atoms/cose/tag_16_COSE_Encrypt0.js` | encrypt and decrypt [messages](./docs/cose.md#encryption), with encryption that you supply |
 | `cbor-atoms/cose/tag_61_CWT.js` | write and check the claims of [CBOR Web Tokens](./docs/cose.md#tokens) |
 | `cbor-atoms/decode_diag.js` | `diag`: CBOR as readable [diagnostic notation](./docs/diagnostics.md), with optional colors |
-| `cbor-atoms/elements/diag.js`, `hex.js`, `table.js`, `details.js`, `input.js`, `scan.js`, `link.js` | [web components](./docs/elements.md) that show CBOR in a page; `diag_core.js`, `hex_core.js`, `table_core.js` and `input_core.js` are smaller ones |
+| `cbor-atoms/elements/diag.js`, `hex.js`, `table.js`, `edit.js`, `details.js`, `input.js`, `scan.js`, `link.js` | [web components](./docs/elements.md) that show CBOR in a page, or edit it; `diag_core.js`, `hex_core.js`, `table_core.js` and `input_core.js` are smaller ones |
 | `cbor-atoms/elements/with.js`, `define.js` | give the elements your encoder and decoder, or [their tags](./docs/elements.md#defining-tags) without a bundler |
 | `cbor-atoms/elements/linker.js`, `near.js` | link [elements of your own](./docs/elements.md#elements-of-your-own) with these |
 

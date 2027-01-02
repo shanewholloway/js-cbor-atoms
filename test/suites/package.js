@@ -56,9 +56,9 @@ export const entry_point = {
 export const elements = {
   async 'the elements load without a page, as on a server, and define no tag'() {
     const classes = {}
-    for (const name of ['details', 'diag', 'diag_core', 'hex', 'hex_core', 'input', 'input_core', 'link', 'linker', 'near', 'scan', 'table', 'table_core', 'with'])
+    for (const name of ['details', 'diag', 'diag_core', 'edit', 'hex', 'hex_core', 'input', 'input_core', 'link', 'linker', 'near', 'scan', 'table', 'table_core', 'with'])
       Object.assign(classes, await import(`../../src/elements/${name}.js`))
-    assert.equal(Object.keys(classes).filter(name => /^[A-Z][a-z]/.test(name)).sort().join(), 'Details,Diag,DiagCore,Hex,HexCore,Input,InputCore,Link,Linker,Scan,Table,TableCore')
+    assert.equal(Object.keys(classes).filter(name => /^[A-Z][a-z]/.test(name)).sort().join(), 'Details,Diag,DiagCore,Edit,Hex,HexCore,Input,InputCore,Link,Linker,Scan,Table,TableCore')
     const { elements_with, Hex, Scan } = classes, my = elements_with({ Hex, Scan })
     assert.ok(my.Hex.prototype instanceof Hex && my.Scan.parts.Hex === my.Hex && Scan.parts.Hex === Hex)
     if (globalThis.customElements) assert.ok(!customElements.getName(Hex))

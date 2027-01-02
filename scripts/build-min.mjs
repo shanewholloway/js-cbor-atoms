@@ -6,7 +6,7 @@
 // an `export {a as b}` list, about 10% larger compressed for encoder_core.js.
 import { brotliCompressSync, constants, gzipSync, zstdCompressSync } from 'node:zlib'
 
-const modules = ['encoder_core', 'encoder', 'encoder_streams', 'decoder_core', 'decoder_streams', 'decoder', 'tags', 'cose/tag_16_COSE_Encrypt0', 'cose/tag_17_COSE_Mac0', 'cose/tag_18_COSE_Sign1', 'cose/tag_61_CWT', 'cose/cose_key', 'cose/cose_common', 'decode_diag', 'codec_common', 'elements/diag', 'elements/diag_core', 'elements/hex', 'elements/hex_core', 'elements/table', 'elements/table_core', 'elements/details', 'elements/input', 'elements/input_core', 'elements/scan', 'elements/with', 'elements/define', 'elements/link', 'elements/linker', 'elements/near', 'elements/core', 'elements/linked', 'elements/save', 'elements/scan_rows', 'elements/bytes_text']
+const modules = ['encoder_core', 'encoder', 'encoder_streams', 'decoder_core', 'decoder_streams', 'decoder', 'tags', 'cose/tag_16_COSE_Encrypt0', 'cose/tag_17_COSE_Mac0', 'cose/tag_18_COSE_Sign1', 'cose/tag_61_CWT', 'cose/cose_key', 'cose/cose_common', 'decode_diag', 'codec_common', 'elements/diag', 'elements/diag_core', 'elements/hex', 'elements/hex_core', 'elements/table', 'elements/table_core', 'elements/edit', 'elements/details', 'elements/input', 'elements/input_core', 'elements/scan', 'elements/with', 'elements/define', 'elements/link', 'elements/linker', 'elements/near', 'elements/core', 'elements/linked', 'elements/save', 'elements/scan_rows', 'elements/edit_ops', 'elements/bytes_text']
 const root = new URL('../', import.meta.url)
 const minifier = new Bun.Transpiler({ loader: 'js', target: 'browser', minify: true })
 
