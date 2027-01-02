@@ -156,6 +156,7 @@ function readme(title) {
 
 const PARTS = {
   version: () => JSON.parse(read(ROOT, 'package.json')).version,
+  homepage: () => JSON.parse(read(ROOT, 'package.json')).homepage, // for what must be a whole URL
   repo: () => REPO,
   sizes, benchmarks,
   'core-size': core_size,

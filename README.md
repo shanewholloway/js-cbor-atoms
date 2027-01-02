@@ -1,3 +1,5 @@
+[![cbor-atoms: CBOR for JavaScript. You pay only for the atoms you use.](./site/lib/social.png)](https://shanewholloway.github.io/js-cbor-atoms/)
+
 # CBOR Atoms
 
 This library is meant to provide a zero-dependency, small, tree-shakeable

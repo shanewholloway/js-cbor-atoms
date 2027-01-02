@@ -18,6 +18,7 @@ import { blocks_of } from '../test/doctest.js'
 
 const CDN = 'https://esm.sh/' // of CodeMirror
 const VECTORS = 'https://raw.githubusercontent.com/cbor/test-vectors/master/appendix_a.json'
+const HOMEPAGE = JSON.parse(fs.readFileSync(resolve(import.meta.dirname, '../package.json'), 'utf8')).homepage
 const args = process.argv.slice(2), shots = args.find(s => s.startsWith('--shots='))?.slice(8), given = args.find(s => !s.startsWith('--'))
 
 let problems = []
@@ -160,6 +161,20 @@ async function check_filled(tab, page, theme) {
   if (low.length) problem(page, `has too little contrast on a filled cell when ${theme}: ${low.join(', ')}`)
 }
 
+/** What others show with a link to the page. The picture has the URL of the deployed site, so look for its file here. */
+async function check_social(tab, page, dir) {
+  let {title, description, image, width, height, of_page} = await tab.run(`{
+    const og = name => document.querySelector('meta[property="og:' + name + '"]')?.content
+    ;({title: og('title'), description: og('description'), image: og('image'), width: og('image:width'), height: og('image:height'),
+      of_page: [document.title, document.querySelector('meta[name="description"]').content]})
+  }`)
+  if (title !== of_page[0] || description !== of_page[1]) problem(page, `has og: tags that differ from its title or description: ${title}; ${description}`)
+  let file = image?.startsWith(HOMEPAGE) && resolve(dir, image.slice(HOMEPAGE.length))
+  if (!file || !fs.existsSync(file)) return problem(page, `has an og:image that isn't there: ${image}`)
+  let png = fs.readFileSync(file), size = `${png.readUInt32BE(16)}x${png.readUInt32BE(20)}` // the first chunk of a PNG has it
+  if (size !== `${width}x${height}`) problem(page, `says that its og:image is ${width}x${height}, but it is ${size}`)
+}
+
 async function check_page(browser, base, page, dir) {
   let about = page, tab = await watched(browser, base, () => about), url = base + page.replace(/(^|\/)index\.html$/, '$1'), name = page.replace(/\/index\.html$|\.html$/, '').replace('/', '-'), is_doc = page.startsWith('docs/')
   await tab.size(360, 844)
@@ -170,6 +185,7 @@ async function check_page(browser, base, page, dir) {
   await tab.size(1280, 1000)
   if (is_doc) await check_levels(tab, page)
   await check_skip_link(tab, page)
+  await check_social(tab, page, dir)
   if ('scan/index.html' === page) await check_contrast(tab, page, 'light') // the same on each page
   if ('index.html' === page) await check_filled(tab, page, 'light')
   if ('tests/index.html' === page) await check_tests(tab)

@@ -42,6 +42,9 @@ makes that an editor, and runs the page in an iframe, which loads once it is nea
 itself, here and on the site. The editor shows that of jsDelivr instead, with the version, and changes it back to run it. So `site:check` tests
 all of them, and nothing is asked of jsDelivr.
 
+`lib/social.png` is the picture that others show with a link to any of the pages, by the `og:` tags in `layout/page.html`, and is at the top of the
+main README. The repository on GitHub has a copy of its own: after a change, upload it there too, in Settings, General, Social preview.
+
 `lib/site.css` has the look. The `--cbor-*` variables are those of the elements, set from the theme of Web Awesome; the
 `-fill` ones are only for the site.
 
