@@ -25,7 +25,7 @@ entry in one, or point at it, and all show it. An entry is one piece of CBOR: an
 | [`<cbor-edit>`](#cbor-edit) | `Edit` | `edit.js` | that table, to change what is in it |
 | [`<cbor-input>`](#cbor-input) | `Input` | `input.js` | takes hex, base64 or a file |
 | [`<cbor-scan>`](#cbor-scan) | `Scan` | `scan.js` | a debugger: an input, the bytes, details and a table, linked |
-| [`<cbor-link>`](#cbor-link) | `Link` | `link.js` | shows nothing: holds CBOR for others |
+| [`<cbor-link>`](#cbor-link) | `Link` | `link.js` | shows nothing: holds CBOR for others, or gives them [a part](#a-part-of-the-cbor) of it |
 
 They need nothing else to be installed.
 
@@ -71,15 +71,15 @@ Four have a smaller class, which shows the same, without what takes most of the 
 
 | | full | core | import from `cbor-atoms/elements/` | core leaves out |
 |---|---|---|---|---|
-| `Diag` | 28.8 / 10.8 kB | 14.3 / 6.0 kB | `DiagCore` of `diag_core.js` | |
-| `Hex` | 31.0 / 11.4 kB | 11.1 / 4.5 kB | `HexCore` of `hex_core.js` | the tooltip, the outline, and the button to save |
-| `Table` | 27.7 / 10.3 kB | 13.4 / 5.5 kB | `TableCore` of `table_core.js` | the box for `hide_ends`, and the button to save |
-| `Input` | 23.7 / 8.9 kB | 6.6 / 2.5 kB | `InputCore` of `input_core.js` | samples |
-| `Edit` | 48.3 / 16.8 kB | | | |
-| `Details` | 22.9 / 8.8 kB | | | |
-| `Scan` | 45.3 / 15.3 kB | | | |
-| `Link` | 20.2 / 7.9 kB | | | |
-| `Hex` and `Diag` | 38.5 / 13.8 kB | 17.4 / 6.9 kB | | |
+| `Diag` | 29.3 / 11.1 kB | 14.2 / 6.0 kB | `DiagCore` of `diag_core.js` | |
+| `Hex` | 31.3 / 11.5 kB | 11.0 / 4.5 kB | `HexCore` of `hex_core.js` | the tooltip, the outline, and the button to save |
+| `Table` | 28.1 / 10.4 kB | 13.3 / 5.5 kB | `TableCore` of `table_core.js` | the box for `hide_ends`, and the button to save |
+| `Input` | 24.3 / 9.1 kB | 6.6 / 2.5 kB | `InputCore` of `input_core.js` | samples |
+| `Edit` | 49.4 / 17.1 kB | | | |
+| `Details` | 23.4 / 9.0 kB | | | |
+| `Scan` | 45.4 / 15.4 kB | | | |
+| `Link` | 24.0 / 9.1 kB | | | |
+| `Hex` and `Diag` | 38.8 / 14.0 kB | 17.3 / 6.9 kB | | |
 
 Each is of that alone, with all it needs, minified and after brotli. Two share most of it, as the last row shows.
 
@@ -105,7 +105,7 @@ All have these. The core ones have only `cbor` and `error`.
 | `tags` | descriptions of tags, as [for `diag`](./diagnostics.md#options), such as `epoch time`. By default `diag_tags`; `null` for none |
 
 `cbor` takes a `Uint8Array`, an `ArrayBuffer` or a `DataView`, any text that [`data-cbor`](#data-cbor) takes but `link:`, and `null` for nothing.
-Anything else throws a `TypeError`. The attribute stays as it is: it only says what to begin with. Changes made inside an array later
+Anything else throws a `TypeError`, and so does any value in [a part of other CBOR](#a-part-of-the-cbor). The attribute stays as it is: it only says what to begin with. Changes made inside an array later
 are not seen; set another one.
 
 Malformed or truncated CBOR is no error: you see what was read before it, and then where and why it failed.
@@ -294,6 +294,8 @@ An open field is dropped, with what was typed, when other CBOR comes, or the ele
 The methods `undo()` and `redo()` do what the keys do. Each `<cbor-edit>` has its own history, which CBOR from elsewhere clears, also from another
 `<cbor-edit>`. Every change fires [`cbor-change`](#events), with the element as `by`, also for these methods.
 
+In [a part of other CBOR](#a-part-of-the-cbor), nothing can be changed, and it is as a `<cbor-table>`, without the buttons and the help.
+
 After a change all is read again, as far as it is shown. To add to or delete from a container, it is read up to its end, which may take seconds
 for one of many megabytes.
 
@@ -368,7 +370,49 @@ It holds CBOR, and shows nothing. It marks a group, as any element with a `data-
 - It is not in the way of a layout: what is in it is placed as if it were not there, by `display: contents`. Or leave it empty, and
   have others find it by [`link:`](#link).
 - It needs a `data-cbor` of its own, which can't be `link:`, and never takes that of a group around it. If it is missing or empty, those linked
-  to it show an error, and so does the console, unless you set its `cbor` right after you add it.
+  to it show an error, and so does the console, unless you set its `cbor` right after you add it. With `at` it is another thing, as follows.
+
+#### A part of the CBOR
+
+With an `at`, it has none of its own, but gives a part of the CBOR around it to what is in it, or links to it:
+
+```html
+<main data-cbor="d28443a10126a043820506420b71">
+  <cbor-hex></cbor-hex>
+  <cbor-link at="$.content[2].cbor">
+    <cbor-diag></cbor-diag>
+  </cbor-link>
+</main>
+```
+
+That is a COSE message, as [in an example on the site](https://shanewholloway.github.io/js-cbor-atoms/components.html#explain-a-message). Here,
+`<cbor-diag>` shows only its payload, `[5, 6]`.
+
+| property | attribute | |
+|---|---|---|
+| `at` | `at` | the entry to show, with all in it: the offset where it begins, or its path |
+| `byteLength` | `byteLength` | shows that many bytes from there, instead of the whole entry. It may cut one, which then shows an error |
+
+The properties set the attributes, and `null` removes one.
+
+- A path is as the `path` of an [entry](#events), such as `$.content[1]` or `$["a"][0]`.
+- `.cbor` in a path goes into a byte string with CBOR in it, as in `$[2].cbor["a"]`. The content of tag 24 is `$.content.cbor`. Alone at the end, it is all
+  that is in the string. It does not work for a string in chunks. An offset can be in a byte string too.
+- An offset always works, but not every path. Where several entries have the same one, as by a key that is there twice, text keys that are alike in
+  their first 40 characters, or keys that are arrays, it is the first, also if that has nothing at the rest of the path. One with more than 40 steps is shortened, with ` … `, and leads
+  nowhere. In a byte string with several items, `.cbor` goes on only into the first.
+- For what is in it, the part is all there is: offsets begin at 0, paths at `$`, and arrow keys stop at its ends. `cbor` has only its bytes, and so has the
+  file that is saved.
+- What is selected or under the pointer in the part is so in the message, and the other way around. In a byte string, the message shows that as
+  the whole string.
+- The [events](#events) for what someone does in the part are about the part. They fire from the `<cbor-link>`, and not from the message too. When the message
+  changes, `cbor-change` fires from both: `target` says which.
+- It is looked up again when the message changes. While there is nothing at `at`, those in it say that there is no CBOR yet, which is no error. An entry with an
+  error in it goes on to the end of the message. In a message of many thousand entries they may say for a moment that it is loading.
+- It is only to look at. To set `cbor` or `value` of it, or of anything in it, throws a `TypeError`. What someone types or opens there changes nothing:
+  a `<cbor-input>` goes back to the bytes of the part, and a `<cbor-edit>` is only a table. To change the message, put a `<cbor-edit>` beside the part. A `cbor` that an element was given before it was in the page is dropped.
+- Its message is that of the nearest `data-cbor` or `<cbor-link>` around it, so a part may be in a part. Or say where it is, by
+  `data-cbor="link:#message"`. It can't have any other `data-cbor`.
 
 ## Linking
 
@@ -529,7 +573,8 @@ customElements.define('my-path', MyPath)
 | `cbor`, `error`, `cbor_link`, `selection`, `hover`, `tags` | as [above](#the-elements); `tags` are for the `text` of an entry |
 | `busy` | whether it is loading |
 | `select(place)`, `point(place)` | for what someone does in your element: set `selection` or `hover`, and fire `cbor-select` or `cbor-hover` |
-| `give({u8}, place)` | for other CBOR from someone, for all that show this. What is at `place` is selected then, without a `cbor-select`, or nothing if you leave it out. Given the same array again, it only selects |
+| `give({u8}, place)` | for other CBOR from someone, for all that show this. What is at `place` is selected then, without a `cbor-select`, or nothing if you leave it out. Given the same array again, it only selects. In [a part](#a-part-of-the-cbor) it does nothing |
+| `read_only` | whether this is such a part |
 
 The function is called after each change, with `'bytes'`, `'selection'`, `'hover'`, or `'read'` when more was read.
 

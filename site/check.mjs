@@ -473,7 +473,7 @@ async function check_elements(tab, files) {
   if ('82a1616101f5' !== saved) wrong(`type saves ${saved}`)
   const has = (name, tag) => `!!${inside(name)}.defaultView.customElements.get('${tag}')`
   if (!await tab.run(`['scan', 'link', 'table-core'].every(name => ${inside('type')}.defaultView.customElements.get('cbor-' + name))`)) wrong('type does not define all elements')
-  for (let name of names) if ('type' !== name && await tab.run(has(name, 'cbor-link'))) wrong(`${name} defines more than it uses`)
+  for (let name of names) if (!['type', 'explain'].includes(name) && await tab.run(has(name, 'cbor-link'))) wrong(`${name} defines more than it uses`)
   await expect('show does not have the bytes in a sentence', `{
     let [p, blocks] = [${inside('show')}.querySelector('p'), [...${inside('show')}.querySelectorAll('[data-cbor]:not([inline])')]]
     p.querySelectorAll('[inline]').length > 1 && [...p.querySelectorAll('[inline]')].every(el => 'inline' === p.ownerDocument.defaultView.getComputedStyle(el).display) && blocks.length
@@ -494,6 +494,12 @@ async function check_elements(tab, files) {
   await expect('inspector does not show the columns', `'Offset,Role,Value' === ${columns}`)
   await write('inspector', copied_with(files, 'inspector', cdn, 'hide="length bytes"', 'hide="length"'))
   await expect('inspector does not show the bytes again', `'Offset,Bytes,Role,Value' === ${columns}`)
+  const parts = `[...${inside('explain')}.querySelectorAll('cbor-link')]`
+  await expect('explain does not show the parts', `/^a10126,a70175.*420b71,584054/.test(${parts}.map(el => el.cbor?.toHex()).join())`)
+  await tab.run(`[...${parts}[1].querySelector('cbor-diag').shadowRoot.querySelectorAll('span')].find(el => '"erikw"' === el.textContent).click()`)
+  await expect('explain does not show where the payload is', `'$.content[2]' === ${inside('explain')}.querySelector('cbor-hex').selection?.path && '$[2]' === ${parts}[1].selection.path`)
+  await click_byte('explain', 4)
+  await expect('explain does not show the entry with a byte', `'$.key(0)' === ${parts}[0].selection?.path && null === ${parts}[1].selection`)
   await click_byte('events', 2)
   await expect('events does not say what is selected', `'$.key(0) is "name"' === ${inside('events')}.getElementById('entry').textContent`)
   await click_byte('own', 7)

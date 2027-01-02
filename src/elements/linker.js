@@ -103,6 +103,7 @@ class Group {
 
   /** @param {CBOR_Input} v */
   write(v) {
+    if (_is_part(this.el)) return
     _times.set(this.el, ++_clock)
     if ('string' === typeof v) this.read(v, null, true)
     else this.set({u8: null == v ? undefined : _u8(v)})
@@ -124,7 +125,10 @@ class Group {
       this.failed = undefined
       this.tell('read')
     }
-    if (_by_element.get(this.el)?.is_source && (!spec || is_link)) this.set({error: spec ? 'A link can\'t have a link:' : 'The link has no data-cbor'})
+    if (_is_part(this.el)) {
+      // what gets that tag may be something else, with nothing to say that
+      if (!_by_element.has(this.el)) customElements.whenDefined(this.el.localName).then(_find_later)
+    } else if (_is_source(this.el) && (!spec || is_link)) this.set({error: spec ? 'A link can\'t have a link:' : 'The link has no data-cbor'})
     else if (!is_link) this.read(spec, null, true) // else _resolve says what there is
   }
 
@@ -133,6 +137,7 @@ class Group {
    * @type {(spec: string, by?: Element | null, is_address?: boolean) => void}
    */
   read(spec, by, is_address) {
+    if (_is_part(this.el)) return
     let from = spec = spec.trim(), from_address = is_address && ('#' === spec || '?' === spec[0])
     if (from_address) {
       _watch_address()
@@ -211,12 +216,31 @@ const _watched = /* @__PURE__ */ new WeakSet
 const _times = /* @__PURE__ */ new WeakMap
 let _clock = 0
 
-/** What marks the group that `el` is in: itself or an element around it, also out of shadow roots. @param {Element} el */
-function _mark_of(el) {
+/**
+ * Whether it may become a `<cbor-link at>`, and has no CBOR of its own. What is in that would else show all of the CBOR around it first.
+ * @param {Element} el
+ */
+function _is_late(el) {
+  let spec = el.getAttribute('data-cbor')
+  return (null === spec || IS_LINK.test(spec.trim())) && el.matches('[at]:not(:defined, [is])')
+}
+/** Whether it always marks a group. @param {Element} el */
+const _is_source = el => _by_element.get(el)?.is_source ?? _is_late(el)
+/** Whether it has a part of other CBOR, which only link.js sets. @param {Element} el */
+function _is_part(el) {
+  let link = _by_element.get(el)
+  return link ? 'at' === link.is_source && el.hasAttribute('at') : _is_late(el)
+}
+
+/**
+ * What marks the group that `el` is in: itself or an element around it, also out of shadow roots.
+ * @type {(el: Element, but?: Element | null) => Element}   `but` is no source here
+ */
+function _mark_of(el, but) {
   let alone = el
   for (let /** @type {Node | null} */ at = el, was = at; at; was = at, at = outward(at)) if (at instanceof Element) {
     let link = _by_element.get(at)
-    if (at.hasAttribute('data-cbor') || link?.is_source) return at
+    if (at.hasAttribute('data-cbor') || at !== but && _is_source(at)) return at
     if (link && was instanceof ShadowRoot) alone = at // `el` is a part of it
   }
   return alone
@@ -225,13 +249,14 @@ function _mark_of(el) {
 /**
  * The same, but follows `link:`, twice at most. With `failed`, that leads nowhere, and `at` is where it began.
  * @param {Element} el
+ * @param {Element | null} [but]   as of _mark_of
  * @returns {{at: Element, failed?: string, first?: Element}}   with `first`, by a `link:` there
  */
-function _resolve(el) {
-  let first = _mark_of(el), at = first
+function _resolve(el, but) {
+  let first = _mark_of(el, but), at = first
   for (let n = 0; ; n++) {
     let spec = at.getAttribute('data-cbor')?.trim() ?? ''
-    if (!IS_LINK.test(spec) || _by_element.get(at)?.is_source) return {at, first: n ? first : undefined}
+    if (!IS_LINK.test(spec) || at !== but && _is_source(at)) return {at, first: n ? first : undefined}
     if (2 === n) return {at: first, first, failed: TOO_MANY}
     let found
     try { found = find_near(at, spec.slice(5)) }
@@ -336,7 +361,8 @@ export class Linker {
   /**
    * @param {Element} el
    * @param {(what: CBOR_Change) => void} on_change   'read' is when more entries are known, so there may be an `i_end`
-   * @param {boolean} [is_source]   whether it always marks a group, also without a `data-cbor`, as `<cbor-link>` does
+   * @param {boolean | 'at'} [is_source]   whether it always marks a group, also without a `data-cbor`, as `<cbor-link>` does. That has
+   *   'at', as with that attribute it has a part of other CBOR, found by another Linker of it, without this
    */
   constructor(el, on_change, is_source = false) {
     this.el = el
@@ -349,7 +375,8 @@ export class Linker {
     this._is_far = false // whether by a `link:`, so by what may be anywhere
     /** What was set while it was not in a page, and when. @type {{group: Group, v: CBOR_Input, time: number} | undefined} */
     this._early = undefined
-    _by_element.set(el, this)
+    this._but = is_source ? null : el
+    if (!_by_element.get(el)?.is_source) _by_element.set(el, this)
     let group = _groups.get(el)
     if (is_source && group && !group.value.u8) group.load() // others found it first
   }
@@ -363,7 +390,7 @@ export class Linker {
     _catch_up()
     let early = this._early, is_last = true
     // Whether its group was there before, and has had nothing since
-    for (let /** @type {Node | null} */ at = early ? _resolve(this.el).at : null; at; at = outward(at)) if ((_times.get(at) ?? 0) > (early?.time ?? 0)) is_last = false
+    for (let /** @type {Node | null} */ at = early ? _resolve(this.el, this._but).at : null; at; at = outward(at)) if ((_times.get(at) ?? 0) > (early?.time ?? 0)) is_last = false
     _links.add(this)
     let group = this._find(true), {u8, error, busy} = group.value
     this._early = undefined
@@ -380,7 +407,7 @@ export class Linker {
 
   /** Finds its group, as of now. @returns {Group} */
   _find(is_new = false) {
-    let {at, first, failed} = _resolve(this.el), group = _group_of(at)
+    let {at, first, failed} = _resolve(this.el, this._but), group = _group_of(at)
     if (undefined !== failed) group.fail(failed)
     else if (first) _group_of(first).failed = undefined
     if (!_links.has(this)) return group
@@ -417,16 +444,18 @@ export class Linker {
 
   /**
    * What there is to show; or undefined while there is nothing. Set it, to bytes or to any text that `data-cbor` takes but `link:`, for
-   * all in the group. That leaves `data-cbor` as it is.
+   * all in the group. That leaves `data-cbor` as it is. A part of other CBOR, as of `<cbor-link at>`, can only be read.
    * @type {Uint8Array | undefined}
    */
   get cbor() { return this._group.value.u8 }
   /**
    * @param {CBOR_Input} v
-   * @throws {TypeError} for anything else
+   * @throws {TypeError} for anything else, and for a part
    */
   set cbor(v) {
     let group = this._group
+    // But not for what was set before the tag was defined, as nobody is there to catch it: that element is in the page, but not linked yet
+    if (this.read_only && (_links.has(this) || !this.el.isConnected)) throw new TypeError // a part can only be read
     group.write(v)
     if (_links.has(this)) return
     _watch(document) // for what comes after this
@@ -438,13 +467,16 @@ export class Linker {
   /** Whether it is loading. */
   get busy() { return !!this._group.value.busy }
 
+  /** Whether it can only be read, as a part of other CBOR, which `give` leaves as it is. */
+  get read_only() { return _is_part(this._group.el) }
+
   /**
    * Changes the CBOR for all that show it, as someone did here. Then nothing is selected, or what is at `place`, which fires no
    * `cbor-select`.
    * @param {CBOR_Value} value
    * @param {CBOR_Place | null} [place]
    */
-  give(value, place) { this._group.set(value, this.el, place) }
+  give(value, place) { if (!this.read_only) this._group.set(value, this.el, place) }
 
   /** @type {(what: 'selection' | 'hover') => CBOR_Entry | null} */
   _entry(what) {

@@ -39,7 +39,7 @@ export const linked_css = `
  * share what is selected, and what is under the pointer.
  * @template {new (...args: any[]) => Core} C
  * @param {C} Base
- * @param {boolean} [is_source]   as of `Linker`
+ * @param {boolean | 'at'} [is_source]   as of `Linker`
  * @returns {(new () => InstanceType<C> & Linked) & Omit<C, 'prototype'>}
  */
 export const linked = (Base, is_source) => /** @type {any} */ (class extends Base {
@@ -66,7 +66,8 @@ export const linked = (Base, is_source) => /** @type {any} */ (class extends Bas
 
   /**
    * The bytes that are shown, or undefined while there is nothing. Set it, to bytes or to any text that `data-cbor` takes but
-   * `link:`, for all that are linked. That leaves `data-cbor` as it is. Changes made inside an array later are not seen.
+   * `link:`, for all that are linked. That leaves `data-cbor` as it is. Changes made inside an array later are not seen. In a part of
+   * other CBOR, as of `<cbor-link at>`, it can only be read: to set it throws a TypeError.
    * @type {Uint8Array | undefined}
    */
   get cbor() { return this._link.cbor }

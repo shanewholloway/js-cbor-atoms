@@ -38,7 +38,7 @@ const _reveal = el => el.scrollIntoView({block: 'nearest', inline: 'nearest'})
 
 /**
  * `<cbor-edit data-cbor="8201f5">`: a `<cbor-table>` whose entries can be changed. A change replaces only the bytes of its entry, and
- * the counts around it, and fires `cbor-change`, for all that are linked.
+ * the counts around it, and fires `cbor-change`, for all that are linked. In a part of other CBOR, it is only a `<cbor-table>`.
  */
 export class Edit extends Table {
   // On its styles:
@@ -54,7 +54,7 @@ export class Edit extends Table {
     thead th { height: 1.9rem; }
     #edit { display: flex; gap: .25rem; position: absolute; top: .2rem; right: .25rem; background: var(--_panel); border-radius: var(--_radius); }
     #empty .cell { min-height: 1.6rem; }
-    tr[aria-selected=true] .value, .editing .value { overflow: visible; }
+    .value:has(.cell) { overflow: visible; }
     .editing .value { display: table-cell !important; }
     .cell { display: flex; align-items: center; gap: .5rem; }
     .text { overflow: hidden; text-overflow: ellipsis; }
@@ -124,11 +124,11 @@ export class Edit extends Table {
       h('div', {className: 'tools', part: 'tools'}, this._add_button()))))
     let box = h('div', {id: 'box'})
     this._scroll.replaceWith(box)
-    box.append(h('div', {id: 'edit', part: 'edit'}, this._undo_button, this._redo_button, this._help_button()), this._scroll)
+    this._edit = h('div', {id: 'edit', part: 'edit'}, this._undo_button, this._redo_button, this._help_button())
+    box.append(this._edit, this._scroll)
     box.after(this._far)
     this._root.append(this._said, this._help)
-    // Only for screen readers, which also read what is hidden if it describes something
-    Object.assign(/** @type {HTMLElement} */ (this._root.getElementById('keys')), {hidden: true, textContent: `Keys: ${KEYS.map(([key, what]) => `${key}: ${what}`).join('; ')}`})
+    this._keys = /** @type {HTMLElement} */ (this._root.getElementById('keys'))
     this._root.addEventListener('keydown', ev => this._undo_key(/** @type {KeyboardEvent} */ (ev)))
     Object.assign(this._body, {
       onclick: (/** @type {MouseEvent} */ ev) => {
@@ -207,8 +207,13 @@ export class Edit extends Table {
   _update() {
     let has_focus = this._focus || this._body.contains(this._root.activeElement) // before the rows may go
     super._update()
-    let tr = this._tr, is_empty = !this._u8.length && !this._link.busy && !this.error && !!this.cbor_link // what is added before a `link:` finds any would be lost
-    this._scroll.hidden = false
+    let tr = this._tr, {read_only} = this._link, is_empty = !read_only && !this._u8.length && !this._link.busy && !this.error && !!this.cbor_link // what is added before a `link:` finds any would be lost
+    if (read_only) this._hide_help()
+    else this._scroll.hidden = false
+    this._edit.hidden = read_only
+    // Else only for screen readers, which also read what is hidden if it describes something
+    this._keys.hidden = !read_only
+    set_text(this._keys, `Keys: ${KEYS.slice(0, read_only ? 2 : undefined).map(([key, what]) => `${key}: ${what}`).join('; ')}`)
     if (is_empty) {
       this._none.hidden = true
       if (!this._empty.isConnected) this._body.append(this._empty)
@@ -236,7 +241,7 @@ export class Edit extends Table {
     let model = this._shown, cell = tr.querySelector('.value')
     if (!model || !cell) return // all will be made again
     let row = model.rows[Number(tr.dataset.at)], text = describe(row, 80, this.tags)
-    if (!is_selected) return cell.replaceChildren(text)
+    if (!is_selected || this._link.read_only) return cell.replaceChildren(text)
     let twin = twin_of(model, row), note = h('span', {className: 'note', textContent: twin ? `same key as at ${offset(twin.i0)}` : ''})
     cell.replaceChildren(h('div', {className: 'cell'}, h('span', {className: 'text', textContent: text}), note, this._tools))
     // What can't be done, as far as that is known without reading more: then a click says why
@@ -258,14 +263,14 @@ export class Edit extends Table {
   _quiet() { for (let el of [this._said, this._far]) set_text(el, '') }
 
   /**
-   * Calls `fn`, and shows why it can't be done, if so, by `show`.
+   * Calls `fn`, for what is to be changed, and shows why it can't be done, if so, by `show`. Does nothing where all can only be read.
    * @template T
    * @param {() => T} fn
    * @param {(why: string) => void} [show]
    * @returns {T | undefined}
    */
   _try(fn, show = why => this._explain(why)) {
-    try { return fn() }
+    if (!this._link.read_only) try { return fn() }
     catch (err) {
       if (!(err instanceof SyntaxError)) throw err
       show(err.message)
@@ -526,7 +531,7 @@ export class Edit extends Table {
   /** @type {Table['_key']} */
   _key(ev) {
     if (this._is_for(ev, '.entry') || 'Enter' === ev.key && this._is_for(ev)) return // that presses the button
-    let act = ev.altKey || ev.ctrlKey || ev.metaKey || ev.shiftKey ? undefined
+    let act = this._link.read_only || ev.altKey || ev.ctrlKey || ev.metaKey || ev.shiftKey ? undefined
       : {Enter: () => this._open(), F2: () => this._open(), Insert: () => this._add(), Delete: () => this._remove(), Backspace: () => this._remove(), // that is the delete key of a Mac
         Escape: this._tr && this._tr === this._field?.tr ? () => this._give_up() : undefined}[ev.key]
     if (!act) return super._key(ev)

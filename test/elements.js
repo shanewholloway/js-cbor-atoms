@@ -1997,6 +1997,539 @@ export const cbor_link = {
   },
 }
 
+// COSE_Sign1: the protected header and the payload, at 3 and 12, are CBOR in byte strings
+const SIGNED = 'd28443a10126a10442313147a2616101616202420506'
+/** A message and a part of it, in `<cbor-hex id="all">` and `<cbor-hex id="some">`. */
+const put_part = async (at, { hex = SIGNED, more = '' } = {}) => {
+  stage.innerHTML = `<main data-cbor="${hex}"><cbor-hex id="all"></cbor-hex><cbor-link><cbor-hex id="some"></cbor-hex>${more}</cbor-link></main>`
+  find('cbor-link').at = at
+  await settle()
+  return ['cbor-link', '#all', '#some'].map(find)
+}
+const part_done = async link => { for (let i = 0; i < 500 && link._link.busy; i++) await tick(10) }
+
+export const cbor_link_part = {
+  async 'at is an offset or a path, also into byte strings, and shows the whole entry there'() {
+    const [link, all, some] = await put_part('$')
+    const expect = async (hex, list) => {
+      all.cbor = hex
+      for (const [at, part, size] of list) {
+        Object.assign(link, { at, byteLength: size })
+        assert.equal(`${hex_of(some)} ${some.error}`, `${part} `, `${hex} at ${at}, ${size}`)
+      }
+    }
+    await expect(SIGNED, [
+      ['$', SIGNED], [0, SIGNED], ['$.content', SIGNED.slice(2)], [1, SIGNED.slice(2)], [' 2 ', '43a10126'], ['$.content[0]', '43a10126'],
+      [3, 'a10126'], ['$.content[0].cbor', 'a10126'], [4, '01'], ['$.content[0].cbor.key(0)', '01'], [5, '26'], ['$.content[0].cbor[1]', '26'],
+      ['$.content[1][4]', '423131'], ['$.content[2].cbor["b"]', '02'], [18, '02'], [19, '420506'],
+      // nothing: in the middle of an entry, past the end, no such step, not in a byte string, and what is no path
+      ...[14, 22, 1e9, 1e99, -1, '', ' ', '1.5', '0x1', '$x', '$.contents', '$.content[9]', '$["a"]', '$.cbor', '$.content.cbor', '$.content[0].cborx', '$.content[0][0]',
+        '$.content[0].cbor[1][0]', '$.content[0].cbor[1].cbor', '$.content[2].cbor["b"].cbor', 'item 2', 'content'].map(at => [at, '']),
+      // byteLength, which may cut an entry, and ends at the end of the message at most
+      [1, '8443', 2], ['$.content[0]', '43a1', 2], ['$.content[0].cbor', 'a1', 1], [3, 'a10126a104', 5], [19, '420506', 99], [0, '', 0], [14, '', 2],
+      ['$', SIGNED, 'x'], ['$', SIGNED, -1], ['$', SIGNED, 1.5],
+    ])
+    // without an end, in chunks, a break, tag 24, CBOR in that in CBOR, and an empty byte string
+    await expect('9f5f4101420203ff7f61616162ffd81844d818410740ff', [
+      ['$', '9f5f4101420203ff7f61616162ffd81844d818410740ff'], ['$[0]', '5f4101420203ff'], [2, '4101'], ['$[0].chunk(1)', '420203'], ['$[0].chunk(1).cbor', '0203'],
+      [6, '03'], [7, ''], ['$[0].cbor', ''], ['$[1]', '7f61616162ff'], [22, ''],
+    ])
+    await expect('82d81844d818410740', [['$[0]', 'd81844d8184107'], ['$[0].content', '44d8184107'], ['$[0].content.cbor', 'd8184107'], ['$[0].content.cbor.content.cbor', '07'], [7, '07'], ['$[1]', '40'], ['$[1].cbor', ''], [9, '']])
+    // a sequence of 20, also as the content of a byte string, and the first of two with the same key
+    await expect('01'.repeat(19) + '8102', [['$', '01'], ['item 2', '01'], ['item 20', '8102'], ['item 20[0]', '02'], ['item 21', '']])
+    await expect('a24161438101056161f5', [[`$[h'61']`, '43810105'], [`$[h'61'].cbor`, '810105'], [`$[h'61'].cbor[0]`, '01'], ['$["a"]', 'f5']])
+    await expect('a2616101616102', [['$["a"]', '01']])
+  },
+  async 'takes any path that an entry has'() {
+    const deep = encode({ a: [1, { 'b"][."': new Uint8Array([1]), 2: [-1, 1.5, null] }], ['x'.repeat(60)]: new Map([[new Uint8Array([5]), 1], [[1], 2], [false, 3]]) })
+    const [link, all, some] = await put_part('$', { hex: deep.toHex() })
+    const { rows } = all._link._rows, seen = new Set
+    all._link._read(1e4)
+    for (const { i0, i1, i_end, start } of rows) {
+      if (start) continue
+      all.selection = { i0 }
+      const { path } = all.selection
+      assert.ok(!seen.has(path), path)
+      seen.add(path)
+      link.at = path
+      assert.equal(hex_of(some), deep.slice(i0, i_end ?? i1).toHex(), path)
+    }
+    assert.ok(seen.size > 15)
+  },
+  async 'in malformed CBOR, a part goes on to the end, and shows the error'() {
+    const [link, all, some] = await put_part('$[0]', { more: '<cbor-diag></cbor-diag>' }), diag = find('cbor-diag')
+    for (const [hex, at, part, why] of [
+      ['8282011c05', '$[0]', '82011c05', /reserved/i], ['8282011c05', '$[0][1]', '1c05', /reserved/i], ['8282011c05', '$[0][0]', '01', /^1 /], ['8282011c05', 4, '', /^$/],
+      ['8201', '$', '8201', /truncated/], ['8201', '$[1]', '', /^$/], ['820163', 2, '63', /truncated/], ['8143820118', '$[0].cbor', '820118', /truncated/], ['ff', 0, 'ff', /./],
+    ]) {
+      all.cbor = hex
+      link.at = at
+      await settle()
+      assert.equal(hex_of(some), part, `${hex} at ${at}`)
+      assert.ok(why.test(text(diag)), `${hex} at ${at}: ${text(diag)}`)
+    }
+    all.cbor = '8201820203'; Object.assign(link, { at: 2, byteLength: 2 }); await settle()
+    assert.ok(/truncated/.test(text(diag)), text(diag))
+  },
+  async 'random bytes at any offset throw nothing'() {
+    const [link, all, some] = await put_part(0)
+    for (let i = 0; i < 300; i++) {
+      const u8 = crypto.getRandomValues(new Uint8Array(1 + i % 40))
+      all.cbor = u8
+      for (let at = 0; at <= u8.length; at++) {
+        link.at = at
+        if (some.cbor) assert.ok(u8.toHex().startsWith(hex_of(some), 2*at), `${u8.toHex()} at ${at}: ${hex_of(some)}`)
+        some.selection = { i0: 0 }
+      }
+    }
+  },
+  async 'is as if that were all: offsets and paths, arrow keys, and what is saved'() {
+    const [link, , some] = await put_part('$.content[2].cbor', { more: '<cbor-table></cbor-table>' })
+    assert.equal(hex_of(some) + hex_of(link), 'a2616101616202a2616101616202')
+    assert.ok(some.cbor_link === link && link.cbor_link === link)
+    assert.equal($(some, 'i').textContent + $$(find('cbor-table'), '.offset').slice(1, 4).map(td => td.textContent), '00000000,0001,0003')
+    some.selection = { i0: 6 }
+    assert.equal(`${some.selection.i0} ${some.selection.path}`, '6 $["b"]')
+    key($(some, '.panel'), 'ArrowRight')
+    assert.equal(some.selection.i0, 6)
+    for (let i = 0; i < 9; i++) key($(some, '.panel'), 'ArrowLeft')
+    assert.equal(some.selection.i0, 0)
+    assert.equal(some._u8.toHex(), 'a2616101616202') // what the button saves
+  },
+  async 'selecting and pointing go both ways'() {
+    const [link, all, some] = await put_part('$.content[1]')
+    for (const what of ['selection', 'hover']) {
+      some[what] = { i0: 2 }
+      assert.equal(`${all[what].i0} ${all[what].path}`, '8 $.content[1][4]')
+      all[what] = { i0: 7 }
+      assert.equal(some[what].path, '$.key(0)')
+      all[what] = { i0: 11 }
+      assert.equal(some[what], null)
+      assert.equal(all[what].i0, 11, 'that the part has none takes nothing away')
+      all[what] = { i0: 6, end: true }
+      assert.equal(`${some[what].i0} ${some[what].end}`, '0 true')
+      some[what] = null
+      assert.equal(all[what], null)
+      // in a byte string, it is all of that
+      link.at = '$.content[2].cbor'
+      some[what] = { i0: 3 }
+      assert.equal(`${some[what].path} ${all[what].i0} ${all[what].path}`, '$["a"] 11 $.content[2]')
+      all[what] = { i0: 11 }
+      assert.equal(some[what], null)
+      all[what] = null
+      link.at = '$.content[1]'
+    }
+    $$(some, 'b')[3].click(); await settle()
+    assert.equal(classes(all, 'selected') + classes(some, 'selected'), '423131423131')
+    $$(all, 'b')[7].click(); await settle()
+    assert.equal(classes(all, 'selected') + classes(some, 'selected'), '0404')
+    over($$(some, 'b')[2]); await settle()
+    assert.equal(classes(all, 'hover'), '423131')
+    some.remove(); await settle() // from under the pointer
+    assert.equal(all.hover, null)
+  },
+  async 'the error where CBOR is cut off is only in the part, unless both end there'() {
+    const [link, all, some] = await put_part('$[0]', { hex: '82820102f5' })
+    link.byteLength = 2 // 8201
+    some.selection = { i0: 2 }
+    assert.equal(`${some.selection.kind} ${all.selection}`, 'error null')
+    all.cbor = '828201'; link.byteLength = null
+    some.selection = { i0: 2 }
+    assert.equal(`${hex_of(some)} ${some.selection.kind} ${all.selection.kind}`, '8201 error error')
+  },
+  async 'an event is once, from the part, and about it'() {
+    const [link, all, some] = await put_part('$.content[2].cbor'), main = find('main'), seen = []
+    const on_event = ({ type, target, detail: { entry, cbor, by } }) => seen.push(`${type.slice(5)} ${target.localName} ${entry?.path ?? cbor?.toHex()} ${by?.id}`)
+    for (const name of ['cbor-select', 'cbor-hover', 'cbor-change']) main.addEventListener(name, on_event)
+    $$(some, 'b')[3].click()
+    over($$(some, 'b')[3])
+    $(some, '.panel').dispatchEvent(new PointerEvent('pointerleave'))
+    $$(all, 'b')[2].click()
+    assert.equal(seen.splice(0).join(), 'select cbor-link $["a"] some,hover cbor-link $["a"] some,hover cbor-link undefined some,select main $.content[0] all')
+    all.cbor = '8100'
+    assert.equal(seen.splice(0).join(), 'change cbor-link undefined undefined,change main 8100 undefined')
+    link.at = '$[0]'
+    assert.equal(seen.splice(0).join(), 'change cbor-link 00 undefined')
+    await settle()
+    over($$(some, 'b')[0]); seen.length = 0
+    link.remove() // from under the pointer
+    assert.equal(`${seen} ${all.hover}`, 'hover main undefined  null')
+  },
+  async 'follows the message, and what at says, and is quiet while nothing is there'() {
+    const [link, all, some] = await put_part('$[1]', { hex: '8201820203' })
+    assert.equal(hex_of(some), '820203')
+    some.selection = { i0: 1 }
+    all.cbor = '83018205060a'
+    assert.equal(hex_of(some) + some.selection, '820506null')
+    some.selection = { i0: 2 }
+    assert.equal(all.selection.path, '$[1][1]')
+    for (const v of ['8101', null, 'zz']) {
+      all.cbor = v; await settle()
+      assert.equal(hex_of(some) + some.error + $(some, '.none').textContent, 'No CBOR yet')
+    }
+    find('main').dataset.cbor = '820102'; await settle()
+    assert.equal(hex_of(some), '02')
+    link.setAttribute('bytelength', '0'); await settle()
+    assert.equal(hex_of(some) + link.byteLength, '0')
+    link.byteLength = null; link.at = 0
+    assert.equal(hex_of(some) + link.getAttribute('at') + link.hasAttribute('bytelength'), '8201020false')
+    all.cbor = 'url:data:,%82%05%06'
+    assert.ok(some._link.busy && undefined === some.cbor)
+    await loaded(all)
+    assert.equal(hex_of(some), '820506')
+  },
+  async 'is only to look at: setters throw, and what someone gives it is ignored, and never changes the message'() {
+    const [link, all, some] = await put_part('$.content[1]', { more: '<cbor-input><select slot="samples"><option value=""></option><option value="05">5</option><option value="url:none">none</option></select></cbor-input>' })
+    const input = find('cbor-input'), select = find('select'), events = [], same = async what => {
+      await settle()
+      assert.equal(`${[all, link, some, input].map(hex_of)} ${$(input, 'textarea').value} ${select.value}${input.error} ${events}`, `${SIGNED},a104423131,a104423131,a104423131 a1 04 42 31 31  `, what)
+    }
+    stage.addEventListener('cbor-change', ({ target }) => events.push(target.localName), { once: true })
+    await same('at the start')
+    link.insertAdjacentHTML('afterend', '<cbor-diag data-cbor="link:cbor-link"></cbor-diag>'); await settle()
+    const mine = new Linker(link.appendChild(document.createElement('i')), () => {})
+    mine.connect()
+    for (const el of [link, some, input, find('cbor-diag'), mine]) for (const v of ['05', hex_u8('05'), null, 'zz', 'url:none', 5]) {
+      assert.throws(() => { el.cbor = v }, TypeError)
+      await same(`cbor = ${v}`)
+    }
+    mine.disconnect()
+    some._link.give({ u8: hex_u8('05') }); await same('give')
+    type(input, '05'); await same('typed')
+    type(input, 'zz'); await same('typed, and bad')
+    type_select(select, '05'); await same('a sample')
+    type_select(select, 'url:none'); await same('a sample to load')
+    await input.open_file(new Blob([hex_u8('05')])); await same('a file')
+    const late = document.createElement('cbor-hex')
+    late.cbor = '05'
+    link.append(late); await same('set before it came')
+    assert.equal(hex_of(late), 'a104423131')
+    const bound = elements_with({ Hex }, { encode, decode }), early = document.createElement('early-hex')
+    Object.assign(early, { cbor: '05', value: 5, tags: null })
+    link.append(early)
+    bound.define({ Hex: 'early-hex' }); await same('set before its tag was defined, which does not throw')
+    assert.equal(hex_of(early) + early.tags, 'a104423131null') // the others are set
+    assert.throws(() => { early.value = 5 }, TypeError)
+    assert.equal(JSON.stringify(early.value), '{}') // a Map
+    await same('value')
+    const made = Object.assign(document.createElement('cbor-link'), { at: 0 })
+    assert.throws(() => { made.cbor = '05' }, TypeError)
+    link.dataset.cbor = 'link:main'; await same('a link: to the same')
+  },
+  async 'at may come and go'() {
+    const { error } = console, seen = []
+    console.error = (...args) => seen.push(args[0])
+    try {
+      stage.innerHTML = '<main data-cbor="820102"><cbor-link data-cbor="05"><cbor-hex></cbor-hex></cbor-link></main>'
+      await settle()
+      const link = find('cbor-link'), hex = find('cbor-hex')
+      assert.equal(hex_of(hex) + link.at + link.byteLength, '05nullnull')
+      link.removeAttribute('data-cbor'); link.at = '$[1]'; await settle()
+      assert.equal(hex_of(hex), '02')
+      link.dataset.cbor = '06'; await settle() // its own can't be both
+      assert.ok(/^With at, /.test(hex.error) && undefined === hex.cbor, hex.error)
+      link.at = null; await settle()
+      assert.equal(hex_of(hex), '06')
+      link.cbor = '07'
+      assert.equal(hex_of(hex) + hex_of(find('main cbor-hex')), '0707')
+      assert.ok(1 === seen.length && /With at/.test(seen[0]), seen.join())
+    } finally { console.error = error }
+  },
+  async 'complains if there is nothing it could be a part of, also in a circle'() {
+    const { error } = console, seen = []
+    console.error = (...args) => seen.push(args[0])
+    try {
+      for (const html of ['<cbor-link at="0"><cbor-hex></cbor-hex></cbor-link>', '<cbor-link at="0" data-cbor="05"><cbor-hex></cbor-hex></cbor-link>',
+        '<main data-cbor="05"><cbor-link at="0" data-cbor><cbor-hex></cbor-hex></cbor-link></main>',
+        '<i><cbor-link at="0" id="a" data-cbor="link:#b"><cbor-hex></cbor-hex></cbor-link></i><i><cbor-link id="b" at="0" data-cbor="link:#a"></cbor-link></i>']) {
+        stage.innerHTML = html; await settle()
+        assert.ok(/^With at, /.test(find('cbor-hex').error) && seen.length && seen.every(s => /^cbor-link: With at, /.test(s)), `${html}: ${seen}`)
+        seen.length = 0
+      }
+      // a circle that closes while there is something in it
+      stage.innerHTML = '<cbor-link id="a" data-cbor="05"></cbor-link><cbor-link id="b" at="0" data-cbor="link:#a"></cbor-link>'; await settle()
+      assert.equal(hex_of(find('#b')), '05')
+      Object.assign(find('#a'), { at: 0 }).dataset.cbor = 'link:#b'; await settle()
+      assert.ok(['#a', '#b'].every(id => /^With at/.test(find(id).error)))
+      find('#a').at = null; find('#a').dataset.cbor = '06'; await settle()
+      assert.equal(hex_of(find('#b')), '06')
+      seen.length = 0
+      stage.innerHTML = '<cbor-link at="0" data-cbor="link:<"></cbor-link>'; await settle()
+      assert.ok(/^Not a selector/.test(find('cbor-link').error) && 1 === seen.length)
+    } finally { console.error = error }
+  },
+  async 'by link:, a part is of what is elsewhere, and waits for it'() {
+    stage.innerHTML = '<div data-cbor="05"><cbor-link at="$[1]" data-cbor="link:#message"><cbor-hex></cbor-hex></cbor-link></div><cbor-diag data-cbor="link:cbor-link"></cbor-diag>'
+    await settle()
+    const hex = find('cbor-hex'), diag = find('cbor-diag')
+    assert.equal(hex_of(hex) + hex.error + $(hex, '.none').textContent, 'No CBOR yet')
+    stage.insertAdjacentHTML('beforeend', '<cbor-input id="message" data-cbor="8201820203"></cbor-input>'); await settle()
+    assert.equal(hex_of(hex) + hex_of(diag), '820203820203')
+    type(find('#message'), '820506')
+    assert.equal(hex_of(hex), '06')
+    diag.selection = { i0: 0 }
+    assert.equal(find('#message').selection.path, '$[1]')
+    find('#message').remove(); await settle()
+    assert.equal(hex_of(hex) + hex.error, '')
+  },
+  async 'a part may be in a part'() {
+    const [, all, some] = await put_part('$.content[2]', { more: '<cbor-link id="in" at="$.cbor"><cbor-link id="inner" at=\'$["b"]\'><cbor-hex id="last"></cbor-hex></cbor-link></cbor-link>' })
+    const last = find('#last'), seen = []
+    assert.equal([all, some, find('#in'), last].map(hex_of).join(), `${SIGNED},47a2616101616202,a2616101616202,02`)
+    stage.addEventListener('cbor-select', ({ target }) => seen.push(target.id), { once: true })
+    last._link.select({ i0: 0 })
+    assert.equal(`${find('#in').selection.path} ${some.selection.path} ${all.selection.path} ${seen}`, '$["b"] $ $.content[2] inner')
+    all.selection = { i0: 15 }
+    assert.equal(`${find('#in').selection.path} ${last.selection}`, '$["a"] null')
+    assert.throws(() => { last.cbor = '05' }, TypeError)
+    all.cbor = 'd28443a10126a10442313147a2616101616203420506'
+    assert.equal(hex_of(last), '03')
+  },
+  async 'a cbor-scan in a part starts at its first entry, unless something else is selected'() {
+    const [link, all] = await put_part('$.content[1]', { more: '<cbor-scan></cbor-scan>' }), scan = find('cbor-scan')
+    assert.equal(`${scan.selection.path} ${all.selection.path}`, '$ $.content[1]')
+    all.selection = { i0: 2 }
+    link.at = '$.content[2].cbor'; await settle()
+    assert.equal(`${scan.selection} ${all.selection.path}`, 'null $.content[0]')
+  },
+  async 'is never all of the message, when its tag is defined after those of the others'() {
+    for (const tag of ['late-part', 'late-other']) {
+      const shown = []
+      customElements.define(`${tag}-hex`, class extends Hex { _update() { shown.push(hex_of(this)); super._update() } })
+      stage.innerHTML = `<main data-cbor="820102"><${tag} at="$[1]"><${tag}-hex></${tag}-hex></${tag}><${tag} at="$[0]" data-cbor=" link:main"><${tag}-hex></${tag}-hex></${tag}></main>`
+      await settle()
+      assert.equal(`${[...new Set(shown)]}${find(`${tag}-hex`).error}`, '')
+      if ('late-part' === tag) customElements.define(tag, class extends Link {})
+      else customElements.define(tag, class extends HTMLElement {}) // then `at` is something of its own
+      await settle()
+      assert.equal([...new Set(shown)].join(), 'late-part' === tag ? ',02,01' : ',820102')
+    }
+    // `at` of cbor-details is something else
+    stage.innerHTML = '<late-details id="own" data-cbor="820102" at="1"></late-details><p data-cbor="05"><late-details id="none" at="0"></late-details></p><cbor-hex data-cbor="link:#own"></cbor-hex><cbor-diag data-cbor="link:#none"></cbor-diag>'
+    await settle()
+    customElements.define('late-details', class extends Details {}); await settle()
+    assert.equal(['#own', '#none', 'cbor-hex', 'cbor-diag'].map(id => hex_of(find(id))).join(), '820102,05,820102,05')
+  },
+  async 'is the same by any order of changes at once'() {
+    const steps = {
+      message: main => { main.dataset.cbor = '830102820506' }, cbor: main => { main.cbor = '83010282050607' }, b: () => { find('#b').dataset.cbor = '830405820708' },
+      link: (_, link) => { link.dataset.cbor = 'link:#b' }, at: (_, link) => { link.at = '$[2]' }, size: (_, link) => { link.setAttribute('bytelength', '2') },
+    }, names = Object.keys(steps)
+    for (const a of names) for (const b of names) for (const c of ['', ...names]) {
+      if (a === b || b === c || a === c) continue
+      stage.innerHTML = '<cbor-hex id="main" data-cbor="820102"></cbor-hex><i id="b" data-cbor="83090a8207"></i><cbor-link at="$[1]" data-cbor="link:#main"><cbor-diag></cbor-diag></cbor-link>'
+      const link = find('cbor-link'), diag = find('cbor-diag'), shown = async el => { await tick(0); await el.updateComplete; return `${hex_of(el)} ${text(el)}` }
+      await shown(diag)
+      for (const name of [a, b, c]) steps[name]?.(find('#main'), link)
+      const at_once = hex_of(diag)
+      const then = await shown(diag), fresh = link.cloneNode(true) // finds it anew
+      stage.append(fresh)
+      assert.equal(`${at_once} ${then}`, `${hex_of(fresh)} ${await shown(fresh.firstChild)}`, [a, b, c].join())
+      assert.ok(hex_of(fresh) || ![a, b, c].some(name => ['message', 'cbor', 'link'].includes(name)), [a, b, c].join())
+    }
+  },
+  async 'an earlier lookup that goes on is given up'() {
+    const big = dense(3e5), [link, all, some] = await put_part('$[1]')
+    stage.insertAdjacentHTML('beforeend', '<cbor-link id="other" at="$" data-cbor="link:main"></cbor-link>')
+    const other = find('#other')
+    const expect = async (change, hex) => {
+      all.cbor = big
+      link.at = '$[299999]'; other.at = '$'; other.at = '$[299999]' // the last takes as long, and begins later
+      assert.ok(link._link.busy && other._link.busy)
+      change()
+      assert.equal(hex_of(some), hex)
+      await part_done(other); await tick(30)
+      assert.equal(hex_of(other) + hex_of(some), `8101${hex}`)
+    }
+    await expect(() => { link.at = '$[1]' }, '8101')
+    await expect(() => { link.at = '$[9].x' ; link.at = 1e9 }, '')
+    await expect(() => { link.dataset.cbor = '05'; link.at = null }, '05')
+    stage.replaceChildren()
+  },
+  async 'what was under the pointer is so no longer once at changes'() {
+    const [link, all, some] = await put_part('$.content[1]')
+    over($$(some, 'b')[2])
+    assert.equal(all.hover.path, '$.content[1][4]')
+    link.at = '$.content[0]'
+    assert.equal(`${some.hover} ${all.hover}`, 'null null')
+    all.hover = { i0: 2 }; link.at = '$.content[0].cbor' // that of the page stays
+    assert.equal(all.hover.path, '$.content[0]')
+  },
+  async 'what is selected in the part before it follows the message is no place in that'() {
+    customElements.define('my-eager', class extends HTMLElement {
+      link = new Linker(this, what => { if ('bytes' === what && 4 === this.link.cbor?.length) find('cbor-hex').selection = { i0: 0 } })
+      connectedCallback() { this.link.connect() }
+      disconnectedCallback() { this.link.disconnect() }
+    })
+    stage.innerHTML = '<main data-cbor="820102"><my-eager></my-eager><cbor-link at="$[1]"><cbor-hex></cbor-hex></cbor-link></main>'; await settle()
+    find('my-eager').link.cbor = '83010203' // it hears of that first
+    assert.equal(`${hex_of(find('cbor-hex'))} ${find('my-eager').link.selection} ${find('cbor-hex').selection}`, '02 null null')
+  },
+  async 'at of an element of your own is not for a part'() {
+    customElements.define('my-src', class extends HTMLElement {
+      link = new Linker(this, () => {}, true)
+      connectedCallback() { this.link.connect() }
+      disconnectedCallback() { this.link.disconnect() }
+    })
+    stage.innerHTML = '<main data-cbor="820102"><my-src at="$[1]" data-cbor="05"><cbor-hex></cbor-hex></my-src></main>'; await settle()
+    const hex = find('cbor-hex')
+    assert.equal(hex_of(hex), '05')
+    hex.cbor = '06'
+    assert.equal(hex_of(hex) + find('my-src').link.cbor.toHex(), '0606')
+  },
+  async 'cbor-edit in a part is only a cbor-table'() {
+    const [link, all] = await put_part('$.content[1]', { more: '<cbor-edit></cbor-edit><cbor-table></cbor-table>' }), el = find('cbor-edit'), table = find('cbor-table'), events = []
+    const rows = z => $$(z, 'tbody tr').map(tr => tr.textContent).join('|'), seen = z => $$(z, 'button, #keys, .note, #far, #help, #empty').filter(y => y.checkVisibility() && 'far' !== y.id).map(y => y.className || y.id || y.textContent).join() + ($(z, '#far')?.textContent ?? '')
+    const same = what => {
+      assert.equal(`${hex_of(all)} ${rows(el)} ${seen(el)} ${events}`, `${SIGNED} ${rows(table)} ${seen(table)} `, what)
+      assert.equal(`${$(el, '.field')} ${$(el, '[role=status]').textContent} ${$$(el, '.cell, .tools').length}`, 'null  0', what)
+    }
+    stage.firstElementChild.addEventListener('cbor-change', ({ target }) => events.push(target.localName))
+    same('at the start')
+    assert.ok(/to step/.test($(table, '#keys').textContent) && !/edit|undo/.test($(el, '#keys').textContent))
+    $$(el, 'tbody tr')[2].click(); await settle()
+    assert.equal(`${selected(el)?.rowIndex} ${table.selection.path} ${all.selection.path}`, '3 $[4] $.content[1][4]')
+    same('selected')
+    for (const name of ['Enter', 'F2', 'Insert', 'Delete', 'Backspace']) { assert.ok(key(selected(el), name), 'left to the page'); await settle(); same(name) }
+    for (const more of [{ key: 'z' }, { key: 'z', shiftKey: true }, { key: 'y' }]) { selected(el).dispatchEvent(new KeyboardEvent('keydown', { ctrlKey: true, bubbles: true, cancelable: true, ...more })); await settle(); same(more.key) }
+    selected(el).dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); await settle(); same('a double click')
+    for (const button of $$(el, '#edit button').slice(0, 2)) button.click()
+    el.undo(); el.redo(); el._add(); el._remove(); await settle(); same('by a script')
+    key(selected(el), 'ArrowUp'); await settle()
+    assert.equal(all.selection.path, '$.content[1].key(0)')
+    over($$(el, 'tbody tr')[2]); await settle()
+    assert.equal(all.hover.path, '$.content[1][4]')
+    link.at = '$.nowhere'; await settle()
+    assert.equal(`${$(el, '[part=none]').checkVisibility()} ${$(el, '[part=none]').textContent} ${seen(el)}`, 'true No CBOR yet ', 'no empty document, to add to')
+  },
+  async 'cbor-edit can change again what is no longer a part, and the other way around'() {
+    stage.innerHTML = '<main data-cbor="820102"><cbor-link data-cbor="820304"><cbor-edit></cbor-edit></cbor-link></main>'; await settle()
+    const link = find('cbor-link'), el = find('cbor-edit'), main = find('main'), can = () => `${$(el, '#edit').checkVisibility()} ${$$(el, '.tools').length} ${hex_of(el)}`
+    const open = async () => { el.selection = { i0: 1 }; await settle(); key(selected(el), 'Enter'); await settle(); return $(el, '.field') }
+    const write = async text => { const field = await open(); field.value = text; key(field, 'Enter'); await settle() }
+    await write('7')
+    assert.equal(can(), 'true 1 820704')
+    ;(await open()).value = '8'
+    $(el, '#edit .help').click()
+    link.at = '$'; link.removeAttribute('data-cbor') // also while its field is open, and with a history
+    await settle(); el.undo(); await settle()
+    assert.equal(`${await open()} ${can()} ${$(el, '#help').matches(':popover-open')} ${main.dataset.cbor}`, 'null false 0 820102 false 820102')
+    link.dataset.cbor = '820506'; link.at = null; await settle()
+    await write('9')
+    assert.equal(can(), 'true 1 820906')
+    el.undo(); await settle()
+    assert.equal(can(), 'true 1 820506')
+    // moved out of a part, and into it
+    link.removeAttribute('data-cbor'); link.at = '$[1]'; await settle()
+    assert.equal(can(), 'false 0 02')
+    main.append(el); await settle()
+    await write('3')
+    assert.equal(`${can()} ${hex_of(link)}`, 'true 1 820302 02')
+    ;(await open()).value = '4'
+    link.append(el); await settle(); el.undo(); await settle()
+    assert.equal(`${$(el, '.field')} ${can()} ${hex_of(main.appendChild(document.createElement('cbor-hex')))}`, 'null false 0 02 820302')
+  },
+  async 'each edit of the message beside it updates the part, and what is selected next is so in both'() {
+    for (const more of ['', '<cbor-scan></cbor-scan>']) {
+      const [link, all, some] = await put_part('$[2]', { hex: '8300a1616101820506', more })
+      find('main').append(document.createElement('cbor-edit')); await settle()
+      const el = find('main > cbor-edit'), state = () => `${hex_of(all)} ${hex_of(some)} ${el.selection?.path ?? null} ${some.selection?.path ?? null} ${$$(el, 'tbody tr').indexOf(selected(el))}`
+      const write = async (i0, text) => {
+        el.selection = { i0 }; await settle()
+        key(selected(el), 'Enter'); await settle()
+        Object.assign($(el, '.field'), { value: text }); key($(el, '.field'), 'Enter'); await settle()
+      }
+      const press = async name => { key(selected(el), name); await settle() }
+      await write(1, '"ab"') // before it, which moves it
+      assert.equal(state(), '83626162a1616101820506 820506 $[0] null 1')
+      await write(9, '300') // in it
+      assert.equal(state(), '83626162a16161018219012c06 8219012c06 $[2][0] $[0] 7')
+      el.undo(); await settle()
+      assert.equal(state(), '83626162a1616101820506 820506 $[2][0] $[0] 7')
+      el.undo(); await settle()
+      assert.equal(state(), '8300a1616101820506 820506 $[0] null 1')
+      el.redo(); el.redo(); await settle()
+      assert.equal(state(), '83626162a16161018219012c06 8219012c06 $[2][0] $[0] 7')
+      el.undo(); el.undo(); await settle()
+      el.selection = { i0: 6 }; await settle(); await press('Delete') // what it shows
+      assert.equal(`${hex_of(all)} ${hex_of(some)} ${some.error} ${some.selection}`, '8200a1616101   null')
+      el.undo(); await settle()
+      assert.equal(state(), '8300a1616101820506 820506 $[2] $ 6')
+      el.selection = { i0: 2 }; await settle(); await press('Delete') // another is there now
+      assert.equal(`${hex_of(all)} ${hex_of(some)}`, '8200820506 ')
+      el.undo(); await settle()
+      link.at = 6 // by an offset, which may now be that of nothing
+      await write(1, '"abcd"')
+      assert.equal(state(), '83' + '6461626364' + 'a1616101820506 a1616101 $[0] null 1')
+      el.undo(); await settle()
+      assert.equal(state(), '8300a1616101820506 820506 $[0] null 1')
+      some.selection = { i0: 2 }; await settle() // and from the part to the editor
+      await press('Backspace')
+      assert.equal(state(), '8300a16161018105 8105 ' + state().split(' ').slice(2).join(' '))
+      assert.equal(some.selection?.path ?? null, el.selection?.path.startsWith('$[2]') ? '$' + el.selection.path.slice(4) : null)
+    }
+  },
+  async 'cbor-edit by a link: that finds nothing yet, in a part and beside it'() {
+    stage.innerHTML = '<cbor-link data-cbor="link:#late" at="$[1]"><cbor-edit></cbor-edit></cbor-link><cbor-edit data-cbor="link:#late"></cbor-edit>'
+    await settle()
+    const [part, el] = stage.querySelectorAll('cbor-edit')
+    const state = () => [part, el].map(z => `${hex_of(z)} ${!!$(z, '#empty')} ${$(z, '[part=none]').checkVisibility()} ${$(z, '#edit').checkVisibility()}`).join(', ')
+    const nothing = ' false true false,  false true true'
+    assert.equal(state(), nothing)
+    stage.insertAdjacentHTML('beforeend', '<i id="late" data-cbor=""></i>'); await settle()
+    assert.equal(state(), ' false true false,  true false true', 'only what can be changed has the row to add to')
+    $(el, '#empty .tools button').click(); await settle()
+    const write = async text => { $(el, '.field').value = text; key($(el, '.field'), 'Enter'); await settle() }
+    await write('hex:820102')
+    assert.equal(state(), '02 false false false, 820102 false false true')
+    el.selection = { i0: 2 }; await settle(); key(selected(el), 'Enter'); await settle()
+    await write('zz') // no value: it stays open, and changes nothing
+    assert.equal(`${state()} ${$(el, '.field').value} ${part.selection.path} ${$(part, '.field')}`, '02 false false false, 820102 false false true zz $ null')
+    key(selected(el), 'Escape'); await settle()
+    key(selected(el), 'Enter'); await settle(); await write('7')
+    assert.equal(hex_of(part), '07')
+    el.undo(); await settle()
+    assert.equal(hex_of(part), '02')
+    selected(el).dispatchEvent(new KeyboardEvent('keydown', { key: 'y', ctrlKey: true, bubbles: true, cancelable: true })); await settle()
+    assert.equal(hex_of(part), '07')
+    find('#late').remove(); await settle()
+    assert.equal(state(), nothing)
+  },
+  async 'moved or taken out, it follows again once it is back'() {
+    const [link, all, some] = await put_part('$.content[1]')
+    const rows = some._link._rows
+    find('main').append(link); await settle()
+    assert.ok(rows === some._link._rows, 'the same, so its elements stay as they are')
+    some.selection = { i0: 1 }
+    link.remove()
+    all.cbor = 'd28443a10126a104426162'; await settle()
+    assert.equal(hex_of(link), 'a104423131')
+    stage.append(link); link.dataset.cbor = 'link:main'; await settle()
+    assert.equal(hex_of(some), 'a104426162')
+    const made = document.createElement('cbor-link')
+    Object.assign(made, { at: '$.content[0].cbor', byteLength: 2 })
+    find('main').append(made)
+    assert.equal(hex_of(made), 'a101')
+  },
+  async 'a large message leaves the page responsive'() {
+    const big = dense(3e5), [link, all, some] = await put_part('$[299999]')
+    all.cbor = big
+    assert.ok(some._link.busy)
+    let longest = 0
+    for (let t = performance.now(); some._link.busy; t = performance.now()) { await tick(0); longest = Math.max(longest, performance.now() - t) }
+    assert.equal(hex_of(some), '8101')
+    assert.ok(longest < 1000, `${Math.round(longest)} ms at once`)
+    all.cbor = '8101' // given up
+    link.at = '$'; all.cbor = big; all.cbor = '05'
+    assert.equal(hex_of(some), '05')
+    all.cbor = big; await part_done(link)
+    assert.equal(some.cbor?.length, big.length)
+    all.cbor = encode([new Uint8Array(4e6), 1]); link.at = 4000006; await part_done(link)
+    assert.equal(hex_of(some), '01')
+    stage.replaceChildren()
+  },
+}
+
 export const example = {
   async 'examples/cbor_scan.html opens what is after the #'() {
     stage.innerHTML = '<iframe src="../examples/cbor_scan.html#8201f5" width="1200" height="800"></iframe>'

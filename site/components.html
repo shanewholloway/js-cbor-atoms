@@ -33,6 +33,16 @@ its bytes, and <code>&lt;cbor-details&gt;</code> says all about it. <code>hide</
 columns of the table to leave out: remove <code>bytes</code> there to see that one again.</p>
 <div class="try"><a href="./examples/elements/inspector.html">inspector.html</a></div>
 
+<h2>Explain a message</h2>
+<p>A message may have CBOR inside a byte string, as what is signed has to stay the same to the last byte. This one is a token of
+<a href="https://www.rfc-editor.org/rfc/rfc8392#appendix-A.3">RFC 8392</a>, signed with COSE, and both its protected header and its payload
+are like that. <code>&lt;cbor-link&gt;</code> with an <code>at</code> gives what is in it only that part, as if that were all, and
+<code>.cbor</code> in its path goes into a byte string. Click on a claim in the payload, or point at it, and the bytes of the message show
+where the payload is. Click on a byte of the payload there, and the part shows which entry that is.</p>
+<p>Tag 24 says that a byte string has CBOR in it. Where that is the whole message, as in <code>d8184382f505</code>, what is inside is at
+<code>$.content.cbor</code>.</p>
+<div class="try"><a href="./examples/elements/explain.html">explain.html</a></div>
+
 <h2>Samples and files</h2>
 <p><code>&lt;cbor-input&gt;</code> takes hex and base64, and files: choose one, or drop it on the box. To offer samples, put a
 <code>&lt;select&gt;</code> inside. The value of an option is hex, base64, or <code>url:</code> and the address of a file.</p>
