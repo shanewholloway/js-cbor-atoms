@@ -48,6 +48,28 @@
   you to change there, such as slips in their edits. Uncommitted changes in it are
   theirs: leave them alone, and out of your commits.
 
+### Work that belongs in another session
+
+The user often has several sessions open, on related work, and may lose track of
+which one is doing what.
+
+- Before starting on a request, check whether it fits this session better than
+  another: compare it with the queue, `git worktree list` and `ListAgents`. If it
+  belongs to another task, don't start on it. Say so first, in one line: which
+  task, worktree and session it belongs to, and why.
+- If that session is running, offer to send it the work, showing the message. Send
+  it with `SendMessage` once the user agrees. Sessions get renamed, so take the
+  name from `ListAgents` each time, and if it isn't clear which session is the
+  right one, ask.
+- If there is no such session, or it can't be reached, give a block to copy and
+  paste instead, and say where to paste it: an open session, or a new one started
+  in that worktree.
+- Either way, the message must make sense by itself: the task, the worktree's path
+  and branch, what is wanted, the user's decisions word for word, and the files that
+  matter. The other session hasn't seen this conversation.
+- If it could go either way, say which you'd pick and ask. If it clearly belongs
+  here, just do it, without mentioning this.
+
 ### Releases
 
 - Before a release, and when asked to update the website, go through "For each release"
