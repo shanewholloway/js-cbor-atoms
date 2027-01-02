@@ -142,7 +142,13 @@ export const nested_calls = {
   },
 }
 
-// Too deep for recursion: a RangeError at any point, also where one is cleaned up
+// What the engine throws when its stack is full: RangeError, but InternalError in Firefox
+const StackError = (() => {
+  const deeper = () => deeper() + 1
+  try { deeper() } catch (err) { return err.constructor }
+})()
+
+// Too deep for recursion: that error at any point, also where one is cleaned up
 export const too_deep = {
   'an object that one could not take off the path, as the stack was full, is taken off further up'() {
     const enc = wtr_with(encode_with, by_typenames), { active } = enc.enc, v = [[[1]]]
@@ -156,7 +162,7 @@ export const too_deep = {
     for (let i = 0; i < 2e4; i++) v = i % 2 ? [v] : { v }
     for (let i = 0; i < 20; i++) {
       const at_depth = n => n ? at_depth(n - 1) : encode(v)
-      assert.throws(() => at_depth(i), RangeError)
+      assert.throws(() => at_depth(i), StackError)
       assert.equal(encode.enc.active.length, 0)
       u8(encode([v, 1].slice(1)), '8101')
     }

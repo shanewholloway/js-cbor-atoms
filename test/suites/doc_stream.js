@@ -296,6 +296,17 @@ export const waiting = {
 //////////////////////////////////////////////////////
 // Sources
 
+/**
+ * A bug of Firefox, seen in 162: when an error ends `for await`, and `return()` of the source then
+ * rejects, that replaces the error. By the spec it doesn't. One that `return()` throws itself is fine.
+ */
+async function rejected_return_wins() {
+  const source = { [Symbol.asyncIterator]: () => ({
+    next: async () => ({ done: false }), return: async () => { throw 'return' } }) }
+  try { for await (const _ of source) throw 'body' }
+  catch (err) { return 'return' === err }
+}
+
 export const sources = {
   async 'sync iterables, async generators and async iterables'() {
     const chunks = [U8(0x82, 1), U8(2)]
@@ -350,10 +361,11 @@ export const sources = {
   },
   async 'an error is not replaced by one of stopping the source'() {
     const mine = new Error('mine'), other = new Error('other')
+    const stop = await rejected_return_wins() ? () => { throw other } : async () => { throw other }
     const r_mine = r_any_std.with({ open: () => { throw mine } })
     for (const [h, is] of [['80', err => err === mine], ['ff', err => err instanceof SyntaxError]]) {
       const source = { [Symbol.asyncIterator]: () => ({
-        next: async () => ({ value: from_hex(h), done: false }), return: async () => { throw other } }) }
+        next: async () => ({ value: from_hex(h), done: false }), return: stop }) }
       const { err } = await outcome(iter_docs(r_mine, source))
       assert.ok(is(err), `${h}: ${err}`)
     }
