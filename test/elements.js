@@ -166,7 +166,7 @@ export const cbor_diag = {
   },
   async 'colors by kind'() {
     const el = await put('<cbor-diag data-cbor="8401616141ffc1f5"></cbor-diag>')
-    assert.equal($$(el, 'span:not(.k-space, .k-punct)').map(z => `${z.className}=${z.textContent}`).join(),
+    assert.equal($$(el, 'pre span:not(.k-space, .k-punct)').map(z => `${z.className}=${z.textContent}`).join(),
       `k-number=1,k-text="a",k-bytes=h'ff',k-comment=/tag: epoch time/,k-tag=1,k-literal=true,k-comment=/end of item 1, bytes 0..8/`)
   },
   async 'has the options of diag'() {
@@ -228,6 +228,18 @@ export const cbor_hex = {
     }
     assert.equal(seen.join(), '9f,01,6161,02,ff,ff,02,6161,01,9f')
     assert.equal($(el, '#said').textContent, 'array(_), at 0000')
+  },
+  async 'Escape hides the tooltip, wherever the focus is'() {
+    const el = await put('<cbor-hex data-cbor="8201f5"></cbor-hex>'), b = $$(el, 'b')[1]
+    const over = () => b.dispatchEvent(new PointerEvent('pointerover', { bubbles: true }))
+    over(); key(document.body, 'a')
+    assert.ok(tip(el))
+    key(document.body, 'Escape')
+    assert.equal(`${tip(el)} ${el.hover.text}`, 'null 1') // the pointer is still there
+    over()
+    assert.ok(tip(el))
+    el.remove(); stage.append(el)
+    assert.equal(tip(el), null)
   },
   async 'selection is highlighted, also far away'() {
     const el = await put('<cbor-hex></cbor-hex>', { cbor: new Uint8Array(100000) })
@@ -398,6 +410,28 @@ export const cbor_input = {
     await first
     assert.bytes(el.cbor, '02')
   },
+  async 'keeps the bytes of a file when the format changes, and shows them in it'() {
+    for (const tag of ['cbor-input', 'core-input']) {
+      const el = await put(`<${tag}></${tag}>`), area = $(el, 'textarea'), large = new Uint8Array(0x10001)
+      await el.open_file(new Blob([hex_u8('8201f500')]))
+      let changes = 0
+      el.addEventListener('cbor-change', () => changes++)
+      for (const [format, text] of [['base64', 'ggH1AA=='], ['hex', '82 01 f5 00'], ['base64', 'ggH1AA=='], ['auto', '82 01 f5 00']]) {
+        type(el, format, '#format'); await el.updateComplete
+        assert.equal(`${hex_of(el)} ${area.value} ${$(el, '#format').value}`, `8201f500 ${text} ${format}`, tag)
+      }
+      assert.equal(changes, 0)
+      type(el, 'base64', '#format'); await el.updateComplete
+      type(el, area.value.replace('gg', 'gw')) // an edit of what is shown
+      assert.equal(hex_of(el) + changes, '8301f5001')
+
+      await el.open_file(new Blob([large]))
+      for (const format of ['base64', 'hex']) {
+        type(el, format, '#format'); await el.updateComplete
+        assert.equal(`${el.cbor?.length} ${area.value} ${/too many/.test(area.placeholder)}`, `${large.length}  true`, tag)
+      }
+    }
+  },
   async 'shows an error for a file it can not read'() {
     const el = await put('<cbor-input></cbor-input>')
     await el.open_file({ arrayBuffer: async () => { throw new Error('a folder') } })
@@ -477,6 +511,29 @@ export const cbor_table = {
     assert.equal(seen.join(' '), '2,3,5,,map(1) 0,6,,true,end of array, 2 items')
     assert.ok(/end of array/.test(selected(el).textContent))
   },
+  async 'selects the error where CBOR is cut off, which has no byte'() {
+    stage.innerHTML = '<div data-cbor="8201"><cbor-table></cbor-table><cbor-hex></cbor-hex><cbor-diag></cbor-diag><cbor-details></cbor-details></div>'
+    const el = find('cbor-table'), seen = []
+    const is_last = () => assert.ok(/truncated/.test(selected(el)?.textContent), selected(el)?.textContent)
+    for (const name of ['cbor-select', 'cbor-hover']) stage.firstElementChild.addEventListener(name, ({ detail: { entry: z } }) => seen.push(`${name} ${z?.kind} ${z?.i0} ${z?.i1}`))
+    await settle()
+    const tr = $$(el, 'tbody tr').at(-1)
+    tr.dispatchEvent(new PointerEvent('pointerover', { bubbles: true }))
+    tr.click(); await settle(); is_last()
+    assert.equal(seen.join(), 'cbor-hover error 2 2,cbor-select error 2 2')
+    assert.ok(/truncated/.test($(find('cbor-details'), 'dl').textContent))
+    assert.equal($$(find('cbor-hex'), '.selected').length, 0)
+
+    key(tr, 'ArrowUp'); await settle()
+    assert.equal(el.selection.text, '1')
+    key(selected(el), 'ArrowDown'); await settle(); is_last()
+    key(find('cbor-hex')._panel, 'ArrowLeft'); await settle()
+    assert.equal(el.selection.text, '1')
+    el.selection = { i0: 2 }
+    assert.equal(el.selection.kind, 'error')
+    el.cbor = '8101'; el.selection = { i0: 2 } // the end of what is complete is no error
+    assert.equal(el.selection, null)
+  },
   async 'selection finds the element with a byte, without an event'() {
     const el = await put('<cbor-table></cbor-table>')
     let fired = 0
@@ -548,6 +605,18 @@ export const cbor_scan = {
     for (const name of ['ArrowDown', 'ArrowDown', 'ArrowDown']) await row_key(el, name)
     $(table(el), 'input[type=checkbox]').click(); await el.updateComplete
     assert.equal(await row_key(el, 'ArrowDown'), 5) // not the end of the map
+  },
+  async 'starts at the first entry, and the page can select none'() {
+    const el = await put('<cbor-scan data-cbor="8201f5"></cbor-scan>')
+    assert.equal(el.selection.text, 'array(2)')
+    await set(el, { selection: null }); await settle()
+    assert.equal(`${el.selection} ${selected(el)}`, 'null null')
+    await set(el, { cbor: '01' })
+    assert.equal(el.selection.text, '1')
+    await set(el, { cbor: '02', selection: null }); await settle()
+    assert.equal(el.selection, null)
+    await set(el, { cbor: '' }); await set(el, { cbor: '8101', selection: { i0: 1 } })
+    assert.equal(el.selection.text, '1')
   },
   async 'says what is wrong, and where'() {
     const el = await put('<cbor-scan data-cbor="8301820203"></cbor-scan>')
@@ -783,6 +852,16 @@ export const data_cbor = {
 
 const marked = (el, name) => $$(el, `.${name}`).map(z => z.textContent).join('')
 export const linked = {
+  async 'arrow keys in cbor-diag say what they select'() {
+    const el = await put('<cbor-diag data-cbor="8201f5"></cbor-diag>'), said = () => $(el, '#said[role=status]').textContent
+    assert.equal(said(), '')
+    key($(el, 'pre'), 'ArrowRight')
+    assert.equal(said(), 'array(2), at 0000')
+    key($(el, 'pre'), 'ArrowRight')
+    assert.equal(said(), '1, at 0001')
+    await set(el, { cbor: '02' })
+    assert.equal(said(), '')
+  },
   async 'arrow keys select in cbor-diag'() {
     const el = await put('<cbor-diag data-cbor="8201f5"></cbor-diag>')
     for (const [name, text] of [['ArrowRight', 'array(2)'], ['ArrowRight', '1'], ['ArrowRight', 'true'], ['ArrowLeft', '1']]) {
@@ -790,6 +869,46 @@ export const linked = {
       assert.equal(el.selection.text, text)
     }
     assert.equal(marked(el, 'selected'), '1')
+  },
+  async 'the page can select in an element that is alone, and read it back at once'() {
+    for (const tag of ['cbor-diag', 'cbor-hex', 'cbor-table', 'cbor-details', 'cbor-link']) for (const what of ['selection', 'hover']) {
+      const el = await put(`<${tag}></${tag}>`)
+      for (const event of ['cbor-select', 'cbor-hover']) el.addEventListener(event, () => assert.fail(event))
+      el.cbor = '8201f5' // and no update since
+      el[what] = { i0: 2 }
+      assert.equal(`${el[what]?.path} ${el[what]?.text}`, '$[1] true', `${tag} ${what}`)
+      await el.updateComplete
+      if ('cbor-diag' === tag) assert.equal($$(el, 'selection' === what ? '.selected' : '.hover').map(span => span.textContent).join(), 'true')
+      el[what] = null
+      assert.equal(el[what], null)
+      el[what] = { i0: 3 } // after the end
+      assert.equal(el[what], null)
+    }
+    const link = new Linker(document.createElement('i'), () => {})
+    link.cbor = '8201f5'; link.selection = { i0: 0, end: true }
+    assert.equal(`${link.selection?.end} ${link.selection?.i1}`, 'true 3')
+  },
+  async 'nothing is under the pointer once that element is gone'() {
+    const seen = [], on_hover = ({ target, detail: { entry, by } }) => seen.push(`${target.id} ${entry?.text ?? null} ${by.localName}`)
+    stage.addEventListener('cbor-hover', on_hover)
+    try {
+      for (const go of [hex => hex.remove(), hex => { hex.dataset.cbor = '05' }, hex => find('#b').append(hex)]) {
+        stage.innerHTML = '<div id="a" data-cbor="8201f5"><cbor-hex></cbor-hex><cbor-diag></cbor-diag></div><div id="b" data-cbor="06"></div>'
+        const hex = find('cbor-hex'), other = find('cbor-diag'), over = () => $$(hex, 'b')[1].dispatchEvent(new PointerEvent('pointerover', { bubbles: true }))
+        await settle()
+        over()
+        assert.equal(other.hover.text, '1')
+        go(hex); await settle()
+        assert.equal(`${other.hover} ${hex.hover} ${$$(other, '.hover').length}`, 'null null 0')
+        assert.equal(seen.splice(0).join(), 'a 1 cbor-hex,a null cbor-hex')
+      }
+      // what the page set stays
+      stage.innerHTML = '<div id="a" data-cbor="8201f5"><cbor-hex></cbor-hex><cbor-diag></cbor-diag></div>'
+      await settle()
+      find('cbor-diag').hover = { i0: 1 }
+      find('cbor-hex').remove(); await settle()
+      assert.equal(find('cbor-diag').hover.text + seen.length, '10')
+    } finally { stage.removeEventListener('cbor-hover', on_hover) }
   },
   async 'the selection is the same in all, and fires from who made it'() {
     stage.innerHTML = '<div data-cbor="82a1616101f5"><cbor-hex></cbor-hex><cbor-table></cbor-table><cbor-diag></cbor-diag><cbor-details></cbor-details></div>'

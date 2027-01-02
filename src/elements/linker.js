@@ -56,6 +56,8 @@ class Group {
     this.at = {selection: null, hover: null}
     /** @type {Linker | null} whose reader selected it, if someone did */
     this.by = null
+    /** @type {Linker | null} whose element the pointer is over, if that is what `hover` says */
+    this.over = null
     /** Why its `link:` leads nowhere, or empty while there is no match. @type {string | undefined} */
     this.failed = undefined
     /** @type {AbortController | undefined} */
@@ -81,7 +83,7 @@ class Group {
     if (u8 === old.u8 && error === (old.error ?? '') && text === old.text && busy === !!old.busy) return
     this.rows = new ScanRows(u8 ?? new Uint8Array(0))
     this.at = {selection: null, hover: null}
-    this.by = null
+    this.by = this.over = null
     this.tell('bytes')
     if (this.links.size && !busy) this.fire('cbor-change', {cbor: u8, error}, by)
   }
@@ -155,14 +157,28 @@ class Group {
     if (!signal.aborted) this.set({...value, spec: url}, by)
   }
 
+  /** Reads the entries up to the byte at `i`, as there may be nothing else here that does. @param {number} i */
+  read_to(i) {
+    let {rows} = this
+    for (let max = MAX_READ; !rows.done && rows.i1 <= i && max > 0; max -= 1000) rows.read(1000)
+  }
+
   /** @type {(place: CBOR_Place | null) => ScanRow | undefined} */
   row_at(place) {
     let row = place ? this.rows.at_byte(place.i0) : undefined
     return place?.end && row?.end || row
   }
 
+  /** Its element is gone, or shows other CBOR. The browser does not say that the pointer left it. @param {Linker} link */
+  leave(link) {
+    this.links.delete(link)
+    if (this.over === link && this.point('hover', null, null)) this.fire('cbor-hover', {entry: null}, link.el)
+  }
+
   /** @type {(what: 'selection' | 'hover', place: CBOR_Place | null, by: Linker | null) => boolean} */
   point(what, place, by) {
+    if (place) this.read_to(place.i0)
+    if ('hover' === what) this.over = place && by
     let old = this.at[what]
     if (old?.i0 === place?.i0 && !old?.end === !place?.end) return false
     this.at[what] = place && {i0: place.i0, end: !!place.end}
@@ -340,9 +356,10 @@ export class Linker {
   }
   /** Once it is out of the page. */
   disconnect() {
+    let group = this._joined
     _links.delete(this)
-    this._joined?.links.delete(this)
     this._joined = null
+    group?.leave(this)
   }
 
   /** Finds its group, as of now. @returns {Group} */
@@ -353,8 +370,9 @@ export class Linker {
     if (!_links.has(this)) return group
     this._is_far = !!first
     if (group !== this._joined) {
-      this._joined?.links.delete(this)
+      let old = this._joined
       this._joined = group
+      old?.leave(this)
       if (!group.links.size && _is_address(group.el) && group._address !== location.href) group.load() // that changed while nobody was here
       group.links.add(this)
       is_new = true
@@ -432,8 +450,8 @@ export class Linker {
 
   /** @type {(what: 'selection' | 'hover', name: string, place: CBOR_Place | null) => void} */
   _by_someone(what, name, place) {
-    let group = this._group, {rows} = group
-    for (let max = MAX_READ; place && !rows.done && rows.i1 <= place.i0 && max > 0; max -= 1000) rows.read(1000)
+    let group = this._group
+    if (place) group.read_to(place.i0)
     if (place && !group.row_at(place)) return
     if (group.point(what, place, this) || 'selection' === what) group.fire(name, {entry: this._entry(what)}, this.el)
   }

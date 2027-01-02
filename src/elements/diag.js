@@ -1,3 +1,4 @@
+import { h } from './core.js'
 import { DiagCore } from './diag_core.js'
 import { linked, linked_css } from './linked.js'
 
@@ -20,6 +21,8 @@ export class Diag extends /* @__PURE__ */ linked(DiagCore) {
     this._spans = []
     /** The first and last of them for the item at an offset. @type {Map<number, [first: number, last: number]>} */
     this._range = new Map
+    this._said = h('span', {id: 'said', role: 'status'})
+    this._root.append(this._said)
     Object.assign(this._pre, {
       ariaLabel: 'CBOR in diagnostic notation. Left and right arrows select an entry.',
       onclick: (/** @type {MouseEvent} */ ev) => this._clicked(ev),
@@ -27,6 +30,11 @@ export class Diag extends /* @__PURE__ */ linked(DiagCore) {
       onpointerover: (/** @type {PointerEvent} */ ev) => this._link.point(this._place(ev)),
       onpointerleave: () => this._link.point(null),
     })
+  }
+
+  _on_bytes() {
+    this._said.textContent = ''
+    super._on_bytes()
   }
 
   _update() {

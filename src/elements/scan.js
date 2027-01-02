@@ -57,12 +57,16 @@ export class Scan extends /* @__PURE__ */ linked(Core) {
     for (let el of this._parts) el.tags = this.tags
     super._redo()
   }
-  _on_bytes() { this.requestUpdate() }
+  /** Starts at the first entry. The page can then select another, or none. */
+  _on_bytes() {
+    let link = this._link
+    if (link.cbor && !link._group.at.selection) link.selection = {i0: 0}
+    this.requestUpdate()
+  }
 
   _update() {
     let link = this._link, is_empty = !link.cbor
     for (let el of [this._hex, this._details, this._table]) el.hidden = is_empty
-    if (!is_empty && !link._group.at.selection) link.selection = {i0: 0}
     let {text, is_err} = status_of(link._rows)
     set_text(this._status, text)
     this._status.className = is_err ? 'error' : ''

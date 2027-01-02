@@ -1,5 +1,4 @@
-import { offset } from './bytes_text.js'
-import { h, set_text } from './core.js'
+import { h } from './core.js'
 import { HexCore, WINDOW } from './hex_core.js'
 import { linked, linked_css } from './linked.js'
 import { describe, path_of } from './scan_rows.js'
@@ -29,7 +28,6 @@ export class Hex extends /* @__PURE__ */ linked(HexCore) {
       color: var(--_fg); background: var(--_panel); border: 1px solid var(--_line); border-radius: var(--_radius);
       box-shadow: 0 2px 10px #0004; font: var(--_font); overflow-wrap: anywhere; }
     #tip div { font: var(--_mono); } #tip small { display: block; font-size: .85em; color: var(--_dim); }
-    #said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   `]
 
   constructor() {
@@ -44,14 +42,20 @@ export class Hex extends /* @__PURE__ */ linked(HexCore) {
     this._tip = h('div', {id: 'tip', part: 'tip', popover: 'manual', ariaHidden: 'true'})
     this._said = h('span', {id: 'said', role: 'status'})
     this._root.append(this._tip, this._said)
+    this._on_key = (/** @type {KeyboardEvent} */ ev) => { if ('Escape' === ev.key) this._hide_tip() }
     Object.assign(this._panel, {
       ariaLabel: 'Bytes, in hex. Left and right arrows select an entry.',
       onclick: (/** @type {MouseEvent} */ ev) => this._clicked(ev),
-      onkeydown: (/** @type {KeyboardEvent} */ ev) => this._key(ev),
+      onkeydown: (/** @type {KeyboardEvent} */ ev) => this._step(ev),
       onscroll: () => this._hide_tip(),
       onpointerover: (/** @type {PointerEvent} */ ev) => this._pointed(ev),
       onpointerleave: () => this._left(),
     })
+  }
+
+  disconnectedCallback() {
+    super.disconnectedCallback()
+    this._hide_tip()
   }
 
   _on_bytes() {
@@ -153,6 +157,7 @@ export class Hex extends /* @__PURE__ */ linked(HexCore) {
     let tip = this._tip, box = cell.getBoundingClientRect()
     tip.replaceChildren(h('strong', {className: color}, title), h('div', null, text), ...more.map(line => h('small', null, line)))
     tip.showPopover()
+    document.addEventListener('keydown', this._on_key, true) // the focus may be anywhere
     // below the byte, or above it where there is no room
     let {width, height} = tip.getBoundingClientRect(), {clientWidth, clientHeight} = document.documentElement
     let top = box.bottom + 6
@@ -160,7 +165,10 @@ export class Hex extends /* @__PURE__ */ linked(HexCore) {
     tip.style.left = `${Math.max(4, Math.min(box.left, clientWidth - width - 4))}px`
   }
 
-  _hide_tip() { this._tip.hidePopover() }
+  _hide_tip() {
+    this._tip.hidePopover()
+    document.removeEventListener('keydown', this._on_key, true)
+  }
   _left() {
     this._hide_tip()
     this._link.point(null)
@@ -170,12 +178,5 @@ export class Hex extends /* @__PURE__ */ linked(HexCore) {
   _clicked(ev) {
     let {i} = /** @type {HTMLElement} */ (ev.target).dataset
     if (undefined !== i) this._link.select({i0: Number(i)})
-  }
-
-  /** @param {KeyboardEvent} ev */
-  _key(ev) {
-    this._step(ev)
-    let {selection: z} = this._link
-    if (z && ev.defaultPrevented) set_text(this._said, `${z.text}, at ${offset(z.i0)}`)
   }
 }

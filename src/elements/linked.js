@@ -1,7 +1,8 @@
 // What the full elements add to those of `*_core.js`: a link to all in the group of the nearest `data-cbor`, what is selected
 // there, and the names of tags.
 import { Linker } from './linker.js'
-import { Core } from './core.js'
+import { offset } from './bytes_text.js'
+import { Core, set_text } from './core.js'
 
 /** @import { CBOR_Change, CBOR_Entry, CBOR_Input, CBOR_Place } from './linker.js' */
 /** @import { CBOR_TagTable } from '../decode_diag.js' */
@@ -13,7 +14,9 @@ import { Core } from './core.js'
  *   get selection(): CBOR_Entry | null, set selection(place: CBOR_Place | null),
  *   get hover(): CBOR_Entry | null, set hover(place: CBOR_Place | null),
  *   get tags(): CBOR_TagTable | null, set tags(v: CBOR_TagTable | null | undefined),
+ *   disconnectedCallback(): void,
  *   _link: Linker,
+ *   _said: HTMLElement,
  *   _on_link(what: CBOR_Change): void,
  *   _step(ev: KeyboardEvent): void,
  *   _scroll_to(panel: HTMLElement, el: HTMLElement): void,
@@ -28,6 +31,7 @@ export const linked_css = `
   }
   .within { background: var(--_within); }
   .selected { background: var(--_selected); }
+  #said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 `
 
 /**
@@ -96,7 +100,7 @@ export const linked = (Base, is_source) => /** @type {any} */ (class extends Bas
     this._redo()
   }
 
-  /** Left and right select the entry before and after. @param {KeyboardEvent} ev */
+  /** Left and right select the entry before and after, and `_said` says which, for a screen reader. @param {KeyboardEvent} ev */
   _step(ev) {
     if (ev.altKey || ev.ctrlKey || ev.metaKey || ev.shiftKey) return
     let is_left = 'ArrowLeft' === ev.key
@@ -105,6 +109,8 @@ export const linked = (Base, is_source) => /** @type {any} */ (class extends Bas
     let row = this._link._row('selection'), is_break = row?.start && undefined === row.start.n
     let i = !row ? 0 : !is_left ? row.i1 : row.start ? row.i1 - (is_break ? 2 : 1) : row.i0 - 1
     if (i >= 0 && i < this._u8.length) this._link.select({i0: i})
+    let z = this._link.selection
+    if (z) set_text(/** @type {any} */ (this)._said, `${z.text}, at ${offset(z.i0)}`)
   }
 
   /** Scrolls `panel`, but not the page, to what someone selected elsewhere. @type {(panel: HTMLElement, el: HTMLElement) => void} */

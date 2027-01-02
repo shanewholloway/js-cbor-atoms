@@ -29,7 +29,7 @@ export class InputCore extends Core {
       oninput: () => this._typed()})
     this._area.setAttribute('aria-describedby', 'error')
     this._message = h('p', {id: 'error', className: 'error', part: 'error', role: 'alert'})
-    this._format = h('select', {id: 'format', onchange: () => this._typed()}, ...['auto', 'hex', 'base64'].map(name => h('option', null, name)))
+    this._format = h('select', {id: 'format', onchange: () => this._reformat()}, ...['auto', 'hex', 'base64'].map(name => h('option', null, name)))
     this._file = h('input', {type: 'file', ariaLabel: 'Open a file', onchange: () => {
       let file = this._file.files?.[0]
       if (file) this.open_file(file)
@@ -77,7 +77,8 @@ export class InputCore extends Core {
   get _written() { return this._state.text }
 
   _update() {
-    let u8 = this._u8, {error} = this, text = this._written ?? (u8.length <= MAX_SHOWN ? hex_of(u8, Infinity, ' ') : '')
+    let u8 = this._u8, {error} = this, text = this._written
+      ?? (u8.length > MAX_SHOWN ? '' : 'base64' === this._format.value ? u8.toBase64() : hex_of(u8, Infinity, ' '))
     if (this._area.value !== text) this._area.value = text // else the caret would move
     this._area.ariaInvalid = `${!!error}`
     this._area.placeholder = u8.length && !text ? `${plural(u8.length, 'byte')}, too many to show as text`
@@ -94,6 +95,12 @@ export class InputCore extends Core {
       state = {cbor: cbor.length ? cbor : undefined, text} // none, if there is only a comment
     } catch (err) { state = {error: /** @type {Error} */ (err).message, text} }
     this._give(state)
+  }
+
+  /** What someone wrote is read again; other bytes stay, and are shown in that format. */
+  _reformat() {
+    if (undefined === this._written) this.requestUpdate()
+    else this._typed()
   }
 
   /** @param {boolean} is_over */

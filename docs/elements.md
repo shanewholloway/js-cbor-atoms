@@ -63,14 +63,14 @@ Four have a smaller class, which shows the same, without what takes most of the 
 
 | | full | core | import from `cbor-atoms/elements/` | core leaves out |
 |---|---|---|---|---|
-| `Diag` | 27.5 / 10.4 kB | 13.7 / 5.8 kB | `DiagCore` of `diag_core.js` | |
-| `Hex` | 27.8 / 10.5 kB | 10.4 / 4.4 kB | `HexCore` of `hex_core.js` | the tooltip, and the outline |
-| `Table` | 25.7 / 9.6 kB | 13.4 / 5.5 kB | `TableCore` of `table_core.js` | the box for `hide_ends` |
-| `Input` | 23.0 / 8.7 kB | 6.5 / 2.5 kB | `InputCore` of `input_core.js` | samples |
-| `Details` | 22.2 / 8.6 kB | | | |
-| `Scan` | 42.0 / 14.3 kB | | | |
-| `Link` | 19.6 / 7.7 kB | | | |
-| `Hex` and `Diag` | 35.2 / 12.8 kB | 16.6 / 6.7 kB | | |
+| `Diag` | 28.1 / 10.6 kB | 13.7 / 5.8 kB | `DiagCore` of `diag_core.js` | |
+| `Hex` | 28.3 / 10.6 kB | 10.4 / 4.4 kB | `HexCore` of `hex_core.js` | the tooltip, and the outline |
+| `Table` | 26.2 / 9.8 kB | 13.4 / 5.5 kB | `TableCore` of `table_core.js` | the box for `hide_ends` |
+| `Input` | 23.5 / 8.9 kB | 6.6 / 2.5 kB | `InputCore` of `input_core.js` | samples |
+| `Details` | 22.7 / 8.8 kB | | | |
+| `Scan` | 42.6 / 14.4 kB | | | |
+| `Link` | 20.0 / 7.9 kB | | | |
+| `Hex` and `Diag` | 35.8 / 12.9 kB | 16.6 / 6.7 kB | | |
 
 Each is of that alone, with all it needs, minified and after brotli. Two share most of it, as the last row shows.
 
@@ -152,7 +152,7 @@ It shows some 5000 items at first. A text or byte string is cut after 10000 char
 A click on a byte selects its entry, and so do the left and right arrow keys.
 
 Each byte has the color of its kind, and the first byte of each entry is bold, as is a break, so that you can tell two
-of the same kind apart. Point at a byte, and a tooltip says what its color stands for, the value, and where it is. An outline
+of the same kind apart. Point at a byte, and a tooltip says what its color stands for, the value, and where it is; Escape hides it. An outline
 then shows the whole entry: from its header to the end of its content.
 
 A row has 4, 8, 12, 16, 32, 48 or 64 bytes, as many as there is room for, and always the offset of its first. It shows 4096 bytes at a
@@ -191,6 +191,9 @@ A click on a row selects it, the up and down arrow keys step through the entries
 
 It takes hex and base64, and files, chosen or dropped, for all that it is linked with, and shows what they show. What someone gives it fires
 [`cbor-change`](#events); there is no `change`. `InputCore` fires that from itself, and only for what someone gives it.
+
+Format says what the text in the box is. To change it reads what someone typed again; CBOR from elsewhere, such as a file, stays as it is,
+and is shown in that format.
 
 The method `open_file(file)` reads a `File` or `Blob`, such as one dropped elsewhere on the page. It returns a promise that never rejects: an
 error is shown.
@@ -333,7 +336,7 @@ An entry is also what `selection` and `hover` give:
 
 | | |
 |---|---|
-| `i0`, `i1` | its bytes, from `i0` up to `i1`: for an array, map, tag or string in chunks, its header |
+| `i0`, `i1` | its bytes, from `i0` up to `i1`: for an array, map, tag or string in chunks, its header. Where CBOR is cut off, the `error` may have none: both are the length |
 | `i_end` | where the content of those ends, if that was read yet |
 | `end` | `true` for where one ends; then `i0` up to `i1` is all of it |
 | `kind` | `uint`, `nint`, `bytes`, `text`, `array`, `map`, `tag`, `simple`, `literal`, `float` or `error` |
@@ -421,4 +424,4 @@ The function is called after each change, with `'bytes'`, `'selection'`, `'hover
 ## Browsers
 
 They need what the library needs, and CSS `light-dark()` and container queries, which every
-[supported browser](../README.md#runtime-support) has. Importing them on a server works, but shows nothing there.
+[supported browser](../README.md#runtime-support) has. On a server, the modules can be imported, but constructing an element needs a browser.

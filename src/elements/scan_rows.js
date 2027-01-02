@@ -85,11 +85,13 @@ export class ScanRows {
   }
 
   /**
-   * The row that read the byte at `i`, if any did yet.
+   * The row that read the byte at `i`, if any did yet. Of CBOR that is cut off, the error may be at its end, with no byte.
    * @param {number} i
    * @returns {ScanRow | undefined}
    */
   at_byte(i) {
+    let last = this.rows.at(-1)
+    if (last?.why && i === last.i0) return last
     if (!(i >= 0 && i < this.i1)) return
     let lo = 0, hi = this._owners.length // the last owner that starts at or before `i`
     while (hi - lo > 1) {

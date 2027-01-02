@@ -355,7 +355,7 @@ const MODULE_OF = {
 const ELEMENTS = {
   HexCore: 10800, DiagCore: 14600, TableCore: 14200, InputCore: 7150,
   Hex: 29300, Diag: 28950, Table: 26950, Input: 24300, Details: 23200, Scan: 45900,
-  Link: 20600, Linker: 15650, find_near: 260, elements_with: 645,
+  Link: 20600, Linker: 15800, find_near: 260, elements_with: 645,
 }
 const CORES = Object.keys(ELEMENTS).filter(name => name.endsWith('Core'))
 // feature -> [text in the bundle, the only elements with it]
