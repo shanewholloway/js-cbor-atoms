@@ -32,7 +32,7 @@ They need nothing else to be installed.
 
 Importing a module defines no tag. With a bundler, you choose those:
 
-```js
+```js static
 import { Diag } from 'cbor-atoms/elements/diag.js'
 customElements.define('cbor-diag', Diag)
 ```
@@ -106,7 +106,7 @@ Large input is shown in part, with a button for more, so that it does not freeze
 
 `elements_with` gives elements a `value`, by an encoder and a decoder of your choice:
 
-```js
+```js static
 import { encode, decode } from 'cbor-atoms'
 import { diag_tags } from 'cbor-atoms/decode_diag.js'
 import { elements_with } from 'cbor-atoms/elements/with.js'
@@ -226,7 +226,7 @@ address, by `data-cbor="#"`.
 
 Those four need a tag too, or it can't be constructed. Define them first, by any name:
 
-```js
+```js static
 import { elements_with } from 'cbor-atoms/elements/with.js'
 import { Scan } from 'cbor-atoms/elements/scan.js'
 
@@ -343,7 +343,7 @@ An entry is also what `selection` and `hover` give:
 | `path` | where it is, as `$["a"][0]` |
 | `text` | its value, shortened, as `"abc"` or `array(2)` |
 
-```js
+```js static
 box.addEventListener('cbor-select', ({detail: {entry}}) => { line.textContent = `${entry.path} is ${entry.text}` })
 ```
 
@@ -399,7 +399,7 @@ For anything else there is `::part()`:
 
 An element of yours can be linked too, by a `Linker`:
 
-```js
+```js static
 import { Linker } from 'cbor-atoms/elements/linker.js'
 
 class MyPath extends HTMLElement {

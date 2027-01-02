@@ -57,8 +57,9 @@ To refuse a document with bad content, or log it, or use something else, give a 
 called with the error and the `Tag`, and what it returns takes the place of the tag:
 
 ```js
-decode(u8, { tag_error(err) { throw err } })                                // strict
-decode(u8, { tag_error(err, tag) { console.warn(err, tag); return null } })
+let u8 = Uint8Array.of(0xc1, 0x61, 0x61)
+decode(u8, { tag_error(err) { throw err } })                                  // throws TypeError
+decode(u8, { tag_error(err, tag) { console.warn(err, tag); return null } })   // null
 ```
 
 To have every tag as a `Tag`, use `decode(u8, { tag: z => z })`; or `r_any_std` in place of `r_any`, for a
@@ -157,11 +158,11 @@ keep nothing, or to keep the keys apart, use the `cache` option:
 import { decode } from 'cbor-atoms/decoder.js'
 
 let u8 = Uint8Array.of(0xa1, 0x61, 0x61, 1)
-decode(u8, { cache: null })   // {a: 1}, without a cache
-decode(u8, { cache: [] })     // {a: 1}, with one for this call only
+decode(u8, { cache: null })   // {a: 1}; without a cache
+decode(u8, { cache: [] })     // {a: 1}; with one for this call only
 
 let cache = []
-decode(u8, { cache })         // {a: 1}, with one that you can use for other calls too
+decode(u8, { cache })         // {a: 1}; with one that you can use for other calls too
 ```
 
 `iter_decode`, `decode_with` and `iter_decode_with` take it too. It belongs to the cursor, not to the reader, so `with` does not take it:
@@ -280,7 +281,7 @@ for await (let doc of iter_docs(r_any, source))
 
 The `body` of a `fetch` response is such a source:
 
-```js
+```js static
 let response = await fetch(url)
 for await (let doc of iter_docs(r_any, response.body))
   console.log(doc)

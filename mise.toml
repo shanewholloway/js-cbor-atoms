@@ -103,6 +103,10 @@ description = "Check what tree-shaking leaves of pointed imports, and its size (
 depends = ["deps"]
 run = "bun scripts/test-shake.mjs"
 
+[tasks."test:docs"]
+description = "Run the examples in README.md and docs/*.md, and check the results in their comments (node)"
+run = "node scripts/test-docs.mjs"
+
 [tasks."test:types"]
 description = "Type-check the JSDoc, and the declarations for a lib without Temporal (writes types/)"
 depends = ["deps"]
@@ -125,7 +129,7 @@ run = "node scripts/test-browser.mjs"
 
 [tasks."test:all"]
 description = "Run unit tests across every runtime, and check types"
-depends = ["test", "test:node", "test:deno", "test:bun", "test:props", "test:shake", "test:types"]
+depends = ["test", "test:node", "test:deno", "test:bun", "test:props", "test:shake", "test:docs", "test:types"]
 
 # Benchmarks have a package.json of their own, see benchmarks/README.md. No test needs them.
 [tasks."bench:deps"]

@@ -207,7 +207,7 @@ import { WCursor, w_int, w_text } from 'cbor-atoms/encoder_core.js'
 let c = new WCursor(new Uint8Array(1024))   // or without a buffer
 w_int(c, 500)
 w_text(c, 'a')
-c.u8.subarray(0, c.i)   // 19 01 f4 61 61, not copied
+c.u8.subarray(0, c.i)   // 19 01 f4 61 61; not copied
 c.fin()                 // 19 01 f4 61 61
 ```
 

@@ -33,6 +33,8 @@ The input is a `Uint8Array` or `ArrayBuffer`. All of these take the same options
 | `iter_diag(u8, opts)` | a generator of `[kind, text, i0]` tokens, to render in your own way. `i0` is where the item starts that the token belongs to |
 
 ```js
+import { diag_ansi, diag_console, diag_log } from 'cbor-atoms/decode_diag.js'
+
 console.log(diag_ansi(u8))
 console.log(...diag_console(u8))
 diag_log(u8)

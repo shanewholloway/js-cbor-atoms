@@ -80,7 +80,7 @@ import { cbor_cursor, r_tag, r_bytes } from 'cbor-atoms/decoder_core.js'
 import { tag_typed_array, rtag_typed_array } from 'cbor-atoms/tags.js'
 
 let c = cbor_cursor(encode_with(tag_typed_array, Float32Array.of(1.5)))
-let n = r_tag(c)                  // 85, or 81 on a big-endian host
+let n = r_tag(c)                  // 85; 81 on a big-endian host
 rtag_typed_array(r_bytes(c), n)   // Float32Array [1.5]
 ```
 
@@ -135,7 +135,7 @@ without an `error`, even if they have a decoder. Where you expect such tags, con
 import { decode, Tag } from 'cbor-atoms/decoder.js'
 
 let v = decode(Uint8Array.of(0xd9, 1, 3, 0xd9, 1, 3, 0xa0))   // Tag {tag: 259, body: Map {}}
-if (v instanceof Tag && 259 === v.tag) v = v.tag_decode()     // Map {}
+let map = v instanceof Tag && 259 === v.tag ? v.tag_decode() : v   // Map {}
 ```
 
 It converts only that one tag, each time that you call it, and changes nothing in `v`. When the `body` is
@@ -149,7 +149,7 @@ import { tag_self_describe } from 'cbor-atoms/tags.js'
 
 let u8 = encode_with(c => tag_self_describe(c, {a: 1}, encode.enc))
 let v = decode(u8)                                     // Tag {tag: 55799, body: Map {'a' => 1}}
-if (v instanceof Tag && 55799 === v.tag) v = v.body    // Map {'a' => 1}
+let item = v instanceof Tag && 55799 === v.tag ? v.body : v   // Map {'a' => 1}
 ```
 
 A map that is directly the content of a tag is always a `Map`, for the decoder of that tag. Those inside it are as
@@ -175,11 +175,15 @@ the error and the `Tag`, and what it returns, anything but a function, is used i
 throws, reading stops:
 
 ```js
-import { decode, r_any } from 'cbor-atoms/decoder.js'
+import { decode, decode_with, r_any } from 'cbor-atoms/decoder.js'
+
+let u8 = Uint8Array.of(0xc1, 0x61, 0x61)   // tag 1, around 'a' in place of a number
 
 const r_strict = r_any.with({ tag_error(err) { throw err } })
+decode_with(r_strict, u8)   // throws TypeError
 
-decode(u8, { tag_error: (err, tag) => { console.warn(tag.tag, err); return tag } })   // logs
+let log = (err, tag) => { console.warn(tag.tag, err); return tag }
+decode(u8, { tag_error: log })   // Tag {tag: 1, body: 'a'}; also logs the error
 ```
 
 A tag without a decoder is not an error, nor is one directly around another tag.

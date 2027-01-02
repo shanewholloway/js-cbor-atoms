@@ -28,6 +28,7 @@ jobs:
           - { name: Properties (Deno), task: 'test:props:deno' }
           - { name: Properties (Bun), task: 'test:props:bun' }
           - { name: Tree-shaking, task: 'test:shake' }
+          - { name: Docs, task: 'test:docs' }
           - { name: Types, task: 'test:types' }
           - { name: Package, task: 'test:pack' }
     steps:

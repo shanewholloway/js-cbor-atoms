@@ -8,10 +8,10 @@ bundle. To decode arbitrary CBOR instead, see [Decoding](./decoding.md).
 import { cbor_cursor, rh_arr, r_int, r_text, r_end } from 'cbor-atoms/decoder_core.js'
 
 let c = cbor_cursor(Uint8Array.of(0x82, 1, 0x61, 0x61))
-rh_arr(c, 2)    // 2: an array of exactly 2 items
+rh_arr(c, 2)    // 2; an array of exactly 2 items
 r_int(c)          // 1
 r_text(c)         // 'a'
-r_end(c)          // throws if anything is left
+r_end(c)          // checks that nothing is left, or throws
 ```
 
 `cbor_cursor(u8, i=0)` keeps the position in the input. Each reader reads one thing

@@ -185,8 +185,12 @@ Bun hangs. An entry such as `[Set, w_untagged]` throws `TypeError`.
 import { encode } from 'cbor-atoms/encoder.js'
 import { aiter_encode_items } from 'cbor-atoms/encoder_streams.js'
 
-let body = ReadableStream.from(aiter_encode_items(encode.enc, [1, 'a', [2]]))   // 01 61 61 81 02
+let chunks = await Array.fromAsync(aiter_encode_items(encode.enc, [1, 'a', [2]]))
+chunks   // [Uint8Array [1, 97, 97, 129, 2]]
 ```
+
+Where the runtime has `ReadableStream.from`, that makes a stream of them, such as for the body of a `Response`. Chrome 159 does
+not have it.
 
 The first argument is the encoder of an item: `encode.enc` for any value, or [atoms](./atoms.md) of your own.
 [`iter_docs`](./decoding.md#streams) reads the items again.
@@ -201,7 +205,7 @@ nothing is copied to a larger buffer:
 ```js
 import { encode_rope } from 'cbor-atoms/encoder_streams.js'
 
-let chunks = encode_rope({a: 'x'.repeat(1e6)})   // [Uint8Array, ...]
+let chunks = encode_rope({a: 'x'.repeat(1e6)})   // [Uint8Array .., Uint8Array ..]
 let blob = new Blob(chunks)
 ```
 
@@ -266,7 +270,7 @@ as an atom. Use it to compose with others:
 ```js
 import { encode_with, encode, w_tag } from 'cbor-atoms/encoder_core.js'
 
-encode_with(c => { w_tag(c, 41); encode.enc(c, [1, 2]) })   // d8 29 82 01 02, a homogeneous array
+encode_with(c => { w_tag(c, 41); encode.enc(c, [1, 2]) })   // d8 29 82 01 02; a homogeneous array
 ```
 
 ### Smaller bundles

@@ -109,6 +109,7 @@ To create, `options` may have:
 ```js
 import { encode } from 'cbor-atoms/encoder_core.js'
 
+let key_id = new TextEncoder().encode('key-1')
 let u8 = await cose_sign1(Ed25519, privateKey, payload, {
   protected: [[3, 'application/cbor'], ['use', new Map([['test', true]])]], // 3 is the content type
   unprotected: new Map([[4, key_id]]),                                      // the same as kid
@@ -135,8 +136,10 @@ To verify:
 | `unverified` | the content, for a message without it |
 
 ```js
-let u8 = await cose_sign1(Ed25519, privateKey, file, { detached: true })
-let { verified } = await cose_verify1(Ed25519, publicKey, u8, { unverified: file })
+let file = new TextEncoder().encode('a large file')
+
+let message = await cose_sign1(Ed25519, privateKey, file, { detached: true })
+let { verified } = await cose_verify1(Ed25519, publicKey, message, { unverified: file })
 ```
 
 A detached message without `unverified` throws, and so does any other message with it.
@@ -152,9 +155,10 @@ import { by_tag } from 'cbor-atoms/tags.js'
 import { rtag_cose_sign1, cose_verify1 } from 'cbor-atoms/cose/tag_18_COSE_Sign1.js'
 
 const r_sign1 = r_any_std.with({ tag: by_tag([[18, rtag_cose_sign1]]) })
+const keys = new Map([['key-1', publicKey]])   // yours, by their `kid`
 
-let { unprotected } = decode_with(r_sign1, u8)   // undefined for anything but a COSE_Sign1 with its tag
-let key = find_key(unprotected.get(4))   // yours; 4 is the label of `kid`
+let { unprotected } = decode_with(r_sign1, u8)   // or undefined, for anything but a COSE_Sign1 with its tag
+let key = keys.get(new TextDecoder().decode(unprotected.get(4)))   // the label of `kid` is 4
 let { verified } = await cose_verify1(Ed25519, key, u8)
 ```
 
@@ -405,6 +409,7 @@ need an encoder as the second argument:
 ```js
 import { encode } from 'cbor-atoms/encoder_core.js'
 
+let exp = Date.now()/1000 + 3600   // in an hour
 cwt_payload({ iss: 'me', exp, others: [[9, 'read write'], ['my-app/roles', ['admin']]] }, encode.enc)
 ```
 
@@ -484,6 +489,9 @@ encrypt the whole signed token: a nested token. To read one, decrypt it, verify 
 only then check the claims:
 
 ```js
+let secret_key = await subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt'])
+let nested = await cose_encrypt0(A256GCM, secret_key, token)
+
 let { verified: signed } = await cose_decrypt0(A256GCM, secret_key, nested)
 let { verified } = await cose_verify1(Ed25519, publicKey, signed)
 let claims = cwt_claims(verified, { iss: 'me', aud: 'my-app' })
@@ -537,6 +545,7 @@ And this writes the key that the other side needs:
 ```js
 import { cose_key_from_jwk } from 'cbor-atoms/cose/cose_key.js'
 
+let kid = new TextEncoder().encode('key-1')
 let jwk = await subtle.exportKey('jwk', publicKey)
 let cose_key = cose_key_from_jwk(jwk, { kid, alg: Ed25519.id })
 ```
@@ -553,8 +562,12 @@ map inside, with the same exceptions as [above](#looking-before-verifying).
 Private and symmetric keys throw, in every direction, unless you ask for them with `secret: true`:
 
 ```js
-let { jwk } = jwk_from_cose_key(map, { secret: true })
-let cose_key = cose_key_from_jwk(jwk, { kid, alg, secret: true })
+let pair = await subtle.generateKey('Ed25519', true, ['sign', 'verify'])
+let private_jwk = await subtle.exportKey('jwk', pair.privateKey)
+
+cose_key_from_jwk(private_jwk, { alg: Ed25519.id })   // throws RangeError
+let cose_key = cose_key_from_jwk(private_jwk, { alg: Ed25519.id, secret: true })
+let { jwk } = jwk_from_cose_key(decode(cose_key), { secret: true })
 ```
 
 So a private key can't go out where you meant to send a public one. It is an error, and not a public

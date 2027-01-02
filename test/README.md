@@ -13,9 +13,10 @@ mise run test:quick   # the same without the slow tests, in about a second
 mise run test:cose    # one group: test:encode, test:decode, test:streams or test:cose
 mise run test:props   # property-based tests (fast-check) on node, deno, bun
 mise run test:shake   # tree-shaking: contents and size of pointed imports, on bun
+mise run test:docs    # the examples in README.md and docs/*.md, and the results in their comments, on node
 mise run test:pack    # the package: installs it in an empty project, and tries every entry on node, deno, bun
 mise run test:browser # the elements, in Chrome and Firefox; not part of test:all, as it needs those installed
-mise run test:all     # plain, node:test, deno, bun, properties, tree-shaking, type check
+mise run test:all     # plain, node:test, deno, bun, properties, tree-shaking, docs, type check
 ```
 
 Browser: serve the repo root over HTTP and open `/test/browser.html`
@@ -29,6 +30,7 @@ Browser: serve the repo root over HTTP and open `/test/browser.html`
 | `assert.js` | tiny portable assertions (`bytes`, `equal`, `expect`, `ok`, `throws`) |
 | `cbor.js` | composes full items as bytes (`array`, `map`, `tag`, indefinite `array_` …); `w(w_int, 5)` gives what one atom writes |
 | `aes_ccm.js` | AES-CCM out of what WebCrypto has, for the RFC 8392 and COSE examples; not for real use |
+| `doctest.js` | finds the examples of a page in Markdown, makes modules of them, and compares [results](#examples-in-the-docs); for any runtime |
 | `suites/*.js` | individual suites; each module's exports are its tests |
 | `groups/*.js` | the suites by topic: `encode`, `decode`, `streams`, `cose`; a new suite goes in one of these |
 | `all.js` | composite suite of every group |
@@ -90,6 +92,34 @@ to check that importing one atom does not bring in the rest:
 
 When the first fails, a new top-level expression looks like it has side effects;
 mark it with `/* @__PURE__ */`. A new export needs a budget in `BUDGETS`.
+
+## Examples in the docs
+
+`test:docs` runs each block of `README.md` and `docs/*.md` that starts with ` ```js `, and checks the results in its comments. `doctest.js`
+has no part that needs Node, so that a page can do the same.
+
+- Each block is a module. A name that it lacks comes from the nearest block before it, on the same page, that has it
+  at the top level, unless the block declares it anywhere, also as a parameter. So a block may declare `let u8` again, and what it needs is there to read, in it or above.
+- A block that fails is a failure. Mark one that can't run, such as for a DOM, as ` ```js static `. Another can't take names from it.
+- A result is the comment at the end of a statement that is on one line and not indented: an expression, or a declaration
+  of one name, as `let n = r_tag(c)   // 85`, whose value is checked. If it is long, it may be on the next line, by itself. Other
+  comments are not checked, such as those after a `console.log` in a loop, or in a function.
+- A comment that starts with a word in lowercase is prose, other than `true`, `false`, `null`, `undefined`, `throws`
+  and bytes in hex. Anything else is a result, and a failure if it does not match, or if its line has more than one statement, or only
+  a part of one. The number of comments that are not checked is printed, and `node scripts/test-docs.mjs --unchecked` lists them.
+
+| result | for |
+|---|---|
+| `83 01 02 03` | bytes, in hex; or `Uint8Array [131, 1, 2, 3]` |
+| `{a: [1, 'b'], c: 5n}` | objects, arrays, text, and a BigInt |
+| `Map {1 => 2}`, `Set {1}`, `Tag {tag: 1, body: 0}` | instances of a class, with their properties |
+| `1970-01-01T00:00:00.000Z`, `URL http://a.example/`, `Temporal.PlainDate 1970-01-02` | dates and URLs |
+| `throws TypeError` | an expression that throws, with the class |
+| `TypeError` | an error, as a value |
+| `d8 20 ..`, `{a: 1, b: ..}` | anything in place of `..`, `...` or `…` |
+| `1; else throws` | prose after a `;` |
+
+The kind of quotes does not matter, nor does spacing outside of them. Text must be in quotes, and bytes have a space between them.
 
 ## Browser tests
 
