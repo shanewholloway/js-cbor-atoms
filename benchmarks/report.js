@@ -63,8 +63,8 @@ const sorts = html => `<button type="button" class="sort">${html}</button>`
 function graph(rows, columns) {
   let drawn = columns.map(({cells}) => bars(rows, cells)), per_runtime = rows.some(row => row.runtime)
   return `<p class="base" role="status">${HINT}</p>
-<table class="graph"><thead><tr><th class="name"></th><th class="rt"></th>${columns.map(({title, unit}, c) =>
-    `<th class="head" data-max="${drawn[c].max}">${sorts(`<b>${title}</b> <span data-unit="${unit}">${unit}</span>`)}</th>`).join('')}</tr></thead><tbody>
+<table class="graph"><thead><tr><th class="name"></th><th class="rt"></th>${columns.map(({kind, title, unit}, c) =>
+    `<th class="head ${kind}" data-max="${drawn[c].max}">${sorts(`<b>${title}</b> <span data-unit="${unit}">${unit}</span>`)}</th>`).join('')}</tr></thead><tbody>
 ${rows.map((row, i) => {
     let {name, runtime} = row, again = i && name === rows[i - 1].name
     return `<tr class="${ours(name) ? 'ours' : ''}${again ? ' again' : ''}" data-name="${esc(name)}"${runtime ? ` data-rt="${esc(runtime)}"` : ''}><th class="name" scope="row">${link(name)}</th>` +
@@ -177,21 +177,23 @@ const STYLE = `
 :root { color-scheme: light dark; --page: light-dark(#f9f9f9, #0b0b0b); --surface: light-dark(#fff, #191919);
   --ink: light-dark(#191919, #efefef); --soft: light-dark(#666, #9c9c9c); --line: light-dark(#e7e7e7, #303030);
   --axis: light-dark(#c2c2c2, #474747); --ours: light-dark(#257de0, #338ced); --other: light-dark(#98b8e0, #405e81);
-  --hover: light-dark(#f3f5f8, #212225); --pick: light-dark(#e2ecf9, #22324a) }
+  --hover: light-dark(#f3f5f8, #212225); --pick: light-dark(#e2ecf9, #22324a); --bar-fill: light-dark(#e6eaf0, #2b3038) }
 /* Each kind of graph has a hue; above, that of times. The pale ones have at least 2:1 to --surface */
 .code { --ours: light-dark(#f47230, #e76624); --other: light-dark(#dfaa93, #7f503c) }
 .output { --ours: light-dark(#00b894, #00a888); --other: light-dark(#9abdb1, #3b6357) }
 body { font: 15px/1.45 system-ui, sans-serif; color: var(--ink); background: var(--page); max-width: 1200px; margin: 0 auto; padding: 24px 16px 64px }
 h1, h2, h3 { line-height: 1.2; margin: 0 } h2 { margin-top: 40px } p { margin: 8px 0 }
 ul { padding-left: 20px; margin: 8px 0 } section ul, section > p, details, .meta { color: var(--soft); font-size: 13px }
-section { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 16px; margin: 16px 0 }
+section { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 16px; margin-block: 16px }
+/* As wide as the window, though the text is not. The same on both sides, also beside a scrollbar, which 100vw includes */
+section, .bar { margin-inline: calc(50% - 50vw + clamp(16px, 3vw, 48px)) }
 li { overflow-wrap: anywhere } summary { cursor: pointer }
 a { color: inherit; text-decoration-color: var(--axis); text-underline-offset: 3px } a:hover { text-decoration-color: currentColor }
-.bar { position: sticky; top: 0; z-index: 5; background: var(--surface); border-block: 1px solid var(--line); padding: 6px 0; margin: 24px 0 16px; font-size: 13px }
+.bar { position: sticky; top: 0; z-index: 5; background: var(--bar-fill); border: 1px solid var(--axis); border-radius: 8px; box-shadow: 0 2px 8px #0003; padding: 6px 8px; margin-block: 24px 16px; font-size: 13px }
 .bar > div { display: flex; align-items: center; gap: 2px; overflow-x: auto; scrollbar-width: none }
 .bar a, .bar label { flex: none; padding: 4px 8px; border-radius: 4px; color: var(--soft); text-decoration: none; cursor: pointer }
 .bar label { color: var(--ink) } .bar input { margin: 0 6px 0 0; vertical-align: -2px; accent-color: var(--ours) } .bar a:hover { color: var(--ink) }
-.bar a[aria-current] { color: var(--ink); background: var(--pick) } .bar span { flex: none; width: 1px; height: 16px; margin: 0 6px; background: var(--line) }
+.bar a[aria-current] { color: var(--ink); background: var(--surface) } .bar span { flex: none; width: 1px; height: 16px; margin: 0 6px; background: var(--axis) }
 .bar :focus-visible { outline-offset: -2px }
 [tabindex='-1']:focus { outline: none } /* where a link of the bar leads */
 [id] { scroll-margin-top: calc(var(--bar, 0px) + 12px) }
@@ -199,6 +201,8 @@ a { color: inherit; text-decoration-color: var(--axis); text-underline-offset: 3
 .graph th, .graph td { border-bottom: 0; text-align: left; padding: 0 } .graph [hidden] { display: none }
 .graph th.name { width: 13em; line-height: 22px; white-space: nowrap; color: var(--soft); font-weight: 400 } .graph .ours th.name { color: var(--ink); font-weight: 600 }
 .graph th.rt { width: 4em } .graph .head { color: var(--soft); font-weight: 400; padding: 0 0 6px 0; vertical-align: bottom } .head b { color: var(--ink) }
+/* matters least; the others share the rest */
+.graph .head.output { width: 10% } @media (min-width: 1300px) { .graph .head.output { width: 9em } }
 .graph tbody tr { cursor: pointer } .graph tbody tr:not(.again) > * { border-top: 5px solid transparent; background-clip: padding-box }
 .graph tbody tr:hover { --row: var(--hover) } .graph tbody tr.picked { --row: var(--pick) } .graph tbody tr > * { background-color: var(--row, transparent) }
 .again th.name > *, .again .once > :not(s) { visibility: hidden } .again th.name { font-size: 0 }
