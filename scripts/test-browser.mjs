@@ -1,5 +1,6 @@
 // Tests of the elements in the browsers of this machine: `node scripts/test-browser.mjs [filter]` runs
 // /test/elements.html in Chrome (or Chromium), Firefox and WebKitGTK, side by side, and never in a window that anyone sees.
+// With --browser=chrome, firefox or webkit, it is only in that one.
 // The page sends its results back to the server here, so this needs nothing to drive a browser with. One that is missing
 // counts as a failure. `mise run test:browser` runs this on another machine, if it can: see test-browser-docker.mjs.
 //
@@ -9,11 +10,12 @@ import { globSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { extname, join, resolve, sep } from 'node:path'
+import { parseArgs } from 'node:util'
 
 const TIMEOUT = 480_000 // WebKitGTK 2.54 takes 3 minutes: it is slow to edit in a long table
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.css': 'text/css' }
 const root = realpathSync(resolve(import.meta.dirname, '..'))
-const args = process.argv.slice(2), filter = args.find(a => !a.startsWith('--'))
+const { values: { browser, serve }, positionals: [filter] } = parseArgs({ allowPositionals: true, options: { browser: { type: 'string' }, serve: { type: 'boolean' } } })
 
 /** By name, the programs to try, and their arguments for a profile in `dir`. */
 const BROWSERS = {
@@ -24,6 +26,8 @@ const BROWSERS = {
   webkit: { programs: globSync('/usr/lib/*/webkit2gtk-4.1/MiniBrowser'), args_of: () => ['--private', '--geometry=1400x1000'],
     needs_display: true, install: 'it is in the package libwebkit2gtk-4.1-0 of Debian and Ubuntu' },
 }
+const names = Object.keys(BROWSERS).filter(name => name === (browser ?? name))
+if (!names.length) throw new Error(`--browser is one of ${Object.keys(BROWSERS).join(', ')}`)
 
 // Not `once`: a second Ctrl-C would then end this before all is cleaned up
 const signals = new Promise((_, fail) => { for (let signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => fail(new Error('stopped'))) })
@@ -46,7 +50,7 @@ const server = createServer(async (req, res) => {
     res.writeHead(200, { 'content-type': TYPES[extname(path)] ?? 'application/octet-stream', 'cache-control': 'no-store' }).end(body)
   } catch { res.writeHead(404).end() }
 })
-await new Promise(ok => server.listen(0, args.includes('--serve') ? '0.0.0.0' : '127.0.0.1', ok))
+await new Promise(ok => server.listen(0, serve ? '0.0.0.0' : '127.0.0.1', ok))
 const url_for = name => `http://127.0.0.1:${server.address().port}/test/elements.html?report=${name}${filter ? `&filter=${encodeURIComponent(filter)}` : ''}`
 const results = name => new Promise(ok => reports.set(name, ok))
 
@@ -127,9 +131,9 @@ async function report(name, running) {
   }
 }
 
-if (args.includes('--serve')) {
+if (serve) {
   console.log(url_for(''))
   await report('browser', Promise.race([results(''), signals, late(TIMEOUT, 'no results in time')]))
-} else await Promise.all(Object.keys(BROWSERS).map(name => report(name, run_in(name))))
+} else await Promise.all(names.map(name => report(name, run_in(name))))
 server.close()
 server.closeAllConnections()

@@ -38,14 +38,22 @@ jobs:
           if-no-files-found: error
 
   browser:
+    name: Elements (${{ matrix.name }})
     runs-on: ubuntu-latest
-    timeout-minutes: 15 # it builds the image with the browsers
+    timeout-minutes: 15 # it builds the image with the browser
+    strategy:
+      fail-fast: false # let each browser report, even when one fails
+      matrix:
+        include:
+          - { name: Chromium, browser: chrome }
+          - { name: Firefox, browser: firefox }
+          - { name: WebKit, browser: webkit }
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - uses: jdx/mise-action@v5
-      - run: mise run test:browser --box=default
+      - run: mise run test:browser --box=default --browser=${{ matrix.browser }}
 
   npm:
     needs: [pack, browser]

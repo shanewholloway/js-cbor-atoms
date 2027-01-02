@@ -123,7 +123,7 @@ run = "node scripts/test-pack.mjs"
 
 # Not in test:all, as it needs browsers, which mise does not install
 [tasks."test:browser"]
-description = "Test the elements in Chrome, Firefox and WebKit, headless, on the first box that is free, or else here; --local, --box=default for Docker here"
+description = "Test the elements in Chrome, Firefox and WebKit, headless, on the first box that is free, or else here; --local, --box=default for Docker here, --browser=webkit for only one"
 run = "node scripts/test-browser-docker.mjs"
 
 [tasks."test:all"]

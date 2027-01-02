@@ -134,13 +134,15 @@ It prints where it runs, and the version of each browser. A browser that is miss
 |---|---|
 | `mise run test:browser` | on the first of the boxes of `bench:docker` that is free, and else as with `--local` |
 | `mise run test:browser --local` | here, in the browsers that are installed: for WebKit, `apt install libwebkit2gtk-4.1-0 xvfb` |
-| `mise run test:browser --box=default` | here, in Docker, as on GitHub |
+| `mise run test:browser --box=default` | here, in Docker |
 | `mise run test:browser --box=hsvr-2` | on that box, a context of Docker, or not at all |
+
+With `--browser=chrome`, `firefox` or `webkit`, it is only in that one, in any of these places. GitHub does so, with a job for each.
 
 A word after these runs only the tests with that in their name. In Docker, the browsers are those of Debian, in an image by `Dockerfile`,
 which is built again once a month, or when it or the version of node changes. That takes a few minutes, and a run takes about three, most of it in WebKit. The
 image has nothing of this repository: the files of the tests, also those that aren't committed, go into the container as it starts. It has
-no network, and removes itself. What stays on a box is the image, `cbor-atoms-browser`, and `busybox`, which measures how busy the box is. The
+no network, and removes itself. What stays on a box is the image, `cbor-atoms-browser`, or one such as `cbor-atoms-browser-webkit` for `--browser`, and `busybox`, which measures how busy the box is. The
 image that a new one replaces stays too, without a name, until someone runs `docker image prune` there.
 
 A box is free if it answers within 5 seconds, has no benchmark, and uses at most 10% of its CPUs. A benchmark that finds tests on a box

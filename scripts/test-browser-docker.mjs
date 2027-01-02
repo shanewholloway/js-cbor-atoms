@@ -1,6 +1,7 @@
 // Tests of the elements in Chromium, Firefox and WebKitGTK, by the image of ../test/Dockerfile: `node scripts/test-browser-docker.mjs
 // [filter]` takes the first box that answers, has no benchmark, and isn't busy. If there is none, or with --local, it runs
 // test-browser.mjs on this machine, without the image. With --box=…, such as --box=default for Docker on this machine, it is there or nowhere.
+// With --browser=chrome, firefox or webkit, it is only in that one, by an image with no other.
 import { execFileSync, spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
@@ -10,10 +11,15 @@ import { BENCH, BOXES, BUSY, LOAD, TESTS, busy_of, docker, docker_ok, has_contai
 
 // ms for a box to answer in, to measure its load, to build the image, which may be the first time, and to run the tests
 const ANSWER = 5000, MEASURE = 60_000, BUILD = 900_000, TEST = 600_000
-const {values: {box, local}, positionals: filter} = parseArgs({allowPositionals: true, options: {
+const {values: {box, browser, local}, positionals: filter} = parseArgs({allowPositionals: true, options: {
   box: {type: 'string'}, // as of bench:docker
+  browser: {type: 'string'},
   local: {type: 'boolean'},
 }})
+const BROWSERS = ['chrome', 'firefox', 'webkit'], browsers = BROWSERS.filter(name => name === (browser ?? name))
+if (!browsers.length) throw new Error(`--browser is one of ${BROWSERS.join(', ')}`)
+const IMAGE = browser ? `${TESTS}-${browser}` : TESTS
+const args = browser ? [`--browser=${browser}`, ...filter] : filter // of test-browser.mjs
 
 // Another run, as from another worktree, may be on the same box: neither touches the container of the other.
 // Without a network, and it removes itself at its end, also when the connection is lost
@@ -44,21 +50,21 @@ async function test(box) {
   let is_shared = 'default' !== box
   if (is_shared) await check(box)
   console.log(`${box}: build`)
-  await docker_ok(box, ['build', '--progress=plain', '--provenance=false', '--tag', TESTS, '--build-arg', `NODE=${version_of('node')}`,
+  await docker_ok(box, ['build', '--progress=plain', '--provenance=false', '--tag', IMAGE, '--build-arg', `BROWSER=${browser ?? ''}`, '--build-arg', `NODE=${version_of('node')}`,
     '--build-arg', `MONTH=${new Date().toISOString().slice(0, 7)}`, '-'], {input: readFileSync(join(root, 'test/Dockerfile')), limit: BUILD})
   if (is_shared) await no_bench(box) // the first build takes a while
   console.log(`${box}: test`)
   // all through stderr, which comes line by line
   let reports = [], is_pass = line => /: [1-9]\d* passed, 0 failed/.test(line), log = line => { console.log(line); if (/^(chrome|firefox|webkit): /.test(line)) reports.push(line) }
-  let {status} = await docker(box, [...RUN, ...MY_IMAGE, '--interactive', '--shm-size', '1g', TESTS, 'sh', '-c',
-    'tar -x && exec node scripts/test-browser.mjs "$@" >&2', 'sh', ...filter], {input: files(), log, limit: TEST}).catch(err => {
+  let {status} = await docker(box, [...RUN, ...MY_IMAGE, '--interactive', '--shm-size', '1g', IMAGE, 'sh', '-c',
+    'tar -x && exec node scripts/test-browser.mjs "$@" >&2', 'sh', ...args], {input: files(), log, limit: TEST}).catch(err => {
     if (reports.every(is_pass)) throw err
     console.log(`${box}: ${err.message}`) // but a browser has failed already, so another box must not hide that
     return {status: null}
   })
   if (!reports.length) throw new Error('no results')
   let passed = new Set(reports.filter(is_pass).map(line => line.split(':')[0]))
-  if (0 === status && 3 === passed.size) return
+  if (0 === status && browsers.length === passed.size) return
   console.log(`${box}: failed`)
   process.exitCode = 1
 }
@@ -80,7 +86,7 @@ if (!is_done && !stopped) {
   if (box) process.exitCode = 1
   else {
     console.log('On this machine')
-    let child = spawn(process.execPath, [join(import.meta.dirname, 'test-browser.mjs'), ...filter], {stdio: 'inherit'})
+    let child = spawn(process.execPath, [join(import.meta.dirname, 'test-browser.mjs'), ...args], {stdio: 'inherit'})
     for (let signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => child.kill(signal)) // it cleans up, and then ends
     process.exitCode = await new Promise(ok => child.on('close', ok)) ?? 1
   }
